@@ -1,0 +1,43 @@
+{
+  "total": 42,
+  "subtotal": 2,
+  "page": 1,
+  "per_page": 100,
+  "search": "",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "results": [
+    {
+      "id": "7a1e-2",
+      "label": "Actions::Katello::ContentView::Publish",
+      "pending": true,
+      "action": "Publish",
+      "username": "admin",
+      "started_at": "2026-11-25 01:00:00 UTC",
+      "ended_at": null,
+      "state": "running",
+      "result": "pending",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Publish"
+      }
+    },
+    {
+      "id": "7a1e-3",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-25 11:30:00 UTC",
+      "ended_at": null,
+      "state": "running",
+      "result": "pending",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    }
+  ]
+}

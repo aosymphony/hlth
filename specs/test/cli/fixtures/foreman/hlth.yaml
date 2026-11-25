@@ -1,0 +1,8 @@
+# FIXTURE — the provider scope of a test estate with one orcharhino: no
+# platform adapters, no moni grid, the providers from the connections.
+node: ao01
+node_adapter: {enabled: false}
+secrets: {enabled: false}
+providers:
+  catalogue: HOME/prvd/specs/catalogs/providers.yaml
+  moni: {off: true}

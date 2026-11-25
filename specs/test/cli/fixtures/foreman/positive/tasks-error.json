@@ -1,0 +1,28 @@
+{
+  "total": 41,
+  "subtotal": 1,
+  "page": 1,
+  "per_page": 100,
+  "search": "",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "results": [
+    {
+      "id": "e1",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": false,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-20 03:00:00 UTC",
+      "ended_at": "2026-11-20 03:05:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "Sync"
+      }
+    }
+  ]
+}

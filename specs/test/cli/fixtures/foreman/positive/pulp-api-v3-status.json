@@ -1,0 +1,64 @@
+{
+  "versions": [
+    {
+      "component": "core",
+      "version": "3.49.22",
+      "package": "pulpcore",
+      "module": "pulpcore.app",
+      "domain_compatible": true
+    },
+    {
+      "component": "rpm",
+      "version": "3.26.1",
+      "package": "pulp-rpm",
+      "module": "pulp_rpm.app",
+      "domain_compatible": true
+    }
+  ],
+  "online_workers": [
+    {
+      "name": "1234@sat.example.com",
+      "last_heartbeat": "2026-11-25T11:59:55.000000Z",
+      "versions": {
+        "core": "3.49.22"
+      }
+    },
+    {
+      "name": "1235@sat.example.com",
+      "last_heartbeat": "2026-11-25T11:59:56.000000Z",
+      "versions": {
+        "core": "3.49.22"
+      }
+    }
+  ],
+  "online_api_apps": [
+    {
+      "name": "1100@sat.example.com",
+      "last_heartbeat": "2026-11-25T11:59:50.000000Z",
+      "versions": {}
+    }
+  ],
+  "online_content_apps": [
+    {
+      "name": "1200@sat.example.com",
+      "last_heartbeat": "2026-11-25T11:59:51.000000Z",
+      "versions": {}
+    }
+  ],
+  "database_connection": {
+    "connected": true
+  },
+  "redis_connection": {
+    "connected": true
+  },
+  "storage": {
+    "total": 1099511627776,
+    "used": 494780232499,
+    "free": 604731395276
+  },
+  "content_settings": {
+    "content_origin": "https://sat.example.com",
+    "content_path_prefix": "/pulp/content/"
+  },
+  "domain_enabled": false
+}

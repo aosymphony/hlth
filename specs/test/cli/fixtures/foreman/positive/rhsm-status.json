@@ -1,0 +1,29 @@
+{
+  "mode": "NORMAL",
+  "modeReason": null,
+  "modeChangeTime": null,
+  "result": true,
+  "version": "4.4.17",
+  "release": "1",
+  "standalone": true,
+  "timeUTC": "2026-11-25T12:00:00+0000",
+  "rulesSource": "database",
+  "rulesVersion": "5.44",
+  "managerCapabilities": [
+    "instance_multiplier",
+    "derived_product",
+    "vcpu",
+    "cert_v3",
+    "hypervisors_heartbeat",
+    "remove_by_pool_id",
+    "syspurpose",
+    "storage_band",
+    "cores",
+    "multi_environment",
+    "hypervisors_async",
+    "org_level_content_access",
+    "guest_limit",
+    "ram",
+    "batch_bind"
+  ]
+}

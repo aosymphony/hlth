@@ -1,0 +1,103 @@
+{
+  "total": 46,
+  "subtotal": 6,
+  "page": 1,
+  "per_page": 100,
+  "search": "",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "results": [
+    {
+      "id": "e1",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": false,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-25 01:00:00 UTC",
+      "ended_at": "2026-11-25 01:05:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "e2",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": false,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-25 02:00:00 UTC",
+      "ended_at": "2026-11-25 02:05:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "e3",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": false,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-25 03:00:00 UTC",
+      "ended_at": "2026-11-25 03:05:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "e4",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": false,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-25 04:00:00 UTC",
+      "ended_at": "2026-11-25 04:05:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "e5",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": false,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-25 05:00:00 UTC",
+      "ended_at": "2026-11-25 05:05:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "e9",
+      "label": "Actions::RemoteExecution::RunHostsJob",
+      "pending": false,
+      "action": "RunHostsJob",
+      "username": "admin",
+      "started_at": "2026-11-25 09:00:00 UTC",
+      "ended_at": "2026-11-25 09:01:00 UTC",
+      "state": "stopped",
+      "result": "error",
+      "progress": 1.0,
+      "humanized": {
+        "action": "RunHostsJob"
+      }
+    }
+  ]
+}

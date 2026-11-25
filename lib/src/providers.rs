@@ -333,6 +333,12 @@ pub struct Instance {
     pub assets: Vec<String>,
     #[serde(default)]
     pub ca_file: String,
+    /// the product a connection names (`flavour: orcharhino` of a katello connection)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub flavour: String,
+    /// the organizations a connection names (Katello: the subscription manifests checked)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organizations: Vec<String>,
     /// where it was found: `connection <path>` or `hlth.yaml`
     pub source: String,
 }
@@ -410,10 +416,20 @@ pub fn from_connection(ctype: &str, name: &str, text: &str, path: &Path, cat: &C
     secrets.sort_by(|a, b| a.field.cmp(&b.field));
     let named = get("provider").unwrap_or_default();
     let p = cat.provider_of(ctype, &named);
+    let flavour = get("flavour").unwrap_or_default();
+    let organizations: Vec<String> = match m.get(serde_yaml::Value::from("organizations")) {
+        Some(serde_yaml::Value::Sequence(v)) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+        _ => get("organization").into_iter().collect(),
+    };
+    let title = if foreman::is_type(ctype) {
+        Some(format!("{} {name}", foreman::product_title(&flavour)))
+    } else {
+        None
+    };
     Ok(Instance {
         id: format!("{ctype}/{name}"),
         provider: p.map(|p| p.id.clone()).unwrap_or_else(|| ctype.to_string()),
-        title: p.map(|p| format!("{} {name}", if p.title.is_empty() { &p.id } else { &p.title })).unwrap_or_else(|| format!("{ctype} {name}")),
+        title: title.unwrap_or_else(|| p.map(|p| format!("{} {name}", if p.title.is_empty() { &p.id } else { &p.title })).unwrap_or_else(|| format!("{ctype} {name}"))),
         class: p.map(|p| p.class.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| OTHER.into()),
         subclass: p.map(|p| p.subclass.clone()).unwrap_or_default(),
         url,
@@ -422,6 +438,8 @@ pub fn from_connection(ctype: &str, name: &str, text: &str, path: &Path, cat: &C
         login: None,
         assets: Vec::new(),
         ca_file: get("ca_file").unwrap_or_default(),
+        flavour,
+        organizations,
         source: format!("connection {}", path.display()),
     })
 }
@@ -563,6 +581,8 @@ pub fn known_login(ctype: &str) -> Option<(&'static str, &'static str, &'static 
         "vault" => ("/v1/auth/token/lookup-self", "header:X-Vault-Token", "token"),
         "gitlab" => ("/api/v4/user", "header:PRIVATE-TOKEN", "token"),
         "kubernetes" => ("/api", "bearer", "token"),
+        // Foreman/Katello (orcharhino, Satellite): a user's password or personal access token, basic
+        t if foreman::is_type(t) => ("/api/status", "basic", "password"),
         _ => return None,
     })
 }
@@ -832,6 +852,10 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
             out.push(secrets_check(i, &bad));
         }
     }
+    // a product adapter: its own read-only API checks, once AO can log in
+    if foreman::applies(i) && out.iter().all(|c| c.check != "login" || c.status != Status::Fail) && reached {
+        out.extend(foreman::probe(i, t, now));
+    }
     if let Some(g) = grid {
         let a = assets_of(i, g);
         out.extend(signal_check(i, &a));
@@ -894,7 +918,7 @@ pub struct Node {
     pub endpoint: String,
 }
 
-fn decide(children: &[Node]) -> (Status, Option<String>, String) {
+pub(crate) fn decide(children: &[Node]) -> (Status, Option<String>, String) {
     let worst = Status::worst(children.iter().map(|c| c.status));
     if worst == Status::Pass {
         return (worst, None, String::new());
@@ -907,7 +931,7 @@ fn decide(children: &[Node]) -> (Status, Option<String>, String) {
 /// Which check of a provider decides among equals: the root cause first —
 /// it cannot be reached, then the login, the certificate, its own health,
 /// its assets.
-fn rank(check: &str) -> usize {
+pub(crate) fn rank(check: &str) -> usize {
     ["reach", "login", "tls", "signal", "assets"].iter().position(|c| *c == check).unwrap_or(9)
 }
 
@@ -946,6 +970,7 @@ pub fn rollup(r: &Registry, checks: &[Check]) -> Node {
             provider: i.provider.clone(),
             endpoint: i.endpoint().map(|(hp, _)| hp).unwrap_or_default(),
         };
+        let node = if foreman::applies(i) { foreman::parts(node, &cs) } else { node };
         tree.entry((r.catalogue.rank(&i.class), i.class.clone())).or_default().entry(i.subclass.clone()).or_default().push(node);
     }
     let mut classes = Vec::new();
@@ -972,17 +997,19 @@ pub fn rollup(r: &Registry, checks: &[Check]) -> Node {
     Node { name: "providers".into(), title: "Provider health".into(), level: "providers".into(), status: s, reason, output, children: classes, checks: Vec::new(), provider: String::new(), endpoint: String::new() }
 }
 
-/// The path of a provider check in the tree: class, subclass, provider.
+/// The path of a provider check in the tree: class, subclass, provider —
+/// and a product's parts below it (orcharhino: server › proxy), the
+/// deepest node that holds the check.
 pub fn path_of<'a>(root: &'a Node, key: &str) -> Vec<&'a Node> {
     fn walk<'a>(n: &'a Node, key: &str, path: &mut Vec<&'a Node>) -> bool {
         path.push(n);
-        if n.checks.iter().any(|k| k == key) {
-            return true;
-        }
         for c in &n.children {
             if walk(c, key, path) {
                 return true;
             }
+        }
+        if n.checks.iter().any(|k| k == key) {
+            return true;
         }
         path.pop();
         false
@@ -996,6 +1023,8 @@ pub fn path_of<'a>(root: &'a Node, key: &str) -> Vec<&'a Node> {
 pub fn class_of(r: &Registry, id: &str) -> (String, String) {
     r.get(id).map(|i| (i.class.clone(), i.subclass.clone())).unwrap_or_else(|| (OTHER.into(), String::new()))
 }
+
+pub mod foreman;
 
 #[cfg(test)]
 mod tests;

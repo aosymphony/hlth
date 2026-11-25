@@ -1,0 +1,7 @@
+# FIXTURE — an orcharhino the estate works with: prvd's connection type
+# katello; the read-only user's password by file reference only.
+url: http://127.0.0.1:PORT_FM
+flavour: orcharhino
+user: ao-health
+password_file: SCRATCH/secrets/fm.pw
+organizations: [ACME]

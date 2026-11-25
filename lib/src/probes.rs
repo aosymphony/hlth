@@ -556,6 +556,8 @@ mod tests {
         let a = l.local_addr().unwrap().to_string();
         assert_eq!(port("pg", "port", &a, Duration::from_secs(1)).status, Status::Pass);
         drop(l);
-        assert_eq!(port("pg", "port", &a, Duration::from_secs(1)).status, Status::Fail);
+        // negative: a port nothing listens on — port 1, not the freed one
+        // (a parallel test may bind that again before the probe connects)
+        assert_eq!(port("pg", "port", "127.0.0.1:1", Duration::from_secs(1)).status, Status::Fail);
     }
 }

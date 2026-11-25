@@ -12,7 +12,7 @@ class: identity
 also: [workflow]
 version: 0.1.0
 state: partial
-licence: Proprietary
+licence: MPL-2.0
 connections: [gitlab]
 contributes:
   - point: hlth.provider-probe@1

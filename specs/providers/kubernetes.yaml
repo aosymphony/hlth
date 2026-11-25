@@ -13,7 +13,7 @@ subclass: orchestrator
 also: [workload]
 version: 0.1.0
 state: partial
-licence: Proprietary
+licence: MPL-2.0
 connections: [kubernetes]
 contributes:
   - point: hlth.provider-probe@1

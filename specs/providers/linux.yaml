@@ -12,7 +12,7 @@ class: workload
 subclass: hosts
 version: 0.1.0
 state: partial
-licence: Proprietary
+licence: MPL-2.0
 contributes:
   - point: hlth.adapter@1
     name: node

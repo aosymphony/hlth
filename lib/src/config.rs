@@ -84,6 +84,18 @@ pub struct Thresholds {
     pub interval_request_s: u64,
     pub interval_hourly_s: u64,
     pub probe_timeout_s: u64,
+    /// Foreman/Katello (orcharhino, Satellite): a task running longer than this many hours = warn
+    pub fm_task_running_warn_h: f64,
+    /// paused tasks: one = warn, this many = fail
+    pub fm_task_paused_fail: u64,
+    /// sync/publish/promote tasks ended in error within 24 h: warn from, fail from
+    pub fm_task_errors_warn: u64,
+    pub fm_task_errors_fail: u64,
+    /// the subscription manifest expires within this many days: warn, fail
+    pub fm_manifest_warn_days: f64,
+    pub fm_manifest_fail_days: f64,
+    /// a capsule's last content sync is older than this many hours = warn
+    pub fm_capsule_sync_warn_h: f64,
 }
 
 impl Default for Thresholds {
@@ -115,6 +127,13 @@ impl Default for Thresholds {
             interval_request_s: 300,
             interval_hourly_s: 3600,
             probe_timeout_s: 10,
+            fm_task_running_warn_h: 6.0,
+            fm_task_paused_fail: 5,
+            fm_task_errors_warn: 1,
+            fm_task_errors_fail: 5,
+            fm_manifest_warn_days: 30.0,
+            fm_manifest_fail_days: 7.0,
+            fm_capsule_sync_warn_h: 48.0,
         }
     }
 }
@@ -149,6 +168,13 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_INTERVAL_REQUEST_S", "hlth.interval.request-seconds"),
     ("AO_HLTH_INTERVAL_HOURLY_S", "hlth.interval.hourly-seconds"),
     ("AO_HLTH_PROBE_TIMEOUT_S", "hlth.probe.timeout-seconds"),
+    ("AO_HLTH_FM_TASK_RUNNING_WARN_H", "hlth.foreman.task-running-warn-hours"),
+    ("AO_HLTH_FM_TASK_PAUSED_FAIL", "hlth.foreman.task-paused-fail"),
+    ("AO_HLTH_FM_TASK_ERRORS_WARN", "hlth.foreman.task-errors-warn"),
+    ("AO_HLTH_FM_TASK_ERRORS_FAIL", "hlth.foreman.task-errors-fail"),
+    ("AO_HLTH_FM_MANIFEST_WARN_DAYS", "hlth.foreman.manifest-warn-days"),
+    ("AO_HLTH_FM_MANIFEST_FAIL_DAYS", "hlth.foreman.manifest-fail-days"),
+    ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "hlth.foreman.capsule-sync-warn-hours"),
 ];
 
 impl Thresholds {
@@ -192,6 +218,13 @@ impl Thresholds {
                 "AO_HLTH_INTERVAL_REQUEST_S" => t.interval_request_s = int()?.max(1),
                 "AO_HLTH_INTERVAL_HOURLY_S" => t.interval_hourly_s = int()?.max(1),
                 "AO_HLTH_PROBE_TIMEOUT_S" => t.probe_timeout_s = int()?.max(1),
+                "AO_HLTH_FM_TASK_RUNNING_WARN_H" => t.fm_task_running_warn_h = num,
+                "AO_HLTH_FM_TASK_PAUSED_FAIL" => t.fm_task_paused_fail = int()?.max(1),
+                "AO_HLTH_FM_TASK_ERRORS_WARN" => t.fm_task_errors_warn = int()?.max(1),
+                "AO_HLTH_FM_TASK_ERRORS_FAIL" => t.fm_task_errors_fail = int()?.max(1),
+                "AO_HLTH_FM_MANIFEST_WARN_DAYS" => t.fm_manifest_warn_days = num,
+                "AO_HLTH_FM_MANIFEST_FAIL_DAYS" => t.fm_manifest_fail_days = num,
+                "AO_HLTH_FM_CAPSULE_SYNC_WARN_H" => t.fm_capsule_sync_warn_h = num,
                 _ => {}
             }
         }
@@ -203,6 +236,8 @@ impl Thresholds {
             ("load", t.load_fail >= t.load_warn),
             ("clock", t.clock_fail_ms >= t.clock_warn_ms),
             ("daos pool", t.daos_pool_fail_pct >= t.daos_pool_warn_pct),
+            ("foreman task errors", t.fm_task_errors_fail >= t.fm_task_errors_warn),
+            ("subscription manifest", t.fm_manifest_fail_days <= t.fm_manifest_warn_days),
         ];
         if let Some((what, _)) = pairs_ok.iter().find(|(_, ok)| !ok) {
             return Err(format!("the {what} fail level is looser than its warn level"));

@@ -1,0 +1,9 @@
+{
+  "mode": "SUSPEND",
+  "modeReason": "QPID_CONNECTION_LOST",
+  "modeChangeTime": "2026-11-25T10:12:00+0000",
+  "result": true,
+  "version": "4.4.17",
+  "release": "1",
+  "standalone": true
+}

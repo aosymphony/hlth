@@ -1,0 +1,25 @@
+{
+  "total": 41,
+  "subtotal": 1,
+  "page": 1,
+  "per_page": 100,
+  "search": "",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "results": [
+    {
+      "id": 5,
+      "cp_id": "8a85f9",
+      "name": "Red Hat Enterprise Linux Server, Standard",
+      "start_date": "2026-01-01 00:00:00 UTC",
+      "end_date": "2026-11-29 23:59:59 UTC",
+      "available": -1,
+      "quantity": -1,
+      "consumed": 12,
+      "upstream_pool_id": "8a85f99c7d",
+      "type": "NORMAL"
+    }
+  ]
+}

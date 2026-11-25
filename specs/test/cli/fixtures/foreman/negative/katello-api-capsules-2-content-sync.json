@@ -1,0 +1,31 @@
+{
+  "last_sync_time": "2026-11-20 09:00:00 UTC",
+  "download_policy": "on_demand",
+  "active_sync_tasks": [],
+  "last_failed_sync_tasks": [
+    {
+      "id": "c9",
+      "label": "Actions::Katello::CapsuleContent::Sync",
+      "result": "error",
+      "humanized": {
+        "errors": [
+          "502 Bad Gateway"
+        ]
+      }
+    }
+  ],
+  "last_sync_task": {
+    "id": "c1",
+    "label": "Actions::Katello::CapsuleContent::Sync",
+    "result": "success"
+  },
+  "last_failed_reclaim_tasks": [],
+  "lifecycle_environments": [
+    {
+      "id": 1,
+      "name": "Library"
+    }
+  ],
+  "last_sync_words": "about 3 hours ago",
+  "unsyncable_content_types": []
+}

@@ -476,6 +476,13 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
             "provider" => {
                 let ep = if n.endpoint.is_empty() { String::new() } else { format!(" [{}]", n.endpoint) };
                 out.push_str(&format!("\n{pad}provider {} ({}){ep} {}", n.name, n.title, n.status));
+                if !n.children.is_empty() {
+                    // a product's parts (orcharhino: server › smart proxy), each with its checks
+                    for k in &n.children {
+                        walk(k, depth + 1, a, out);
+                    }
+                    return;
+                }
                 if n.status != Status::Pass || n.output == "not probed yet" {
                     for c in a.checks.iter().filter(|c| n.checks.contains(&c.key())) {
                         let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
@@ -484,6 +491,18 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
                     if n.checks.is_empty() {
                         out.push_str(&format!("\n{pad}  {}", n.output));
                     }
+                }
+            }
+            "server" | "proxy" => {
+                out.push_str(&format!("\n{pad}{} {}", n.title, n.status));
+                if n.status != Status::Pass {
+                    for c in a.checks.iter().filter(|c| n.checks.contains(&c.key()) && c.status != Status::Pass) {
+                        let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
+                        out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.word(), c.check, c.output, since(c)));
+                    }
+                }
+                for k in &n.children {
+                    walk(k, depth + 1, a, out);
                 }
             }
             "sources" => {

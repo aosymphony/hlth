@@ -49,10 +49,11 @@ topic: configs
 - A provider's endpoint is its connection's `url`, `instance_url`, `address`, `endpoint`, `base_url`, `api_url`, `server` or `host` (+ `port`).
 - Its credentials are its connection's secret references (`<field>_file`, `<field>_env`, `<field>_ref`); a `vault:` reference is read through `aoex-prvd read secret`.
 - A provider's assets in moni are its `assets` prefixes, else the assets whose name (after `#`) begins with the connection's name or its host.
+- An orcharhino, Red Hat Satellite or Foreman with Katello is a connection of prvd's type `katello` (`$AO_HOME/config/connections/katello/<name>.yaml`): `url`, `flavour` (orcharhino · satellite · foreman, the title), `user` and `password_file|_env|_ref` (a read-only user's password or personal access token), `ca_file` (the server's CA, e.g. the Katello CA), `organizations` (the organizations whose manifests are checked; empty = every one) — [`orcharhino-health.md`](orcharhino-health.md).
 
 ## hlth.env — the thresholds
 
-- The settings `hlth.*` (group resources, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
+- The settings `hlth.*` (groups resources and providers, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
 - The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
 

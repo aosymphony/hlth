@@ -117,6 +117,31 @@ topic: checks
 - The providers run in the class `request` (every 5 min) on the node `providers.node` names (empty: every node; the merged view counts a provider's check once).
 - No secret's value is ever in a check: a credential is read into memory for the call and handed to curl on stdin.
 
+### orcharhino, Satellite, Foreman with Katello
+
+- A provider of connection type `katello` adds the product's own checks, read-only, once its `login` passes ([`orcharhino-health.md`](orcharhino-health.md)):
+
+| Check | What it checks | Pass | Warn | Fail |
+|---|---|---|---|---|
+| `status` | `GET /api/status` | `result: ok` | — | another result, no answer |
+| `ping:<service>` | `GET /api/ping`: Foreman's database and cache, each Katello service it names (candlepin, candlepin_auth, candlepin_events, foreman_tasks, katello_events, katello_agent, pulp3, pulp3_content) | `ok` | another word, an empty entry, no answer | `FAIL`, the database not active |
+| `pulp:workers` · `pulp:content-apps` | `GET /pulp/api/v3/status/` online workers, content apps | one or more | the list missing | none |
+| `pulp:database` · `pulp:redis` | Pulp's connections | connected | Redis not connected | the database not connected |
+| `pulp:storage` | Pulp's storage free (the disk thresholds) | above 20 % | 20 % | 10 % |
+| `candlepin` | `GET /rhsm/status` (Candlepin's status through Katello) | `result: true`, mode NORMAL | — | another mode (SUSPEND), result not true, no answer |
+| `tasks:paused` | paused foreman-tasks | none | one | 5 (`hlth.foreman.task-paused-fail`) |
+| `tasks:long-running` | running tasks started longer ago than 6 h (`hlth.foreman.task-running-warn-hours`) | none | one or more | — |
+| `tasks:errors` | tasks ended in error within 24 h, any kind | none | one or more | — |
+| `tasks:content-errors` | repository sync, content view publish and promote, capsule sync ended in error within 24 h | none | 1 (`hlth.foreman.task-errors-warn`) | 5 (`hlth.foreman.task-errors-fail`) |
+| `manifest:<org>` | the earliest end of the organization's manifest subscriptions | more than 30 days, no manifest | 30 days (`hlth.foreman.manifest-warn-days`) | 7 days (`hlth.foreman.manifest-fail-days`) |
+| `proxies` | `GET /api/smart_proxies` | read | not read | — |
+| `proxy:<name>:reach` · `proxy:<name>:tls` | a smart proxy's URL: the TCP and the TLS handshake (as `tls`) | answers; more than 21 days | no URL; 21 days | does not answer; 7 days |
+| `proxy:<name>:features` | the proxy's features | one or more | none | — |
+| `proxy:<name>:sync` | a content proxy's (capsule's) `GET /katello/api/capsules/:id/content/sync` | synced within 48 h, a sync running | never synced, older than 48 h (`hlth.foreman.capsule-sync-warn-hours`) | failed sync tasks |
+
+- An answer that does not come is warn (the product may be well; AO cannot tell), except `status` and `candlepin` (fail).
+- The roll-up below the provider: the server (its checks) and under it one node per smart proxy; a proxy's worst check carries its reason up to the server and to "orcharhino <name>"; the server's own check decides among equals; `explain` walks provider › server › proxy › check.
+
 ## Reporting: the ledger
 
 - The agent appends every published change of a check to `$AO_DATA/hlth/ledger.jsonl`: `{at, scope, key, group, from, to}` — `group` the AO service (`ceph`, `family:moni`) or the provider class (`itsm`, `database`); a first observation that passes is not written. Lines older than 400 days go at the agent's start.

@@ -1,0 +1,18 @@
+{
+  "versions": [],
+  "online_workers": [],
+  "online_api_apps": [],
+  "online_content_apps": [],
+  "database_connection": {
+    "connected": false
+  },
+  "redis_connection": {
+    "connected": false
+  },
+  "storage": {
+    "total": 1099511627776,
+    "used": 1055531162664,
+    "free": 43980465111
+  },
+  "domain_enabled": false
+}

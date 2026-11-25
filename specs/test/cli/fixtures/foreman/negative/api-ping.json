@@ -1,0 +1,44 @@
+{
+  "foreman": {
+    "database": {
+      "active": false,
+      "duration_ms": "0"
+    }
+  },
+  "katello": {
+    "status": "FAIL",
+    "services": {
+      "candlepin": {
+        "status": "ok",
+        "duration_ms": "23"
+      },
+      "candlepin_auth": {
+        "status": "FAIL",
+        "message": "Not Authorized"
+      },
+      "candlepin_events": {
+        "status": "ok",
+        "message": "0 Processed, 0 Failed",
+        "duration_ms": "0"
+      },
+      "foreman_tasks": {
+        "status": "ok",
+        "duration_ms": "4"
+      },
+      "katello_events": {
+        "status": "ok",
+        "message": "0 Processed, 0 Failed",
+        "duration_ms": "0"
+      },
+      "pulp3": {
+        "status": "FAIL",
+        "message": "Connection refused - connect(2) for \"localhost\" port 24817",
+        "duration_ms": "0"
+      },
+      "pulp3_content": {
+        "status": "ok",
+        "duration_ms": "38"
+      }
+    }
+  }
+}

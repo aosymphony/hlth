@@ -1,0 +1,83 @@
+# AO workflow — scenario: orcharhino-health
+#
+# ORCHARHINO / FOREMAN+KATELLO PROVIDER HEALTH: a fixture estate whose one
+# provider is a katello connection (flavour orcharhino, a read-only user by
+# file reference); a stand-in answers the server's read-only API like
+# Foreman 3.x / Katello 4.x (fixtures/foreman/standin.py over the recorded
+# answers fixtures/foreman/positive) with the capsule capsule1's content
+# sync failed (negative/katello-api-capsules-2-content-sync). `serve
+# --once` probes it; `status --scope provider` walks provider › server ›
+# smart proxy: the server's own checks pass (status, ping, Pulp,
+# Candlepin, tasks, the ACME manifest), capsule1 fails on its sync and
+# carries the reason up to "orcharhino prod"; `explain --scope provider`
+# walks down to the proxy's check and its request; a wrong password fails
+# on login and no product check is tried; the password never appears.
+name: orcharhino-health
+description: |-
+  Scenario: hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up; explain walks down to the proxy's sync check; a refused password fails on login and stops the product checks; the password is never written.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (foreman/, providers/home/prvd). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HLTH_NOTIFY_LOG: $CASE_TMP/work/notify.log
+tier: single-fake
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: orcharhino-tree
+  command: >-
+    set -e; mkdir -p "${WORK}/secrets" "${AO_HOME}/config/hlth"; : > "${HLTH_NOTIFY_LOG}";
+    export AO_NOTIFY_BIN="${FIXTURES}/fake-ntfr.sh";
+    printf 'fm-ro-pw' > "${WORK}/secrets/fm.pw"; chmod 600 "${WORK}/secrets/fm.pw";
+    python3 "${FIXTURES}/foreman/standin.py" "${WORK}/port" fm-ro-pw "${FIXTURES}/foreman" katello-api-capsules-2-content-sync & s=$!;
+    trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done;
+    cp -r "${FIXTURES}/providers/home/prvd" "${AO_HOME}/"; cp -r "${FIXTURES}/foreman/home/config" "${AO_HOME}/";
+    sed -e "s#HOME/#${AO_HOME}/#" "${FIXTURES}/foreman/hlth.yaml" > "${AO_HOME}/config/hlth/hlth.yaml";
+    sed -i -e "s#PORT_FM#$(cat "${WORK}/port")#; s#SCRATCH/#${WORK}/#" "${AO_HOME}/config/connections/katello/prod.yaml";
+    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth status --scope provider --url http://127.0.0.1:9 > "${WORK}/prov.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
+    grep -q '^providers fail — katello/prod/provider:proxy:capsule1.example.com:sync: katello/prod: capsule capsule1.example.com — 1 failed sync tasks' "${WORK}/prov.txt";
+    grep -q '^    provider katello/prod (orcharhino prod) \[127.0.0.1:[0-9]*\] fail$' "${WORK}/prov.txt";
+    grep -q '^      server 127.0.0.1 fail$' "${WORK}/prov.txt";
+    grep -q '^        smart proxy capsule1.example.com fail$' "${WORK}/prov.txt";
+    grep -q '^          fail proxy:capsule1.example.com:sync  katello/prod: capsule capsule1.example.com — 1 failed sync tasks' "${WORK}/prov.txt";
+    grep -q '^        smart proxy sat.example.com pass$' "${WORK}/prov.txt";
+    aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); c={k:x[0] for k,x in v["checks"].items()};
+    want={"status":"pass","ping:database":"pass","ping:pulp3":"pass","pulp:workers":"pass","pulp:storage":"pass","candlepin":"pass","tasks:paused":"pass","tasks:long-running":"pass","tasks:content-errors":"pass","manifest:ACME":"pass","proxies":"pass","proxy:capsule1.example.com:sync":"fail","proxy:sat.example.com:sync":"pass","login":"pass"};
+    got={k.split("/provider:")[1]:x["status"] for k,x in c.items() if k.startswith("katello/prod/provider:")};
+    bad={k:(w,got.get(k)) for k,w in want.items() if got.get(k)!=w}; assert not bad, bad' || { echo json; exit 1; };
+    ! grep -rq 'fm-ro-pw' "${WORK}/prov.txt" "${WORK}/once.txt" "${AO_DATA}/hlth"
+- name: explain-orcharhino
+  depends_on: [orcharhino-tree]
+  command: >-
+    set -e;
+    aoex hlth explain --scope provider --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null;
+    grep -q '^providers fail — decided by katello/prod/provider:proxy:capsule1.example.com:sync' "${WORK}/explain.txt";
+    grep -q '^    provider katello/prod (orcharhino prod): fail' "${WORK}/explain.txt";
+    grep -q '^      server katello/prod#server (server 127.0.0.1): fail' "${WORK}/explain.txt";
+    grep -q '^        proxy katello/prod#proxy:capsule1.example.com (smart proxy capsule1.example.com): fail' "${WORK}/explain.txt";
+    grep -q '^            probe: request /katello/api/capsules/2/content/sync' "${WORK}/explain.txt";
+    aoex hlth explain --check katello/prod --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert [p["level"] for p in e["path"]][-2:]==["server","proxy"], e["path"]'
+- name: refused-login
+  depends_on: [orcharhino-tree]
+  command: >-
+    set -e; printf 'wrong' > "${WORK}/secrets/fm.pw";
+    STANDIN_LOG="${WORK}/asked.txt" python3 "${FIXTURES}/foreman/standin.py" "${WORK}/port2" fm-ro-pw "${FIXTURES}/foreman" & s=$!;
+    trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/port2" && break; sleep 0.1; done;
+    sed -i -e "s#127.0.0.1:[0-9]*#127.0.0.1:$(cat "${WORK}/port2")#" "${AO_HOME}/config/connections/katello/prod.yaml";
+    for run in 1 2; do rc=0; aoex hlth serve --once > /dev/null || rc=$?; test "$rc" -eq 2; done;
+    aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); c=v["checks"]["katello/prod/provider:login"][0];
+    assert c["status"]=="fail" and c["observedValue"]==401, c';
+    test "$(sort -u "${WORK}/asked.txt")" = "/api/status"
+edges:
+- from: orcharhino-tree
+  to: explain-orcharhino
+- from: orcharhino-tree
+  to: refused-login

@@ -1,0 +1,103 @@
+{
+  "total": 46,
+  "subtotal": 6,
+  "page": 1,
+  "per_page": 100,
+  "search": "",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "results": [
+    {
+      "id": "0f1c-0",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-24 22:00:00 UTC",
+      "ended_at": null,
+      "state": "paused",
+      "result": "error",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "0f1c-1",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-24 22:00:00 UTC",
+      "ended_at": null,
+      "state": "paused",
+      "result": "error",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "0f1c-2",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-24 22:00:00 UTC",
+      "ended_at": null,
+      "state": "paused",
+      "result": "error",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "0f1c-3",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-24 22:00:00 UTC",
+      "ended_at": null,
+      "state": "paused",
+      "result": "error",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "0f1c-4",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-24 22:00:00 UTC",
+      "ended_at": null,
+      "state": "paused",
+      "result": "error",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    },
+    {
+      "id": "0f1c-5",
+      "label": "Actions::Katello::Repository::Sync",
+      "pending": true,
+      "action": "Sync",
+      "username": "admin",
+      "started_at": "2026-11-24 22:00:00 UTC",
+      "ended_at": null,
+      "state": "paused",
+      "result": "error",
+      "progress": 0.4,
+      "humanized": {
+        "action": "Sync"
+      }
+    }
+  ]
+}

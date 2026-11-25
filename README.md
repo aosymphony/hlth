@@ -36,4 +36,5 @@ aoex hlth serve --once
 - [checks.md](docs/md/checks.md) — the contract, the probes, the adapters, the hold, the model, the journey, the alerts
 - [commands.md](docs/md/commands.md) — every command
 - [configs.md](docs/md/configs.md) — `hlth.yaml`, the thresholds, the allow-list
+- [orcharhino-health.md](docs/md/orcharhino-health.md) — orcharhino, Satellite, Foreman with Katello: what is checked, what it needs, what it does not do
 - [tests.md](docs/md/tests.md) — the tests

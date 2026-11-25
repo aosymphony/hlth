@@ -32,6 +32,17 @@ commands:
       daemons; hourly: certificates, backups, tokens). Exit 0 pass, 1
       warn, 2 fail, 3 the configuration does not hold.
     parameters:
+      scope:
+        help: |-
+          The scope: all | ao (AO's platform) | provider (the
+          providers registered with prvd)
+        type: enum
+        value: SCOPE
+        default: all
+        possible_values:
+        - all
+        - ao
+        - provider
       class:
         help: |-
           The probes by cost: all | cheap | request | hourly
@@ -65,19 +76,33 @@ commands:
         - 'true'
         - 'false'
   explain:
-    about: Walk a fail down to the probe and its output
+    about: Walk a fail down to the probe and its output, per scope
     about_long: |-
-      Walk a fail down to the probe and its output.
+      Walk a fail down to the probe and its output, per scope.
 
-      From the estate's status to the node, the component and the
-      check that decided it, then the probe (kind and target), the
-      measured value, the output, the probe's raw answer, since when,
-      the hold and the allow-list. `--check` names a check
+      AO scope: from the estate's status to the node, the component
+      and the check that decided it, then the probe (kind and target),
+      the measured value, the output, the probe's raw answer, since
+      when, the hold and the allow-list. `--check` names a check
       (`ao02/ceph:quorum`, `ceph:quorum`), a component (`ceph`) or a
       node (`ao02`): every non-pass check it matches is explained (all
-      it matches when none fails). Exit 0, 3 when nothing matches or
-      nothing answers.
+      it matches when none fails). Provider scope: from the provider
+      verdict through the class, the subclass and the provider
+      (`--check servicenow/prod`) to its check (`--check
+      servicenow/prod/provider:login`) and probe. `all` (default): the
+      AO estate's reason first, else the providers'. Exit 0, 3 when
+      nothing matches or nothing answers.
     parameters:
+      scope:
+        help: |-
+          The scope: all | ao | provider
+        type: enum
+        value: SCOPE
+        default: all
+        possible_values:
+        - all
+        - ao
+        - provider
       check:
         help: |-
           The check, component or node to explain; empty = the
@@ -134,6 +159,53 @@ commands:
             possible_values:
             - 'true'
             - 'false'
+  report:
+    about: |-
+      Reporting per scope: availability, failures and MTTR over a
+      period
+    about_long: |-
+      Reporting per scope: availability, failures and MTTR over a
+      period.
+
+      From the transition ledger the agent keeps
+      (`$AO_DATA/hlth/ledger.jsonl`: every published change of a
+      check, its scope and its group). Per scope: the availability
+      (the share of the period without a fail — a warn is degraded
+      but serving), the failures (changes to fail), the MTTR (fail →
+      recovery); per AO service or provider class the same; then the
+      failures, newest first. Read from the agent (`/health/report`);
+      without one, from the ledger here (said on stderr). Exit 0; 3
+      the period does not read.
+    parameters:
+      scope:
+        help: |-
+          The scope: all (both) | ao | provider
+        type: enum
+        value: SCOPE
+        default: all
+        possible_values:
+        - all
+        - ao
+        - provider
+      period:
+        help: |-
+          The period back from now: 90m, 24h, 7d, 2w
+        type: string
+        value: PERIOD
+        default: 30d
+      url:
+        help: |-
+          The agent (`http://<host>:<port>`)
+        type: string
+        value: URL
+        default: http://127.0.0.1:7899
+      json:
+        help: |-
+          JSON instead of text
+        value: JSON
+        possible_values:
+        - 'true'
+        - 'false'
   serve:
     about: 'The health agent: the probe loop and the health+json answers'
     about_long: |-
@@ -201,6 +273,7 @@ commands:
             - status
             - check
             - explain
+            - report
             - serve
           name:
             help: |-
@@ -243,9 +316,17 @@ commands:
             - config
             - json
           explain:
-            about: Walk a fail down to the probe and its output
+            about: Walk a fail down to the probe and its output, per scope
             parameters:
             - check
+            - url
+            - json
+          report:
+            about: |-
+              Reporting per scope: availability, failures and MTTR over a
+              period
+            parameters:
+            - period
             - url
             - json
           serve:
@@ -258,22 +339,51 @@ commands:
             - json
           status:
             about: |-
-              The estate's health: estate → node → component → check
+              The health per scope: AO health (estate → offer → service
+              → node → check) and provider health (class › subclass ›
+              provider › check)
             parameters:
             - url
             - node
             - json
   status:
-    about: 'The estate''s health: estate → node → component → check'
+    about: |-
+      The health per scope: AO health (estate → offer → service
+      → node → check) and provider health (class › subclass ›
+      provider › check)
     about_long: |-
-      The estate's health: estate → node → component → check.
+      The health per scope: AO health (estate → offer → service
+      → node → check) and provider health (class › subclass ›
+      provider › check).
 
-      Read from the agent (`/health/merged`: this node's checks and
-      the last answer of every other node's agent; `--node`: this
-      node's own `/health`). Without an agent answering, the state the
-      agent left in `$AO_DATA/hlth/state.json` (said on stderr). Exit
-      0 pass, 1 warn, 2 fail, 3 no answer and no state.
+      Two scopes, each its own tree and verdict: `ao` — AO's own
+      platform (families, daemons, the services AO runs, nodes,
+      secrets, certificates); `provider` — every provider registered
+      with prvd on this estate, by provider class › subclass ›
+      provider, each with its reach, TLS, login, own health signal and
+      moni's state of its assets; `all` (default) — both trees, the
+      exit the worse verdict. Read from the agent (`/health/merged`:
+      this node's checks and the last answer of every other node's
+      agent) and rolled up through the model derived from this
+      installation's declarations (each service's rule; an offer as
+      healthy as its worst service; the deciding check named at every
+      level); the allow-list's accepted failures listed with their
+      reasons. `--node`: this node's own `/health`, node → component
+      → check. Without an agent answering, the state the agent left
+      in `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1
+      warn, 2 fail, 3 no answer and no state.
     parameters:
+      scope:
+        help: |-
+          The scope: all (both trees) | ao (AO's platform) |
+          provider (the providers registered with prvd)
+        type: enum
+        value: SCOPE
+        default: all
+        possible_values:
+        - all
+        - ao
+        - provider
       url:
         help: |-
           The agent (`http://<host>:<port>`)
@@ -282,7 +392,8 @@ commands:
         default: http://127.0.0.1:7899
       node:
         help: |-
-          This node's answer only, not the merged view
+          This node's answer only (node → component → check),
+          not the estate
         value: NODE
         possible_values:
         - 'true'

@@ -2,20 +2,35 @@
 .el .ds Aq '
 .TH aoex-hlth-status 1  "aoex-hlth-status " 
 .SH NAME
-aoex\-hlth\-status \- The estate\*(Aqs health: estate → node → component → check
+aoex\-hlth\-status \- The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check)
 .SH SYNOPSIS
-\fBaoex\-hlth\-status\fR [\fB\-\-url\fR] [\fB\-\-node\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-hlth\-status\fR [\fB\-\-scope\fR] [\fB\-\-url\fR] [\fB\-\-node\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-The estate\*(Aqs health: estate → node → component → check.
+The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check).
 .PP
-Read from the agent (`/health/merged`: this node\*(Aqs checks and the last answer of every other node\*(Aqs agent; `\-\-node`: this node\*(Aqs own `/health`). Without an agent answering, the state the agent left in `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1 warn, 2 fail, 3 no answer and no state.
+Two scopes, each its own tree and verdict: `ao` — AO\*(Aqs own platform (families, daemons, the services AO runs, nodes, secrets, certificates); `provider` — every provider registered with prvd on this estate, by provider class › subclass › provider, each with its reach, TLS, login, own health signal and moni\*(Aqs state of its assets; `all` (default) — both trees, the exit the worse verdict. Read from the agent (`/health/merged`: this node\*(Aqs checks and the last answer of every other node\*(Aqs agent) and rolled up through the model derived from this installation\*(Aqs declarations (each service\*(Aqs rule; an offer as healthy as its worst service; the deciding check named at every level); the allow\-list\*(Aqs accepted failures listed with their reasons. `\-\-node`: this node\*(Aqs own `/health`, node → component → check. Without an agent answering, the state the agent left in `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1 warn, 2 fail, 3 no answer and no state.
 .SH OPTIONS
+.TP
+\fB\-\-scope\fR \fI<SCOPE>\fR [default: all]
+The scope: all (both trees) | ao (AO\*(Aqs platform) | provider (the providers registered with prvd)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+all
+.IP \(bu 2
+ao
+.IP \(bu 2
+provider
+.RE
 .TP
 \fB\-\-url\fR \fI<URL>\fR [default: http://127.0.0.1:7899]
 The agent (`http://<host>:<port>`)
 .TP
 \fB\-\-node\fR
-This node\*(Aqs answer only, not the merged view
+This node\*(Aqs answer only (node → component → check), not the estate
 .TP
 \fB\-\-json\fR
 The health+json answer instead of the tree
@@ -25,5 +40,6 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 .SH EXTRA
 Examples:
   aoex hlth status
-  aoex hlth status \-\-node \-\-json
+  aoex hlth status \-\-scope provider
+  aoex hlth status \-\-scope ao \-\-node \-\-json
   aoex hlth status \-\-url http://ao02:7899

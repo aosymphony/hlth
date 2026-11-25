@@ -9,5 +9,7 @@
 alerts-to-notifier  single-fake  wf/alerts-to-notifier.yaml
 check-probes        single       wf/check-probes.yaml
 explain-fail        single       wf/explain-fail.yaml
+provider-health     single-fake  wf/provider-health.yaml
+report-scopes       single       wf/report-scopes.yaml
 serve-agent         single       wf/serve-agent.yaml
 serve-concurrent    single       wf/serve-concurrent.yaml

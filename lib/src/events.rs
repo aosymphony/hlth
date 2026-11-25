@@ -7,7 +7,9 @@
 //! the recovery to pass resolves the alert (`endsAt`). No channel
 //! configured: nothing is sent and nothing is said.
 //!
-//! One alert per check and node (dedup key `hlth.check:<node>:<key>`). A
+//! Two sets of events, one per scope (`hlth.ao.check.*`, `hlth.provider.check.*`),
+//! labelled `scope`; a provider's carry `provider`, `class`, `subclass`.
+//! One alert per check (dedup key `hlth.<scope>:<about>:<key>`). A
 //! change between warn and fail resolves the open alert and raises the new
 //! one — Alertmanager keeps an alert's severity as it opened.
 //!
@@ -21,17 +23,23 @@ use std::time::{Duration, Instant};
 
 use crate::check::Check;
 use crate::hold::Change;
+use crate::providers::Scope;
 use crate::status::Status;
 
 pub const OFF_SWITCH: &str = "AO_HLTH_NOTIFY";
 pub const TIMEOUT_ENV: &str = "AO_HLTH_NOTIFY_TIMEOUT_SECS";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 5;
 
-/// THE EVENTS hlth RAISES: name, severity, what it says.
+/// THE EVENTS hlth RAISES: name, severity, what it says — one set per
+/// scope, so a route sends AO health to the platform's on-call and provider
+/// health to the estate's operations (`hlth.ao.*`, `hlth.provider.*`).
 pub const EVENTS: &[(&str, &str, &str)] = &[
-    ("hlth.check.fail", "critical", "a check turned fail (held for its runs)"),
-    ("hlth.check.warn", "warning", "a check turned warn: degraded but serving, or one failure from a fail"),
-    ("hlth.check.pass", "info", "a check recovered to pass; resolves its hlth.check.warn / hlth.check.fail"),
+    ("hlth.ao.check.fail", "critical", "a check of AO's platform turned fail (held for its runs)"),
+    ("hlth.ao.check.warn", "warning", "a check of AO's platform turned warn: degraded but serving, or one failure from a fail"),
+    ("hlth.ao.check.pass", "info", "a check of AO's platform recovered to pass; resolves its hlth.ao.check.warn / hlth.ao.check.fail"),
+    ("hlth.provider.check.fail", "critical", "a provider's check turned fail: unreachable, the login refused, its own health or its assets failing"),
+    ("hlth.provider.check.warn", "warning", "a provider's check turned warn"),
+    ("hlth.provider.check.pass", "info", "a provider's check recovered to pass; resolves its hlth.provider.check.warn / hlth.provider.check.fail"),
 ];
 
 pub fn severity_of(event: &str) -> &'static str {
@@ -78,33 +86,54 @@ impl Notice {
     }
 }
 
-fn notice(c: &Check, node: &str, s: Status, resolve: bool) -> Notice {
-    let event = format!("hlth.check.{}", s.word());
+/// What a provider's notice adds: its class and subclass.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderLabels {
+    pub class: String,
+    pub subclass: String,
+}
+
+fn notice(c: &Check, node: &str, s: Status, resolve: bool, prov: Option<&ProviderLabels>) -> Notice {
+    let scope = Scope::of(c);
+    let event = format!("hlth.{}.check.{}", scope.word(), s.word());
     let about = if c.about.is_empty() { node } else { c.about.as_str() };
     let title = if resolve { format!("hlth: {about} {}:{} recovered", c.component, c.check) } else { format!("hlth: {about} {}:{} is {s}", c.component, c.check) };
-    let mut labels = vec![("node".to_string(), about.to_string()), ("component".to_string(), c.component.clone()), ("check".to_string(), c.check.clone())];
+    let mut labels = vec![("scope".to_string(), scope.word().to_string())];
+    match scope {
+        Scope::Ao => labels.push(("node".to_string(), about.to_string())),
+        Scope::Provider => {
+            labels.push(("provider".to_string(), about.to_string()));
+            if let Some(p) = prov {
+                labels.push(("class".to_string(), p.class.clone()));
+                labels.push(("subclass".to_string(), p.subclass.clone()));
+            }
+        }
+    }
+    labels.push(("component".to_string(), c.component.clone()));
+    labels.push(("check".to_string(), c.check.clone()));
     labels.retain(|(_, v)| !v.is_empty());
     let mut fields = vec![("probe".to_string(), format!("{} {}", c.probe.kind, c.probe.target)), ("reporter".to_string(), node.to_string())];
     if let Some(v) = &c.value {
         fields.push(("value".into(), format!("{}{}", v, if c.unit.is_empty() { String::new() } else { format!(" {}", c.unit) })));
     }
-    Notice { severity: severity_of(&event), event, title, text: c.output.clone(), labels, fields, resolve, dedup: format!("hlth.check:{about}:{}", c.key()) }
+    Notice { severity: severity_of(&event), event, title, text: c.output.clone(), labels, fields, resolve, dedup: format!("hlth.{}:{about}:{}", scope.word(), c.key()) }
 }
 
 /// THE NOTICES of one published change: to pass = the resolution; to warn
 /// or fail = (the resolution of the open one, when there was one) + the
-/// new alert. The first observation raises only a non-pass.
-pub fn notices(c: &Check, node: &str, ch: Change) -> Vec<Notice> {
+/// new alert. The first observation raises only a non-pass. `prov`: a
+/// provider check's class and subclass (labels).
+pub fn notices(c: &Check, node: &str, ch: Change, prov: Option<&ProviderLabels>) -> Vec<Notice> {
     let mut out = Vec::new();
     match (ch.from, ch.to) {
         (None, Status::Pass) => {}
         (Some(Status::Pass), Status::Pass) => {}
-        (Some(_), Status::Pass) => out.push(notice(c, node, Status::Pass, true)),
+        (Some(_), Status::Pass) => out.push(notice(c, node, Status::Pass, true, prov)),
         (from, to) => {
             if let Some(f) = from.filter(|f| *f != Status::Pass) {
-                out.push(notice(c, node, f, true));
+                out.push(notice(c, node, f, true, prov));
             }
-            out.push(notice(c, node, to, false));
+            out.push(notice(c, node, to, false, prov));
         }
     }
     out
@@ -219,52 +248,69 @@ mod tests {
 
     #[test]
     fn every_event_has_its_severity() {
-        assert_eq!(EVENTS.len(), 3);
-        assert_eq!(severity_of("hlth.check.fail"), "critical");
-        assert_eq!(severity_of("hlth.check.warn"), "warning");
-        assert_eq!(severity_of("hlth.check.pass"), "info");
+        assert_eq!(EVENTS.len(), 6);
+        assert_eq!(severity_of("hlth.ao.check.fail"), "critical");
+        assert_eq!(severity_of("hlth.ao.check.warn"), "warning");
+        assert_eq!(severity_of("hlth.provider.check.fail"), "critical");
+        assert_eq!(severity_of("hlth.provider.check.pass"), "info");
         assert_eq!(severity_of("hlth.other"), "info");
     }
 
     #[test]
     fn pass_to_warn_raises_one_alert() {
-        let n = notices(&c(), "ao01", Change { from: Some(Status::Pass), to: Status::Warn });
+        let n = notices(&c(), "ao01", Change { from: Some(Status::Pass), to: Status::Warn }, None);
         assert_eq!(n.len(), 1);
         let a = n[0].args();
-        assert_eq!(arg_after(&a, "--event"), ["hlth.check.warn"]);
+        assert_eq!(arg_after(&a, "--event"), ["hlth.ao.check.warn"]);
         assert_eq!(arg_after(&a, "--severity"), ["warning"]);
-        assert_eq!(arg_after(&a, "--label"), ["node=ao01", "component=ceph", "check=quorum"]);
-        assert_eq!(arg_after(&a, "--dedup-key"), ["hlth.check:ao01:ceph:quorum"]);
+        assert_eq!(arg_after(&a, "--label"), ["scope=ao", "node=ao01", "component=ceph", "check=quorum"]);
+        assert_eq!(arg_after(&a, "--dedup-key"), ["hlth.ao:ao01:ceph:quorum"]);
         assert!(arg_after(&a, "--field").contains(&"value=2 monitors".to_string()));
         assert!(!a.contains(&"--action".to_string()));
     }
 
     #[test]
     fn warn_to_fail_resolves_then_raises() {
-        let n = notices(&c(), "ao01", Change { from: Some(Status::Warn), to: Status::Fail });
+        let n = notices(&c(), "ao01", Change { from: Some(Status::Warn), to: Status::Fail }, None);
         assert_eq!(n.len(), 2);
-        assert!(n[0].resolve && n[0].event == "hlth.check.warn");
-        assert!(!n[1].resolve && n[1].event == "hlth.check.fail" && n[1].severity == "critical");
+        assert!(n[0].resolve && n[0].event == "hlth.ao.check.warn");
+        assert!(!n[1].resolve && n[1].event == "hlth.ao.check.fail" && n[1].severity == "critical");
         assert_eq!(n[0].dedup, n[1].dedup);
     }
 
     #[test]
     fn recovery_resolves_and_first_pass_is_silent() {
-        let n = notices(&c(), "ao01", Change { from: Some(Status::Fail), to: Status::Pass });
+        let n = notices(&c(), "ao01", Change { from: Some(Status::Fail), to: Status::Pass }, None);
         assert_eq!(n.len(), 1);
         assert!(n[0].resolve);
-        assert_eq!(n[0].event, "hlth.check.pass");
+        assert_eq!(n[0].event, "hlth.ao.check.pass");
         assert_eq!(arg_after(&n[0].args(), "--action"), ["resolve"]);
-        assert!(notices(&c(), "ao01", Change { from: None, to: Status::Pass }).is_empty());
-        assert_eq!(notices(&c(), "ao01", Change { from: None, to: Status::Fail }).len(), 1);
+        assert!(notices(&c(), "ao01", Change { from: None, to: Status::Pass }, None).is_empty());
+        assert_eq!(notices(&c(), "ao01", Change { from: None, to: Status::Fail }, None).len(), 1);
     }
 
     #[test]
     fn remote_checks_are_labelled_with_their_node() {
         let r = c().about("ao02");
-        let n = notices(&r, "ao01", Change { from: Some(Status::Pass), to: Status::Fail });
-        assert_eq!(arg_after(&n[0].args(), "--label")[0], "node=ao02");
+        let n = notices(&r, "ao01", Change { from: Some(Status::Pass), to: Status::Fail }, None);
+        assert_eq!(arg_after(&n[0].args(), "--label")[1], "node=ao02");
         assert!(arg_after(&n[0].args(), "--field").contains(&"reporter=ao01".to_string()));
+    }
+
+    #[test]
+    fn a_provider_check_raises_the_provider_events() {
+        let p = Check::new("provider", "login", Status::Fail, "token", "https://snow/api").about("servicenow/prod").output("refused");
+        let lab = ProviderLabels { class: "itsm".into(), subclass: String::new() };
+        let n = notices(&p, "ao01", Change { from: Some(Status::Pass), to: Status::Fail }, Some(&lab));
+        let a = n[0].args();
+        assert_eq!(arg_after(&a, "--event"), ["hlth.provider.check.fail"]);
+        assert_eq!(arg_after(&a, "--label"), ["scope=provider", "provider=servicenow/prod", "class=itsm", "component=provider", "check=login"]);
+        assert_eq!(arg_after(&a, "--dedup-key"), ["hlth.provider:servicenow/prod:servicenow/prod/provider:login"]);
+        // negative: the AO events never carry a provider label, the provider's never a node
+        assert!(!arg_after(&a, "--label").iter().any(|l| l.starts_with("node=")));
+        let back = notices(&p, "ao01", Change { from: Some(Status::Fail), to: Status::Pass }, Some(&lab));
+        assert_eq!(back[0].event, "hlth.provider.check.pass");
+        assert!(back[0].resolve);
     }
 
     #[test]

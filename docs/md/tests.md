@@ -13,22 +13,22 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 5 cases in 5 scenario files |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 4 |
-| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 1 |
-| unit tests | `#[test]` in the crates' `src/` | 81 |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 7 cases in 7 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 5 |
+| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 2 |
+| unit tests | `#[test]` in the crates' `src/` | 103 |
 | integration tests | `#[test]` in the crates' `tests/` | 0 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `aoex-hlth` | 6 | 0 | 0 |
-| `hlth-lib` | 75 | 0 | 0 |
+| `aoex-hlth` | 8 | 0 | 0 |
+| `hlth-lib` | 95 | 0 | 0 |
 
 ## 2. The commands and their tests
 
-6 commands; 4 have every test kind their class requires.
+7 commands; 5 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -38,33 +38,48 @@ A scenario with cases names them; `exit` in the check column means only the exit
 |---|---|---|---|---|
 | `check` | cli | `check-probes` | asserted | hlth check — the node, secrets and port probes run once: a dead port fails the answer (exit 2) and is its reason, a loose secret is warn, an absent optional one pass, no secret content in the answer |
 | `check` | unit | `aoex-hlth` `status_tree_shows_estate_node_component_check` | test | status tree shows estate node component check |
+| `check` | unit | `aoex-hlth` `explain_per_scope` | test | explain per scope |
 | `check` | unit | `hlth-lib` `node_checks` | test | node checks |
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
 | `check` | unit | `hlth-lib` `rollup_takes_the_worst_and_names_it` | test | rollup takes the worst and names it |
 | `check` | unit | `hlth-lib` `rollup_ignores_accepted_failures` | test | rollup ignores accepted failures |
-| `check` | unit | `hlth-lib` `health_json_round_trip` | test | health json round trip |
-| `check` | unit | 4 more in `hlth-lib` | test | |
+| `check` | unit | 7 more in `hlth-lib` | test | |
 | `explain` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
+| `explain` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `explain` | unit | `aoex-hlth` `explain_walks_to_the_probe` | test | explain walks to the probe |
+| `explain` | unit | `aoex-hlth` `explain_per_scope` | test | explain per scope |
 | `explain` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
+| `explain` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `get policy` | — | — | — | excluded by the test plan |
-| `serve` | cli | `alerts-to-notifier` | exit | hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.check.fail (critical, labels node/component/check, dedup key), its recovery after three runs resolves it (hlth.check… |
+| `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
+| `report` | unit | `hlth-lib` `availability_failures_and_mttr_per_scope` | test | availability failures and mttr per scope |
+| `report` | unit | `hlth-lib` `overlapping_failures_count_once_in_the_availability` | test | overlapping failures count once in the availability |
+| `report` | unit | `hlth-lib` `the_ledger_appends_reads_and_compacts` | test | the ledger appends reads and compacts |
+| `report` | unit | `hlth-lib` `periods_parse` | test | periods parse |
+| `report` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
+| `serve` | cli | `alerts-to-notifier` | exit | hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.ao.check.fail (critical, labels scope/node/component/check, dedup key), its recovery after three runs resolves it (h… |
 | `serve` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
+| `serve` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
+| `serve` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `serve` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 | `serve` | cli | `serve-concurrent` | asserted | hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word |
 | `serve` | unit | `aoex-hlth` `serve_once_probes_every_class_and_leaves_its_state` | test | serve once probes every class and leaves its state |
 | `serve` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
+| `serve` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
+| `serve` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `serve` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 | `serve` | stress | `serve-concurrent` | asserted | hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word |
 | `set policy` | — | — | — | excluded by the test plan |
+| `status` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `status` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 | `status` | unit | `aoex-hlth` `status_tree_shows_estate_node_component_check` | test | status tree shows estate node component check |
 | `status` | unit | `aoex-hlth` `status_model_tree_walks_offer_service_node` | test | status model tree walks offer service node |
 | `status` | unit | `aoex-hlth` `exit_codes_follow_the_status` | test | exit codes follow the status |
+| `status` | unit | `aoex-hlth` `status_per_scope_shows_its_own_tree` | test | status per scope shows its own tree |
 | `status` | unit | `hlth-lib` `the_http_answers` | test | the http answers |
 | `status` | unit | `hlth-lib` `health_json_round_trip` | test | health json round trip |
-| `status` | unit | `hlth-lib` `order_is_severity` | test | order is severity |
-| `status` | unit | 12 more in `hlth-lib` | test | |
+| `status` | unit | 15 more in `hlth-lib` | test | |
+| `status` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `status` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 
 ## 3. Not tested yet

@@ -1,0 +1,3 @@
+# FIXTURE — a Kubernetes API nobody listens on (reach fails).
+server: http://127.0.0.1:PORT_DEAD
+token_env: HLTH_FIXTURE_K8S_TOKEN

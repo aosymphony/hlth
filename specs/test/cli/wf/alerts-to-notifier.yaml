@@ -2,15 +2,15 @@
 #
 # A STATE CHANGE IS AN EVENT: with AO_NOTIFY_BIN naming a stand-in notifier
 # (fixtures/fake-ntfr.sh records its arguments), `serve --once` against a
-# dead port raises `hlth.check.fail` — severity critical, the labels node,
-# component and check, the dedup key, the probe as a field — the call ntfr's
+# dead port raises `hlth.ao.check.fail` — severity critical, the labels scope,
+# node, component and check, the dedup key, the probe as a field — the call ntfr's
 # shipped route hlth-alertmanager takes to Alertmanager. The port comes
 # alive: the recovery holds for three runs and then resolves (`--action
-# resolve`, hlth.check.pass, the same dedup key). AO_HLTH_NOTIFY=off raises
+# resolve`, hlth.ao.check.pass, the same dedup key). AO_HLTH_NOTIFY=off raises
 # nothing.
 name: alerts-to-notifier
 description: |-
-  Scenario: hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.check.fail (critical, labels node/component/check, dedup key), its recovery after three runs resolves it (hlth.check.pass --action resolve, the same key); AO_HLTH_NOTIFY=off raises nothing.
+  Scenario: hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.ao.check.fail (critical, labels scope/node/component/check, dedup key), its recovery after three runs resolves it (hlth.ao.check.pass --action resolve, the same key); AO_HLTH_NOTIFY=off raises nothing.
 runner: shell
 variables:
   WORK: ''      # the scratch. Required.
@@ -33,9 +33,9 @@ tasks:
     aoex hlth serve --once > /dev/null || true;
     python3 -c 'import sys; calls=[c.split("\n") for c in open(sys.argv[1]).read().strip().split("\n\n") if c];
     assert len(calls)==1, calls; a=calls[0]; g=lambda f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
-    assert a[0]=="send" and g("--event")==["hlth.check.fail"] and g("--severity")==["critical"], a;
-    assert g("--label")==["node=n1","component=svc","check=up"], a;
-    assert g("--dedup-key")==["hlth.check:n1:svc:up"], a; assert "--action" not in a, a' "${HLTH_NOTIFY_LOG}";
+    assert a[0]=="send" and g("--event")==["hlth.ao.check.fail"] and g("--severity")==["critical"], a;
+    assert g("--label")==["scope=ao","node=n1","component=svc","check=up"], a;
+    assert g("--dedup-key")==["hlth.ao:n1:svc:up"], a; assert "--action" not in a, a' "${HLTH_NOTIFY_LOG}";
     : > "${HLTH_NOTIFY_LOG}";
     PORT="$port" python3 -c 'import http.server,os; s=http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler); s.serve_forever()' & s=$!;
     trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
@@ -44,8 +44,8 @@ tasks:
     aoex hlth serve --once > /dev/null;
     python3 -c 'import sys; calls=[c.split("\n") for c in open(sys.argv[1]).read().strip().split("\n\n") if c];
     assert len(calls)==1, calls; a=calls[0]; g=lambda f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
-    assert g("--event")==["hlth.check.pass"] and g("--action")==["resolve"], a;
-    assert g("--dedup-key")==["hlth.check:n1:svc:up"], a' "${HLTH_NOTIFY_LOG}"
+    assert g("--event")==["hlth.ao.check.pass"] and g("--action")==["resolve"], a;
+    assert g("--dedup-key")==["hlth.ao:n1:svc:up"], a' "${HLTH_NOTIFY_LOG}"
 - name: off-switch
   depends_on: [fail-then-recover]
   command: >-

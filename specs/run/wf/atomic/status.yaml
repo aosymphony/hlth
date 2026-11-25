@@ -6,18 +6,19 @@ name: status
 kind: atomic
 group: execute
 description: |-
-  The estate's health: estate → node → component → check
+  The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check)
 runner: shell
 variables:
   WORKFLOW: 'wfen'  # wfen | queue — the workflow engine that runs this card
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
+  SCOPE: 'all'  # The scope: all (both trees) | ao (AO's platform) | provider (the providers registered with prvd)
   URL: 'http://127.0.0.1:7899'  # The agent (`http://<host>:<port>`)
-  NODE: 'false'  # This node's answer only, not the merged view — true | false
+  NODE: 'false'  # This node's answer only (node → component → check), not the estate — true | false
   JSON: 'false'  # The health+json answer instead of the tree — true | false
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: status
   command: >-
-    aoex hlth status --url "${URL}" --node "${NODE}" --json "${JSON}"
+    aoex hlth status --scope "${SCOPE}" --url "${URL}" --node "${NODE}" --json "${JSON}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

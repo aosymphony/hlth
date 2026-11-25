@@ -68,6 +68,12 @@ pub struct State {
     /// the roll-up model (derived at the start; not kept)
     #[serde(skip)]
     pub model: Option<crate::model::Model>,
+    /// the providers registered (read at every provider pass; not kept)
+    #[serde(skip)]
+    pub registry: Option<crate::providers::Registry>,
+    /// the transition ledger's file (the reports; not kept)
+    #[serde(skip)]
+    pub ledger: Option<PathBuf>,
 }
 
 impl State {
@@ -89,6 +95,20 @@ impl State {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", tmp.display()))?;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o640));
         std::fs::rename(&tmp, p).map_err(|e| format!("{}: {e}", p.display()))
+    }
+
+    /// A check's scope, its group (the AO service, the provider class) and
+    /// a provider's labels.
+    pub fn group_of(&self, c: &Check) -> (crate::providers::Scope, String, Option<events::ProviderLabels>) {
+        use crate::providers::{self as pv, Scope};
+        match Scope::of(c) {
+            Scope::Ao => (Scope::Ao, self.model.as_ref().map(|m| crate::model::service_of(m, c).to_string()).unwrap_or_else(|| "other".into()), None),
+            Scope::Provider if c.component == pv::SOURCES => (Scope::Provider, "sources".into(), None),
+            Scope::Provider => {
+                let (class, subclass) = self.registry.as_ref().map(|r| pv::class_of(r, &c.about)).unwrap_or_else(|| (pv::OTHER.into(), String::new()));
+                (Scope::Provider, class.clone(), Some(events::ProviderLabels { class, subclass }))
+            }
+        }
     }
 
     /// THIS NODE'S ANSWER: its own checks and its reports about the peers.
@@ -183,6 +203,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             }
             if cfg.journeys.login.enabled {
                 out.push(crate::journey::login(&cfg.journeys.login, &roots.home));
+            }
+            if cfg.providers.here(&cfg.node_name()) {
+                out.extend(crate::providers::probe_all(&cfg.providers, &roots.home, t, Utc::now()));
             }
         }
         Cost::Hourly => {
@@ -279,6 +302,11 @@ impl Agent {
         st.node = cfg.node_name();
         st.started = Some(Utc::now());
         st.model = Some(crate::model::derive_installed(&cfg, &roots.home));
+        st.registry = Some(crate::providers::registry(&cfg.providers, &roots.home));
+        st.ledger = Some(roots.ledger_file());
+        if let Err(e) = crate::report::compact(&roots.ledger_file(), crate::report::KEEP_DAYS, Utc::now()) {
+            eprintln!("hlth: the ledger was not compacted — {e}");
+        }
         Agent { roots, cfg, t, allow, state: Arc::new(Mutex::new(st)), release: release.into(), notify: true }
     }
 
@@ -313,6 +341,10 @@ impl Agent {
             c.time = now;
         }
         let mut st = self.state.lock().unwrap();
+        if cost == Cost::Request && self.cfg.providers.here(&node) {
+            st.registry = Some(crate::providers::registry(&self.cfg.providers, &self.roots.home));
+        }
+        let mut ledger: Vec<crate::report::Transition> = Vec::new();
         if cost == Cost::Cheap {
             st.secrets_present = fresh.iter().filter(|c| c.component == "secrets" && c.value.as_ref().and_then(|v| v.as_u64()).unwrap_or(0) > 0).map(|c| c.check.trim_start_matches("secret:").to_string()).collect();
         }
@@ -337,7 +369,11 @@ impl Agent {
             let measured = c.status;
             let mut h = st.held.get(&k).cloned();
             if let Some(ch) = hold::step(&mut h, measured, now, self.t.hold_fail, self.t.hold_recover) {
-                notices.extend(events::notices(&c, &node, ch));
+                let (scope, group, prov) = st.group_of(&c);
+                notices.extend(events::notices(&c, &node, ch, prov.as_ref()));
+                if !(ch.from.is_none() && ch.to == Status::Pass) {
+                    ledger.push(crate::report::Transition { at: now, scope, key: k.clone(), group, from: ch.from, to: ch.to });
+                }
             }
             let h = h.expect("the hold has a state after a step");
             c.status = h.status;
@@ -372,6 +408,9 @@ impl Agent {
         st.last_run.insert(cost, now);
         st.tick = Some(now);
         let _ = st.save(&State::path(&self.roots));
+        if let Err(e) = crate::report::append(&self.roots.ledger_file(), &ledger) {
+            eprintln!("hlth: the ledger was not written — {e}");
+        }
         notices
     }
 
@@ -407,6 +446,7 @@ impl Agent {
 
 /// (code, body) of a GET `path` against the state.
 pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateTime<Utc>) -> (u16, serde_json::Value) {
+    let full = path;
     let path = path.split('?').next().unwrap_or(path).trim_end_matches('/');
     match path {
         "/health/live" | "/healthz" => {
@@ -437,18 +477,81 @@ pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateT
             (a.status.http_code(), a.to_health_json(release))
         }
         "/health/model" => {
+            let scope = match crate::providers::Scope::parse(query(full, "scope").as_deref().unwrap_or("all")) {
+                Ok(s) => s,
+                Err(e) => return (400, serde_json::json!({"status": "fail", "output": e})),
+            };
             let a = st.merged();
             let m = st.model.clone().unwrap_or_default();
-            let r = crate::model::rollup(&m, &a.checks);
-            (r.estate.status.http_code(), serde_json::json!({"status": r.estate.status.word(), "serviceId": "hlth@estate", "releaseId": release, "rollup": r, "model": m, "checks": a.to_health_json(release)["checks"]}))
+            let reg = st.registry.clone().unwrap_or_default();
+            model_answer(&a, &m, &reg, scope, release)
         }
-        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/model")})),
+        "/health/report" => {
+            let scope = match crate::providers::Scope::parse(query(full, "scope").as_deref().unwrap_or("all")) {
+                Ok(s) => s,
+                Err(e) => return (400, serde_json::json!({"status": "fail", "output": e})),
+            };
+            let period = match crate::report::parse_period(query(full, "period").as_deref().unwrap_or("30d")) {
+                Ok(p) => p,
+                Err(e) => return (400, serde_json::json!({"status": "fail", "output": e})),
+            };
+            let ledger = st.ledger.as_deref().map(crate::report::read).unwrap_or_default();
+            (200, report_answer(&ledger, scope, now - period, now))
+        }
+        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/model, /health/report")})),
     }
+}
+
+/// A query parameter's value (`?scope=ao&period=7d`), percent-decoding left out (the words are plain).
+pub fn query(path: &str, name: &str) -> Option<String> {
+    let q = path.split_once('?')?.1;
+    q.split('&').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| v.to_string()))
+}
+
+/// THE MODEL ANSWER per scope: `ao` — the roll-up of AO's platform
+/// (estate → offer → service), `provider` — the provider tree (class ›
+/// subclass › provider), all — both, the status the worse of the two.
+pub fn model_answer(a: &Answer, m: &crate::model::Model, reg: &crate::providers::Registry, scope: Option<crate::providers::Scope>, release: &str) -> (u16, serde_json::Value) {
+    use crate::providers::{self as pv, Scope};
+    let ao_checks = pv::of_scope(&a.checks, Scope::Ao);
+    let pr_checks = pv::of_scope(&a.checks, Scope::Provider);
+    let r = crate::model::rollup(m, &ao_checks);
+    let tree = pv::rollup(reg, &pr_checks);
+    let shown: Vec<Check> = match scope {
+        Some(Scope::Ao) => ao_checks,
+        Some(Scope::Provider) => pr_checks,
+        None => a.checks.clone(),
+    };
+    let checks = Answer::of(&a.service, a.time.unwrap_or_else(Utc::now), shown).to_health_json(release)["checks"].clone();
+    let (status, mut v) = match scope {
+        Some(Scope::Ao) => (r.estate.status, serde_json::json!({"rollup": r, "model": m})),
+        Some(Scope::Provider) => (tree.status, serde_json::json!({"provider": tree, "providers": reg.instances, "problems": reg.problems})),
+        None => (r.estate.status.max(tree.status), serde_json::json!({"rollup": r, "model": m, "provider": tree, "providers": reg.instances, "problems": reg.problems})),
+    };
+    v["status"] = serde_json::json!(status.word());
+    v["scope"] = serde_json::json!(scope.map(|s| s.word()).unwrap_or("all"));
+    v["scopes"] = serde_json::json!({"ao": r.estate.status.word(), "provider": tree.status.word()});
+    v["serviceId"] = serde_json::json!("hlth@estate");
+    v["releaseId"] = serde_json::json!(release);
+    v["checks"] = checks;
+    (status.http_code(), v)
+}
+
+/// THE REPORT ANSWER: per scope asked, the figures over the period.
+pub fn report_answer(ledger: &[crate::report::Transition], scope: Option<crate::providers::Scope>, from: DateTime<Utc>, to: DateTime<Utc>) -> serde_json::Value {
+    use crate::providers::Scope;
+    let scopes: Vec<Scope> = scope.map(|s| vec![s]).unwrap_or_else(|| vec![Scope::Ao, Scope::Provider]);
+    let mut out = serde_json::json!({"from": from.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "to": to.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "scope": scope.map(|s| s.word()).unwrap_or("all")});
+    for s in scopes {
+        out[s.word()] = serde_json::to_value(crate::report::report(ledger, s, from, to)).unwrap_or_default();
+    }
+    out
 }
 
 fn reason(code: u16) -> &'static str {
     match code {
         200 => "OK",
+        400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
         503 => "Service Unavailable",
@@ -518,7 +621,7 @@ mod tests {
         // … the second publishes and raises
         let n = a.pass(Cost::Cheap);
         assert_eq!(n.len(), 1);
-        assert_eq!(n[0].event, "hlth.check.fail");
+        assert_eq!(n[0].event, "hlth.ao.check.fail");
         assert_eq!(a.state.lock().unwrap().answer().status, Status::Fail);
         // the state is on disk
         let back = State::load(&State::path(&a.roots)).unwrap();
@@ -620,5 +723,55 @@ mod tests {
         let st = a.state.lock().unwrap();
         assert!(st.checks.keys().any(|k| k.starts_with("hlth:allow:")), "{:?}", st.checks.keys());
         assert_eq!(st.answer().status, Status::Warn);
+    }
+
+    #[test]
+    fn providers_are_probed_held_kept_in_the_ledger_and_answered_per_scope() {
+        let d = tempfile::tempdir().unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead = l.local_addr().unwrap().to_string();
+        drop(l);
+        let a = agent(d.path(), &format!("providers: {{catalogue: /nonexistent/c.yaml, moni: {{off: true}}, list: [{{id: sap/PRD, class: erp, url: 'http://{dead}'}}]}}\nprobes: [{{kind: port, component: pg, target: '{dead}', check: port}}]\n"));
+        let n = a.pass(Cost::Request);
+        assert!(n.iter().any(|x| x.event == "hlth.provider.check.fail"), "the first observation of a fail raises: {n:?}");
+        a.pass(Cost::Cheap);
+        let st = a.state.lock().unwrap().clone();
+        assert_eq!(st.checks["sap/PRD/provider:reach"].1.status, Status::Fail);
+        let ledger = crate::report::read(&a.roots.ledger_file());
+        let reach = ledger.iter().find(|t| t.key == "sap/PRD/provider:reach").unwrap();
+        assert_eq!((reach.scope, reach.group.as_str(), reach.to), (crate::providers::Scope::Provider, "erp", Status::Fail));
+        let pg = ledger.iter().find(|t| t.key == "pg:port").unwrap();
+        assert_eq!((pg.scope, pg.group.as_str()), (crate::providers::Scope::Ao, "other"));
+        // the model per scope
+        let t = Thresholds::default();
+        let (code, ao) = respond("/health/model?scope=ao", &st, &t, "r", Utc::now());
+        assert_eq!((code, ao["scope"].as_str()), (503, Some("ao")));
+        assert!(ao["checks"].as_object().unwrap().keys().all(|k| !k.contains("provider:")), "{}", ao["checks"]);
+        assert!(ao.get("provider").is_none());
+        let (_, pr) = respond("/health/model?scope=provider", &st, &t, "r", Utc::now());
+        assert_eq!(pr["provider"]["children"][0]["name"], "erp");
+        assert_eq!(pr["provider"]["reason"], "sap/PRD/provider:reach");
+        assert!(pr.get("rollup").is_none());
+        let (_, all) = respond("/health/model", &st, &t, "r", Utc::now());
+        assert_eq!((all["scope"].as_str(), all["scopes"]["provider"].as_str(), all["scopes"]["ao"].as_str()), (Some("all"), Some("fail"), Some("fail")));
+        // the report per scope
+        let (rc, rep) = respond("/health/report?scope=provider&period=1d", &st, &t, "r", Utc::now() + chrono::Duration::hours(1));
+        assert_eq!(rc, 200);
+        assert_eq!(rep["provider"]["total"]["failures"], 1, "a first observation that fails is a failure");
+        assert!(rep["provider"]["total"]["down_s"].as_i64().unwrap() > 3000);
+        assert!(rep.get("ao").is_none());
+        // negative: a scope or a period nobody knows
+        assert_eq!(respond("/health/model?scope=estate", &st, &t, "r", Utc::now()).0, 400);
+        assert_eq!(respond("/health/report?period=7y", &st, &t, "r", Utc::now()).0, 400);
+    }
+
+    #[test]
+    fn a_node_not_named_leaves_the_providers_to_the_named_one() {
+        let d = tempfile::tempdir().unwrap();
+        let a = agent(d.path(), "providers: {node: ao02, moni: {off: true}, list: [{id: x/y, url: '127.0.0.1:9'}]}\n");
+        a.pass(Cost::Request);
+        assert!(a.state.lock().unwrap().checks.keys().all(|k| !k.contains("provider")));
+        assert_eq!(query("/health/model?scope=ao&x=1", "scope").as_deref(), Some("ao"));
+        assert_eq!(query("/health/model", "scope"), None);
     }
 }

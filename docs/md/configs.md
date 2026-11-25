@@ -33,6 +33,22 @@ topic: configs
 | `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable |
 | `probes` | plain probes: `port`, `unit`, `request`; `remote: true` runs them against every peer (`{node}` in the target) |
 | `journeys.login` | the login journey (off by default): `url`, `account` (default `probe`), `password_file` (default `config/hlth/probe.password`) |
+| `providers` | provider health (on by default; nothing registered = nothing reported) — see below |
+
+### `providers:` — provider health
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | provider health on or off |
+| `node` | empty = every node | the node whose agent probes the providers; the install names one so a provider is asked once |
+| `catalogue` | `$AO_HOME/prvd/specs/catalogs/providers.yaml` | prvd's catalogue: the classes, their subclasses, each provider's class and connection types |
+| `connections` | `true` | read the estate's prvd connections: `$AO_HOME/config/connections/<type>/<name>.yaml` (`AO_CONNECTIONS_DIR`), then each family's `$AO_HOME/config/<family>/connections/…` |
+| `moni.file` · `moni.command` · `moni.off` | `aoex-moni list assets --format json` | moni's status grid: the provider's own health readings and its assets' state |
+| `list` | none | providers declared here, or overrides of a connection's by its id: `id`, `provider`, `title`, `class`, `subclass`, `url`, `login` (`path`, `auth` basic · bearer · header:<Name> · none, `user`, `secret` env: · file: · vault:), `assets` (moni identity prefixes), `ca_file` |
+
+- A provider's endpoint is its connection's `url`, `instance_url`, `address`, `endpoint`, `base_url`, `api_url`, `server` or `host` (+ `port`).
+- Its credentials are its connection's secret references (`<field>_file`, `<field>_env`, `<field>_ref`); a `vault:` reference is read through `aoex-prvd read secret`.
+- A provider's assets in moni are its `assets` prefixes, else the assets whose name (after `#`) begins with the connection's name or its host.
 
 ## hlth.env — the thresholds
 
@@ -48,5 +64,24 @@ topic: configs
 
 ## Notifications
 
-- Every published change is an event (`hlth.check.fail`, `hlth.check.warn`, `hlth.check.pass` resolving) through ntfr; ntfr's shipped route `hlth-alertmanager` sends them to every `alertmanager` channel of the central file.
+- Every published change is an event through ntfr, one set per scope: `hlth.ao.check.fail`, `hlth.ao.check.warn`, `hlth.ao.check.pass` (resolving) for AO health, `hlth.provider.check.fail|warn|pass` for provider health ([`checks.md`](checks.md#alerts)).
+- ntfr's shipped route `hlth-alertmanager` sends both to every `alertmanager` channel of the central file.
+- Two routes in `$AO_HOME/config/hlth/notify.toml` send each scope its own way — AO health to the platform's on-call, provider health to the estate's operations (ServiceNow through ifsv):
+
+```toml
+[[route]]
+name = "hlth-alertmanager"
+off = true
+
+[[route]]
+name = "platform-oncall"
+events = ["hlth.ao.*"]
+channel_kinds = ["alertmanager"]
+
+[[route]]
+name = "estate-operations"
+events = ["hlth.provider.*"]
+channel_kinds = ["ifsv"]
+```
+
 - `$AO_HOME/config/hlth/notify.toml` holds hlth's own routes (ntfr's family layer); `AO_HLTH_NOTIFY=off` switches the events off.

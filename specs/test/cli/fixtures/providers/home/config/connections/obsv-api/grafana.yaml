@@ -1,0 +1,5 @@
+# FIXTURE — a Grafana obsv's API collector polls (connection type obsv-api);
+# hlth.yaml names its provider class (monitoring). Its own health reading
+# (obsv.health.state) is in moni's grid.
+url: http://127.0.0.1:PORT_SNOW
+token_file: SCRATCH/secrets/grafana.token

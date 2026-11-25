@@ -6,11 +6,12 @@ name: explain
 kind: atomic
 group: execute
 description: |-
-  Walk a fail down to the probe and its output
+  Walk a fail down to the probe and its output, per scope
 runner: shell
 variables:
   WORKFLOW: 'wfen'  # wfen | queue — the workflow engine that runs this card
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
+  SCOPE: 'all'  # The scope: all | ao | provider — all | ao | provider
   CHECK: ''  # The check, component or node to explain; empty = the estate's reason
   URL: 'http://127.0.0.1:7899'  # The agent (`http://<host>:<port>`)
   JSON: 'false'  # JSON instead of text — true | false
@@ -19,5 +20,5 @@ variables:
 tasks:
 - name: explain
   command: >-
-    aoex hlth explain --check "${CHECK}" --url "${URL}" --json "${JSON}"
+    aoex hlth explain --scope "${SCOPE}" --check "${CHECK}" --url "${URL}" --json "${JSON}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-25T12:00:00Z",
+  "counts": {"assets": 5, "ok": 2, "critical": 1, "warning": 1, "info": 0, "unknown": 1},
+  "assets": [
+    {"asset": "itsm#prod", "kind": "itsm-servicenow", "state": "ok", "triggers": [
+      {"trigger": "snow-api", "state": "ok", "check": "snow-api-up", "what": "api.up", "value": 1.0}]},
+    {"asset": "obsv#grafana", "kind": "obsv-grafana", "state": "critical", "triggers": [
+      {"trigger": "grafana-health", "state": "critical", "check": "grafana-health", "what": "obsv.health.state", "value": 2.0},
+      {"trigger": "grafana-firing", "state": "ok", "check": "grafana-firing", "what": "obsv.alerts.firing", "value": 0.0}]},
+    {"asset": "bkp#vbr1", "kind": "bkp-veeam", "state": "warning", "triggers": [
+      {"trigger": "vbr1-failed", "state": "warning", "check": "vbr1-jobs", "what": "prot.jobs.failed", "value": 3.0}]},
+    {"asset": "bkp#vbr1-proxy", "kind": "bkp-veeam", "state": "ok", "triggers": [
+      {"trigger": "proxy-up", "state": "ok", "check": "proxy-tcp", "what": "tcp", "value": 1.0}]},
+    {"asset": "db#pg-apps", "kind": "db-pg", "state": "unknown", "triggers": []}
+  ]
+}

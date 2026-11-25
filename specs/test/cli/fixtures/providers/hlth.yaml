@@ -1,0 +1,12 @@
+# FIXTURE — the provider scope of a test estate: no platform adapters
+# (node, secrets off), the providers from the fixture connections, moni's
+# grid from a file; the Grafana connection placed in its class.
+node: ao01
+node_adapter: {enabled: false}
+secrets: {enabled: false}
+providers:
+  catalogue: HOME/prvd/specs/catalogs/providers.yaml
+  moni: {file: FIXTURES/providers/moni-grid.json}
+  list:
+  - {id: obsv-api/grafana, provider: grafana, title: Grafana, class: monitoring}
+  - {id: servicenow/prod, assets: ['itsm#prod']}

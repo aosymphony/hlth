@@ -1,0 +1,6 @@
+# FIXTURE — a ServiceNow instance (prvd connection type servicenow); the
+# scenario points instance_url at a local stand-in.
+instance_url: http://127.0.0.1:PORT_SNOW
+auth_method: basic
+user: ao-reader
+password_file: SCRATCH/secrets/snow.pw

@@ -1,0 +1,139 @@
+# FIXTURE — a trimmed copy of prvd's generated catalogue (specs/catalogs/providers.yaml):
+# every class with its subclasses, five providers. hlth reads classes and providers only.
+classes:
+- key: workflow
+  title: Workflow automation
+- key: workload
+  subclasses:
+  - key: hpc-batch
+    title: HPC and batch schedulers
+  - key: hosts
+    title: Hosts
+  - key: clusters
+    title: Clusters
+  title: Workload execution
+- key: container
+  title: Container platforms
+- key: cloud
+  subclasses:
+  - key: compute
+    title: Cloud compute
+  - key: functions
+    title: Functions and serverless
+  title: Cloud and serverless
+- key: database
+  subclasses:
+  - key: relational
+    title: Relational
+  - key: document
+    title: Document
+  - key: key-value
+    title: Key-value and cache
+  - key: search
+    title: Search
+  - key: analytics
+    title: Analytics
+  - key: graph
+    title: Graph
+  title: Databases
+- key: data-integration
+  title: Data integration
+- key: storage
+  subclasses:
+  - key: block
+    title: Block arrays
+  - key: nas
+    title: NAS and scale-out file
+  - key: object
+    title: Object storage
+  - key: tape
+    title: Tape
+  - key: volume-manager
+    title: Volume managers
+  title: Storage
+- key: filesystem
+  subclasses:
+  - key: local
+    title: Local filesystems
+  - key: network
+    title: Network filesystems
+  - key: distributed
+    title: Distributed filesystems
+  title: Filesystems
+- key: backup
+  subclasses:
+  - key: software
+    title: Backup software
+  - key: kubernetes
+    title: Kubernetes backup
+  title: Backup and protection
+- key: virtualization
+  subclasses:
+  - key: hypervisors
+    title: Hypervisors
+  - key: managers
+    title: Virtualization managers
+  - key: kubernetes-based
+    title: Kubernetes-based
+  title: Virtualization
+- key: network
+  subclasses:
+  - key: switching
+    title: Switches and routers
+  - key: firewalls
+    title: Firewalls
+  - key: load-balancers
+    title: Load balancers
+  title: Network
+- key: erp
+  title: ERP
+- key: itsm
+  title: ITSM and CMDB
+- key: identity
+  title: Identity and login
+- key: secrets
+  title: Secrets and certificates
+- key: ai
+  title: AI and agents
+- key: messaging
+  title: Messaging and notification
+- key: monitoring
+  title: Monitoring and observability
+- key: file-transfer
+  title: File transfer
+- key: security
+  subclasses:
+  - key: malware-scan
+    title: Malware scanners
+  title: Security scanning
+- key: other
+  title: Other
+providers:
+  servicenow:
+    title: ServiceNow
+    class: itsm
+    subclass: null
+    connections:
+    - servicenow
+  kubernetes:
+    title: Kubernetes
+    class: workload
+    subclass: clusters
+    connections:
+    - kubernetes
+  veeam:
+    title: Veeam Backup & Replication
+    class: backup
+    subclass: software
+    connections:
+    - veeam
+  netapp-ontap:
+    title: NetApp ONTAP
+    class: storage
+    subclass: nas
+    connections: []
+  postgresql:
+    title: PostgreSQL
+    class: database
+    subclass: relational
+    connections: []

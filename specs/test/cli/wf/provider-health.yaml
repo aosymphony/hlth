@@ -1,0 +1,97 @@
+# AO workflow — scenario: provider-health
+#
+# PROVIDER HEALTH, ITS OWN TREE AND VERDICT: a fixture estate whose
+# providers are prvd connections (fixtures/providers/home: ServiceNow prod
+# and test, a Kubernetes API nobody listens on, a Vault, a Grafana polled
+# by obsv, family prot's own Veeam server) and the trimmed prvd catalogue;
+# moni's status grid from a file; a stand-in answers the read-only calls
+# like the products (fixtures/providers/standin.py). `serve --once` probes
+# them; `status --scope provider` walks providers › class › subclass ›
+# provider › check: the unreachable Kubernetes API fails on reach (its
+# root cause before its login), the refused ServiceNow test on login,
+# Grafana on its own health reading (moni says critical) although reach
+# and login pass, Veeam warns on moni's asset state; ServiceNow prod and
+# Vault pass; Vault stands in the class other. `--scope ao` holds no
+# provider; `all` shows both under their titles; `explain --scope
+# provider` walks the deciding check down to its probe; the JSON answer
+# carries the provider tree; provider changes raise hlth.provider.* with
+# the class as a label.
+name: provider-health
+description: |-
+  Scenario: hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a critical own-health reading = fail although reachable, moni's warning asset = warn); --scope ao holds no provider; all shows both trees; explain --scope provider reaches the probe; the provider events are hlth.provider.check.* with provider and class labels.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (providers/, free-port.py, fake-ntfr.sh). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HLTH_NOTIFY_LOG: $CASE_TMP/work/notify.log
+    HLTH_FIXTURE_VAULT_TOKEN: vault-tok
+tier: single-fake
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: provider-tree
+  command: >-
+    set -e; mkdir -p "${WORK}"; : > "${HLTH_NOTIFY_LOG}";
+    export AO_NOTIFY_BIN="${FIXTURES}/fake-ntfr.sh";
+    python3 "${FIXTURES}/providers/standin.py" "${WORK}/port" snow-pw vault-tok graf-tok veeam-pw & s=$!;
+    trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done;
+    dead=$(python3 "${FIXTURES}/free-port.py");
+    bash "${FIXTURES}/providers/setup.sh" "${FIXTURES}" "${WORK}" "$(cat "${WORK}/port")" "$dead";
+    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth status --scope provider --url http://127.0.0.1:9 > "${WORK}/prov.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
+    grep -q '^providers fail — kubernetes/k8s1/provider:reach: kubernetes/k8s1 cannot be reached' "${WORK}/prov.txt";
+    grep -q '^  class workload (Workload execution) fail' "${WORK}/prov.txt";
+    grep -q '^    subclass workload/clusters (Clusters) fail' "${WORK}/prov.txt";
+    grep -q '^      provider kubernetes/k8s1 (Kubernetes k8s1) \[127.0.0.1:'"$dead"'\] fail' "${WORK}/prov.txt";
+    grep -q '^      provider veeam/vbr1 .* warn$' "${WORK}/prov.txt";
+    grep -q '^        warn assets  veeam/vbr1: moni watches 2 assets; bkp#vbr1 warning' "${WORK}/prov.txt";
+    grep -q '^    provider servicenow/prod (ServiceNow prod) .* pass$' "${WORK}/prov.txt";
+    grep -q '^      fail login  servicenow/test: the credentials are refused (HTTP 401)' "${WORK}/prov.txt";
+    grep -q '^      fail signal  obsv-api/grafana: its own health — obsv.health.state on obsv#grafana is critical' "${WORK}/prov.txt";
+    grep -q '^      pass login  obsv-api/grafana: the credentials are accepted (HTTP 200)' "${WORK}/prov.txt";
+    grep -q '^  class other (Other) pass' "${WORK}/prov.txt";
+    grep -q '^    provider vault/main .* pass$' "${WORK}/prov.txt";
+    grep -q '^    pass registry  6 providers registered' "${WORK}/prov.txt";
+    ! grep -q 'snow-pw\|vault-tok\|graf-tok\|veeam-pw' "${WORK}/prov.txt" "${WORK}/once.txt" "${AO_DATA}/hlth/state.json";
+    rc=0; aoex hlth status --scope ao --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> /dev/null || rc=$?; test "$rc" -eq 0;
+    grep -q '^estate pass' "${WORK}/ao.txt"; ! grep -q 'provider' "${WORK}/ao.txt";
+    rc=0; aoex hlth status --url http://127.0.0.1:9 > "${WORK}/all.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
+    head -2 "${WORK}/all.txt" | grep -q '^estate pass'; grep -q '^Provider health$' "${WORK}/all.txt"; grep -q '^AO health$' "${WORK}/all.txt";
+    aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); t=v["provider"];
+    assert v["scope"]=="provider" and v["status"]=="fail" and "rollup" not in v, v.keys();
+    names=[c["name"] for c in t["children"]]; assert names==["workload","backup","itsm","monitoring","other","sources"], names;
+    assert all("/provider:" in k or "/providers:" in k for k in v["checks"]), list(v["checks"])' || { echo "json"; exit 1; }
+- name: explain-provider
+  depends_on: [provider-tree]
+  command: >-
+    set -e;
+    aoex hlth explain --scope provider --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null;
+    grep -q '^providers fail — decided by kubernetes/k8s1/provider:reach' "${WORK}/explain.txt";
+    grep -q '^  class workload (Workload execution): fail' "${WORK}/explain.txt";
+    grep -q '^      provider kubernetes/k8s1 (Kubernetes k8s1): fail' "${WORK}/explain.txt";
+    grep -q '^        check reach: fail' "${WORK}/explain.txt";
+    grep -q '^          probe: port 127.0.0.1:' "${WORK}/explain.txt";
+    grep -q '^          provider: kubernetes — connection ' "${WORK}/explain.txt";
+    aoex hlth explain --check servicenow/test --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert v["scope"]=="provider" and e["check"]["check"]=="login" and e["check"]["status"]=="fail", v';
+    rc=0; aoex hlth explain --scope ao --check servicenow/test --url http://127.0.0.1:9 2> "${WORK}/e.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1005E --check servicenow/test' "${WORK}/e.err"
+- name: provider-events
+  depends_on: [provider-tree]
+  command: >-
+    set -e;
+    python3 -c 'import sys; calls=[c.split("\n") for c in open(sys.argv[1]).read().strip().split("\n\n") if c];
+    g=lambda a,f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
+    ev=sorted(set(g(a,"--event")[0] for a in calls)); assert ev==["hlth.provider.check.fail","hlth.provider.check.warn"], ev;
+    k=[a for a in calls if "check=reach" in g(a,"--label") and "provider=kubernetes/k8s1" in g(a,"--label")]; assert len(k)==1, calls;
+    assert g(k[0],"--label")==["scope=provider","provider=kubernetes/k8s1","class=workload","subclass=clusters","component=provider","check=reach"], g(k[0],"--label");
+    assert g(k[0],"--dedup-key")==["hlth.provider:kubernetes/k8s1:kubernetes/k8s1/provider:reach"], k[0]' "${HLTH_NOTIFY_LOG}"
+edges:
+- from: provider-tree
+  to: explain-provider
+- from: provider-tree
+  to: provider-events

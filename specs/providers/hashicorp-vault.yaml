@@ -4,7 +4,7 @@
 # file. Checked by `aoex prvd check`. `state: live` = proven against a real
 # system (the note names the run); `partial` = wired, proven against
 # recorded answers or a stand-in only.
-provider: vault
+provider: hashicorp-vault
 title: "HashiCorp Vault"
 vendor: "HashiCorp (IBM)"
 what: "can AO reach a Vault and is its token accepted"

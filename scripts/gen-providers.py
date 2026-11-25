@@ -80,7 +80,7 @@ P = [
     ("servicenow", "ServiceNow", "ServiceNow", "itsm", "", [],
      "can AO reach a ServiceNow instance and log in to it", [], ["servicenow"],
      [login("servicenow", "GET /api/now/table/sys_properties?sysparm_limit=1 with basic auth")]),
-    ("vault", "HashiCorp Vault", "HashiCorp (IBM)", "secrets", "", [],
+    ("hashicorp-vault", "HashiCorp Vault", "HashiCorp (IBM)", "secrets", "", [],
      "can AO reach a Vault and is its token accepted", [], ["vault"],
      [login("vault", "GET /v1/auth/token/lookup-self with the token")]),
     ("gitlab", "GitLab", "GitLab Inc.", "identity", "", ["workflow"],

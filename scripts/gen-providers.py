@@ -86,7 +86,7 @@ P = [
     ("gitlab", "GitLab", "GitLab Inc.", "identity", "", ["workflow"],
      "can AO reach a GitLab and is its token accepted", [], ["gitlab"],
      [login("gitlab", "GET /api/v4/user with the private token")]),
-    ("kubernetes", "Kubernetes", "CNCF", "workload", "clusters", ["container"],
+    ("kubernetes", "Kubernetes", "CNCF", "container", "orchestrator", ["workload"],
      "can AO reach a Kubernetes API and is its token accepted", [], ["kubernetes"],
      [login("kubernetes", "GET /api with the bearer token")]),
 ]

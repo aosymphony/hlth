@@ -8,9 +8,9 @@ provider: kubernetes
 title: "Kubernetes"
 vendor: "CNCF"
 what: "can AO reach a Kubernetes API and is its token accepted"
-class: workload
-subclass: clusters
-also: [container]
+class: container
+subclass: orchestrator
+also: [workload]
 version: 0.1.0
 state: partial
 licence: Proprietary

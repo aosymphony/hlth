@@ -13,6 +13,21 @@ classes:
     title: Clusters
   title: Workload systems
 - key: container
+  subclasses:
+  - key: oci
+    title: OCI containers
+  - key: orchestrator
+    title: Container orchestrators
+  - key: system
+    title: System containers
+  - key: hpc
+    title: HPC and scientific containers
+  - key: sandboxed
+    title: Sandboxed containers
+  - key: wasm
+    title: WebAssembly
+  - key: non-linux
+    title: Non-Linux containers
   title: Container platforms
 - key: cloud
   subclasses:
@@ -118,7 +133,7 @@ providers:
   kubernetes:
     title: Kubernetes
     class: container
-    subclass: null
+    subclass: orchestrator
     connections:
     - kubernetes
   veeam:

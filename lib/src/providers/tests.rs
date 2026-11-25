@@ -31,8 +31,8 @@ fn the_catalogue_names_class_and_subclass() {
     let c = cat();
     assert_eq!(c.classes.first().map(|x| x.key.as_str()), Some("workflow"));
     let k = c.provider_of("kubernetes", "").unwrap();
-    assert_eq!((k.class.as_str(), k.subclass.as_str()), ("container", ""), "a container platform; no subclasses there");
-    assert_eq!(c.subclass_title("workload", "clusters"), "Clusters");
+    assert_eq!((k.class.as_str(), k.subclass.as_str()), ("container", "orchestrator"));
+    assert_eq!(c.subclass_title("container", "orchestrator"), "Container orchestrators");
     assert_eq!(c.class_title("itsm"), "ITSM and CMDB");
     // negative: a type no provider names, a broken catalogue
     assert!(c.provider_of("vault", "").is_none());

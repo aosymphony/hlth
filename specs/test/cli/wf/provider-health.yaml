@@ -47,7 +47,8 @@ tasks:
     rc=0; aoex hlth status --scope provider --url http://127.0.0.1:9 > "${WORK}/prov.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
     grep -q '^providers fail — kubernetes/k8s1/provider:reach: kubernetes/k8s1 cannot be reached' "${WORK}/prov.txt";
     grep -q '^  class container (Container platforms) fail' "${WORK}/prov.txt";
-    grep -q '^    provider kubernetes/k8s1 (Kubernetes k8s1) \[127.0.0.1:'"$dead"'\] fail' "${WORK}/prov.txt";
+    grep -q '^    subclass container/orchestrator (Container orchestrators) fail' "${WORK}/prov.txt";
+    grep -q '^      provider kubernetes/k8s1 (Kubernetes k8s1) \[127.0.0.1:'"$dead"'\] fail' "${WORK}/prov.txt";
     grep -q '^    subclass backup/software (Backup software) warn' "${WORK}/prov.txt";
     grep -q '^      provider veeam/vbr1 .* warn$' "${WORK}/prov.txt";
     grep -q '^        warn assets  veeam/vbr1: moni watches 2 assets; bkp#vbr1 warning' "${WORK}/prov.txt";
@@ -74,10 +75,10 @@ tasks:
     aoex hlth explain --scope provider --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null;
     grep -q '^providers fail — decided by kubernetes/k8s1/provider:reach' "${WORK}/explain.txt";
     grep -q '^  class container (Container platforms): fail' "${WORK}/explain.txt";
-    grep -q '^    provider kubernetes/k8s1 (Kubernetes k8s1): fail' "${WORK}/explain.txt";
-    grep -q '^      check reach: fail' "${WORK}/explain.txt";
-    grep -q '^        probe: port 127.0.0.1:' "${WORK}/explain.txt";
-    grep -q '^        provider: kubernetes — connection ' "${WORK}/explain.txt";
+    grep -q '^      provider kubernetes/k8s1 (Kubernetes k8s1): fail' "${WORK}/explain.txt";
+    grep -q '^        check reach: fail' "${WORK}/explain.txt";
+    grep -q '^          probe: port 127.0.0.1:' "${WORK}/explain.txt";
+    grep -q '^          provider: kubernetes — connection ' "${WORK}/explain.txt";
     aoex hlth explain --check servicenow/test --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert v["scope"]=="provider" and e["check"]["check"]=="login" and e["check"]["status"]=="fail", v';
     rc=0; aoex hlth explain --scope ao --check servicenow/test --url http://127.0.0.1:9 2> "${WORK}/e.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1005E --check servicenow/test' "${WORK}/e.err"
 - name: provider-events
@@ -88,7 +89,7 @@ tasks:
     g=lambda a,f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
     ev=sorted(set(g(a,"--event")[0] for a in calls)); assert ev==["hlth.provider.check.fail","hlth.provider.check.warn"], ev;
     k=[a for a in calls if "check=reach" in g(a,"--label") and "provider=kubernetes/k8s1" in g(a,"--label")]; assert len(k)==1, calls;
-    assert g(k[0],"--label")==["scope=provider","provider=kubernetes/k8s1","class=container","component=provider","check=reach"], g(k[0],"--label");
+    assert g(k[0],"--label")==["scope=provider","provider=kubernetes/k8s1","class=container","subclass=orchestrator","component=provider","check=reach"], g(k[0],"--label");
     assert g(k[0],"--dedup-key")==["hlth.provider:kubernetes/k8s1:kubernetes/k8s1/provider:reach"], k[0]' "${HLTH_NOTIFY_LOG}"
 edges:
 - from: provider-tree

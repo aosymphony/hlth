@@ -2,7 +2,7 @@
 # every class with its subclasses, five providers. hlth reads classes and providers only.
 classes:
 - key: workflow
-  title: Workflow automation
+  title: Workflow systems
 - key: workload
   subclasses:
   - key: hpc-batch
@@ -11,7 +11,7 @@ classes:
     title: Hosts
   - key: clusters
     title: Clusters
-  title: Workload execution
+  title: Workload systems
 - key: container
   title: Container platforms
 - key: cloud
@@ -117,8 +117,8 @@ providers:
     - servicenow
   kubernetes:
     title: Kubernetes
-    class: workload
-    subclass: clusters
+    class: container
+    subclass: null
     connections:
     - kubernetes
   veeam:

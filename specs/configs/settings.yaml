@@ -428,7 +428,7 @@ settings:
       - { value: 10, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.task-running-warn-hours
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env
@@ -444,7 +444,7 @@ settings:
       - { value: 6, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.task-paused-fail
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env
@@ -460,7 +460,7 @@ settings:
       - { value: 5, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.task-errors-warn
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env
@@ -476,7 +476,7 @@ settings:
       - { value: 1, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.task-errors-fail
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env
@@ -492,7 +492,7 @@ settings:
       - { value: 5, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.manifest-warn-days
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env
@@ -508,7 +508,7 @@ settings:
       - { value: 30, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.manifest-fail-days
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env
@@ -524,7 +524,7 @@ settings:
       - { value: 7, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.foreman.capsule-sync-warn-hours
-    group: providers
+    group: integration
     scope: estate
     store: env-file
     file: config/hlth/hlth.env

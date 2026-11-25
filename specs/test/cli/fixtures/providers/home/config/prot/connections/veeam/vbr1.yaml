@@ -1,0 +1,6 @@
+# FIXTURE — family prot's own connection to a Veeam server: reachable, no
+# read-only call known for the type (its secret reference must resolve).
+host: 127.0.0.1
+port: PORT_SNOW
+user: svc-ao
+password_file: SCRATCH/secrets/veeam.pw

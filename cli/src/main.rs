@@ -8,6 +8,11 @@
 //!   run now, here, once: no hold, no events, nothing written.
 //! - `aoex hlth explain [--check KEY] [--url URL] [--json]` — a fail walked
 //!   down to the probe and its output (default: the estate's reason).
+//! - `aoex hlth status|check|explain --scope ao|provider|all` — AO health
+//!   (the platform) and provider health (the providers registered with
+//!   prvd, class › subclass › provider), each its own tree and verdict.
+//! - `aoex hlth report [--scope S] [--period 30d] [--json]` — availability,
+//!   failures and MTTR per scope and per service / class (the ledger).
 //! - `aoex hlth serve [--listen ADDR] [--once]` — the agent itself (unit
 //!   ao-hlth): the probe loop and the health+json answers.
 //!
@@ -22,7 +27,8 @@ use hlth_lib::agent::{self, Agent, State};
 use hlth_lib::allow::AllowList;
 use hlth_lib::check::{rollup, Answer, Check};
 use hlth_lib::config::{Config, Cost, Roots, Thresholds, DEFAULT_PORT};
-use hlth_lib::{exec, model, Status};
+use hlth_lib::providers::{self as pv, Scope};
+use hlth_lib::{exec, model, report, Status};
 use serde_json::{json, Value};
 
 /// The family's message catalog (HLTH<NNNN><severity>).
@@ -50,10 +56,34 @@ enum Class {
     Hourly,
 }
 
+/// The scope of the health model: AO's own platform, the providers, both.
+#[derive(Clone, Copy, ValueEnum)]
+enum ScopeArg {
+    All,
+    Ao,
+    Provider,
+}
+
+impl ScopeArg {
+    fn scope(self) -> Option<Scope> {
+        match self {
+            ScopeArg::All => None,
+            ScopeArg::Ao => Some(Scope::Ao),
+            ScopeArg::Provider => Some(Scope::Provider),
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Top {
-    /// The estate's health: estate → offer → service → node → check.
+    /// The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check).
     ///
+    /// Two scopes, each its own tree and verdict: `ao` — AO's own platform
+    /// (families, daemons, the services AO runs, nodes, secrets,
+    /// certificates); `provider` — every provider registered with prvd on
+    /// this estate, by provider class › subclass › provider, each with its
+    /// reach, TLS, login, own health signal and moni's state of its assets;
+    /// `all` (default) — both trees, the exit the worse verdict.
     /// Read from the agent (`/health/merged`: this node's checks and the
     /// last answer of every other node's agent) and rolled up through the
     /// model derived from this installation's declarations (each service's
@@ -63,8 +93,11 @@ enum Top {
     /// component → check. Without an agent answering, the state the agent left in
     /// `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1 warn,
     /// 2 fail, 3 no answer and no state.
-    #[command(after_long_help = "Examples:\n  aoex hlth status\n  aoex hlth status --node --json\n  aoex hlth status --url http://ao02:7899")]
+    #[command(after_long_help = "Examples:\n  aoex hlth status\n  aoex hlth status --scope provider\n  aoex hlth status --scope ao --node --json\n  aoex hlth status --url http://ao02:7899")]
     Status {
+        /// The scope: all (both trees) | ao (AO's platform) | provider (the providers registered with prvd).
+        #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
+        scope: ScopeArg,
         /// The agent (`http://<host>:<port>`).
         #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]
         url: String,
@@ -86,6 +119,9 @@ enum Top {
     /// configuration does not hold.
     #[command(after_long_help = "Examples:\n  aoex hlth check\n  aoex hlth check --class cheap --component ceph\n  aoex hlth check --class hourly --json")]
     Check {
+        /// The scope: all | ao (AO's platform) | provider (the providers registered with prvd).
+        #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
+        scope: ScopeArg,
         /// The probes by cost: all | cheap | request | hourly.
         #[arg(long, value_enum, value_name = "CLASS", default_value = "all")]
         class: Class,
@@ -99,20 +135,52 @@ enum Top {
         #[arg(long)]
         json: bool,
     },
-    /// Walk a fail down to the probe and its output.
+    /// Walk a fail down to the probe and its output, per scope.
     ///
-    /// From the estate's status to the node, the component and the check
+    /// AO scope: from the estate's status to the node, the component and the check
     /// that decided it, then the probe (kind and target), the measured
     /// value, the output, the probe's raw answer, since when, the hold and
     /// the allow-list. `--check` names a check (`ao02/ceph:quorum`,
     /// `ceph:quorum`), a component (`ceph`) or a node (`ao02`): every
     /// non-pass check it matches is explained (all it matches when none
-    /// fails). Exit 0, 3 when nothing matches or nothing answers.
-    #[command(after_long_help = "Examples:\n  aoex hlth explain\n  aoex hlth explain --check ceph:quorum\n  aoex hlth explain --check ao02 --json")]
+    /// fails). Provider scope: from the provider verdict through the class,
+    /// the subclass and the provider (`--check servicenow/prod`) to its
+    /// check (`--check servicenow/prod/provider:login`) and probe. `all`
+    /// (default): the AO estate's reason first, else the providers'.
+    /// Exit 0, 3 when nothing matches or nothing answers.
+    #[command(after_long_help = "Examples:\n  aoex hlth explain\n  aoex hlth explain --check ceph:quorum\n  aoex hlth explain --scope provider\n  aoex hlth explain --check servicenow/prod --json")]
     Explain {
+        /// The scope: all | ao | provider.
+        #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
+        scope: ScopeArg,
         /// The check, component or node to explain; empty = the estate's reason.
         #[arg(long, value_name = "CHECK", default_value = "")]
         check: String,
+        /// The agent (`http://<host>:<port>`).
+        #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]
+        url: String,
+        /// JSON instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Reporting per scope: availability, failures and MTTR over a period.
+    ///
+    /// From the transition ledger the agent keeps (`$AO_DATA/hlth/ledger.jsonl`:
+    /// every published change of a check, its scope and its group). Per
+    /// scope: the availability (the share of the period without a fail —
+    /// a warn is degraded but serving), the failures (changes to fail), the
+    /// MTTR (fail → recovery); per AO service or provider class the same;
+    /// then the failures, newest first. Read from the agent
+    /// (`/health/report`); without one, from the ledger here (said on
+    /// stderr). Exit 0; 3 the period does not read.
+    #[command(after_long_help = "Examples:\n  aoex hlth report\n  aoex hlth report --scope provider --period 7d\n  aoex hlth report --scope ao --period 24h --json")]
+    Report {
+        /// The scope: all (both) | ao | provider.
+        #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
+        scope: ScopeArg,
+        /// The period back from now: 90m, 24h, 7d, 2w.
+        #[arg(long, value_name = "PERIOD", default_value = "30d")]
+        period: String,
         /// The agent (`http://<host>:<port>`).
         #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]
         url: String,
@@ -207,9 +275,11 @@ fn load(config: &str) -> Result<(Roots, Config, Thresholds, AllowList), Fail> {
 
 fn run(cli: Cli) -> Result<ExitCode, Fail> {
     match cli.command {
-        Top::Status { url, node, json } => {
+        Top::Status { scope, url, node, json } => {
+            let scope = scope.scope();
             let a = fetch(&url, node)?;
             if node {
+                let a = scoped(&a, scope);
                 if json {
                     println!("{}", serde_json::to_string_pretty(&a.to_health_json(&release())).unwrap_or_default());
                 } else {
@@ -217,16 +287,17 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
                 }
                 return Ok(exit_of(a.status));
             }
-            let m = model_here();
-            let r = model::rollup(&m, &a.checks);
+            let (m, reg) = (model_here(), registry_here());
+            let (_, v) = agent::model_answer(&a, &m, &reg, scope, &release());
+            let status = v["status"].as_str().and_then(Status::parse).unwrap_or(Status::Fail);
             if json {
-                println!("{}", serde_json::to_string_pretty(&json!({"status": r.estate.status.word(), "rollup": r, "checks": a.to_health_json(&release())["checks"]})).unwrap_or_default());
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             } else {
-                println!("{}", model_tree(&r, &a));
+                println!("{}", status_text(&a, &m, &reg, scope));
             }
-            Ok(exit_of(r.estate.status))
+            Ok(exit_of(status))
         }
-        Top::Check { class, component, config, json } => {
+        Top::Check { scope, class, component, config, json } => {
             let (roots, cfg, t, allow) = load(&config)?;
             let classes: Vec<Cost> = match class {
                 Class::All => vec![Cost::Cheap, Cost::Request, Cost::Hourly],
@@ -240,6 +311,9 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             for c in classes {
                 checks.extend(agent::probe_class(c, &cfg, &t, &roots, &before));
                 checks.extend(agent::remote_probes(&cfg, &t, c));
+            }
+            if let Some(sc) = scope.scope() {
+                checks.retain(|c| Scope::of(c) == sc);
             }
             let comp = component.trim();
             if !comp.is_empty() {
@@ -261,13 +335,41 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             }
             Ok(exit_of(a.status))
         }
-        Top::Explain { check, url, json } => {
+        Top::Explain { scope, check, url, json } => {
             let a = fetch(&url, false)?;
-            let r = explain(&a, &model_here(), check.trim()).ok_or_else(|| Fail(3, msg(1005, &[("check", if check.trim().is_empty() { "(the estate's reason)" } else { check.trim() })])))?;
+            let r = explain_scoped(&a, &model_here(), &registry_here(), scope.scope(), check.trim()).ok_or_else(|| Fail(3, msg(1005, &[("check", if check.trim().is_empty() { "(the estate's reason)" } else { check.trim() })])))?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r.0).unwrap_or_default());
             } else {
                 println!("{}", r.1);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Top::Report { scope, period, url, json } => {
+            let p = report::parse_period(&period).map_err(|e| Fail(3, msg(1010, &[("reason", &e)])))?;
+            let scope = scope.scope();
+            let full = format!("{}/health/report?scope={}&period={}", url.trim_end_matches('/'), scope.map(|s| s.word()).unwrap_or("all"), period.trim());
+            let h = exec::get(&full, Duration::from_secs(10), None);
+            let v: Value = match serde_json::from_str::<Value>(&h.body).ok().filter(|_| h.error.is_none() && h.code == Some(200)) {
+                Some(v) => v,
+                None => {
+                    let roots = Roots::from_env();
+                    let why = h.error.clone().unwrap_or_else(|| format!("HTTP {}", h.code.unwrap_or(0)));
+                    eprintln!("{}", msg(1011, &[("url", &full), ("reason", &why), ("ledger", &roots.ledger_file().display().to_string())]));
+                    let now = chrono::Utc::now();
+                    agent::report_answer(&report::read(&roots.ledger_file()), scope, now - p, now)
+                }
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            } else {
+                let mut parts = Vec::new();
+                for s in [Scope::Ao, Scope::Provider] {
+                    if let Some(r) = v.get(s.word()).and_then(|x| serde_json::from_value::<report::Report>(x.clone()).ok()) {
+                        parts.push(format!("{}\n{}", s.title(), report::text(&r)));
+                    }
+                }
+                println!("{}", parts.join("\n\n"));
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -323,6 +425,158 @@ fn model_here() -> model::Model {
     let roots = Roots::from_env();
     let cfg = Config::load(&roots.config_file()).unwrap_or_default();
     model::derive_installed(&cfg, &roots.home)
+}
+
+/// The providers registered on this installation (prvd's connections, hlth.yaml's list).
+fn registry_here() -> pv::Registry {
+    let roots = Roots::from_env();
+    let cfg = Config::load(&roots.config_file()).unwrap_or_default();
+    pv::registry(&cfg.providers, &roots.home)
+}
+
+/// An answer narrowed to a scope (its status and reason again).
+fn scoped(a: &Answer, scope: Option<Scope>) -> Answer {
+    match scope {
+        None => a.clone(),
+        Some(s) => Answer::of(&a.service, a.time.unwrap_or_else(chrono::Utc::now), pv::of_scope(&a.checks, s)),
+    }
+}
+
+/// THE STATUS per scope: the AO tree, the provider tree, or both under their titles.
+fn status_text(a: &Answer, m: &model::Model, reg: &pv::Registry, scope: Option<Scope>) -> String {
+    let ao = || {
+        let ac = scoped(a, Some(Scope::Ao));
+        model_tree(&model::rollup(m, &ac.checks), &ac)
+    };
+    let pr = || provider_tree(&pv::rollup(reg, &pv::of_scope(&a.checks, Scope::Provider)), a, reg);
+    match scope {
+        Some(Scope::Ao) => ao(),
+        Some(Scope::Provider) => pr(),
+        None => format!("{}\n{}\n\n{}\n{}", Scope::Ao.title(), ao(), Scope::Provider.title(), pr()),
+    }
+}
+
+/// THE PROVIDER TREE: providers → class → subclass → provider → check
+/// (a provider's checks shown where it is not pass).
+fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
+    let line = |n: &pv::Node| match &n.reason {
+        Some(k) => format!("{} — {k}: {}", n.status, n.output),
+        None => n.status.word().to_string(),
+    };
+    let mut out = format!("providers {}", line(t));
+    if t.children.is_empty() {
+        out.push_str("\n  no provider registered (prvd connections, hlth.yaml providers.list)");
+    }
+    for p in &reg.problems {
+        out.push_str(&format!("\n  not read: {p}"));
+    }
+    fn walk(n: &pv::Node, depth: usize, a: &Answer, out: &mut String) {
+        let pad = "  ".repeat(depth);
+        match n.level.as_str() {
+            "provider" => {
+                let ep = if n.endpoint.is_empty() { String::new() } else { format!(" [{}]", n.endpoint) };
+                out.push_str(&format!("\n{pad}provider {} ({}){ep} {}", n.name, n.title, n.status));
+                if n.status != Status::Pass || n.output == "not probed yet" {
+                    for c in a.checks.iter().filter(|c| n.checks.contains(&c.key())) {
+                        let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
+                        out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.word(), c.check, c.output, since(c)));
+                    }
+                    if n.checks.is_empty() {
+                        out.push_str(&format!("\n{pad}  {}", n.output));
+                    }
+                }
+            }
+            "sources" => {
+                out.push_str(&format!("\n{pad}{} {}", n.title, n.status));
+                for c in a.checks.iter().filter(|c| n.checks.contains(&c.key())) {
+                    out.push_str(&format!("\n{pad}  {:<4} {}  {}", c.status.word(), c.check, c.output));
+                }
+            }
+            lvl => {
+                out.push_str(&format!("\n{pad}{lvl} {} ({}) {}", n.name, n.title, n.status));
+                for k in &n.children {
+                    walk(k, depth + 1, a, out);
+                }
+            }
+        }
+    }
+    for c in &t.children {
+        walk(c, 1, a, &mut out);
+    }
+    out
+}
+
+/// THE WALK per scope: `ao` the platform's, `provider` the providers', all —
+/// the AO estate's reason first when it has one, else the providers'; a
+/// named target is looked up in the scopes asked.
+fn explain_scoped(a: &Answer, m: &model::Model, reg: &pv::Registry, scope: Option<Scope>, target: &str) -> Option<(Value, String)> {
+    let ao = scoped(a, Some(Scope::Ao));
+    let pr = scoped(a, Some(Scope::Provider));
+    match scope {
+        Some(Scope::Ao) => explain(&ao, m, target),
+        Some(Scope::Provider) => explain_provider(&pr, reg, target),
+        None if target.is_empty() => {
+            let r = model::rollup(m, &ao.checks);
+            if r.estate.status == Status::Pass && pv::rollup(reg, &pr.checks).status != Status::Pass {
+                explain_provider(&pr, reg, target)
+            } else {
+                explain(&ao, m, target)
+            }
+        }
+        None => explain(&ao, m, target).or_else(|| explain_provider(&pr, reg, target)),
+    }
+}
+
+/// THE PROVIDER WALK: from the provider verdict through the class, the
+/// subclass and the provider to the check and its probe.
+fn explain_provider(a: &Answer, reg: &pv::Registry, target: &str) -> Option<(Value, String)> {
+    let t = pv::rollup(reg, &a.checks);
+    let matches = |c: &Check| -> bool {
+        if target.is_empty() {
+            return t.reason.as_deref().is_some_and(|x| c.key() == x);
+        }
+        let k = c.key();
+        k == target || c.about == target || format!("{}:{}", c.component, c.check) == target || reg.get(&c.about).is_some_and(|i| i.provider == target || i.class == target)
+    };
+    let hits: Vec<&Check> = a.checks.iter().filter(|c| matches(c)).collect();
+    if hits.is_empty() {
+        if target.is_empty() && t.status == Status::Pass {
+            return Some((json!({"status": "pass", "scope": "provider", "explained": []}), "providers pass — nothing to explain".into()));
+        }
+        return None;
+    }
+    let bad: Vec<&Check> = hits.iter().copied().filter(|c| c.status != Status::Pass).collect();
+    let chosen = if bad.is_empty() { hits } else { bad };
+    let mut text = format!("providers {}{}", t.status, t.reason.as_ref().map(|x| format!(" — decided by {x}")).unwrap_or_default());
+    let mut js = Vec::new();
+    for c in chosen {
+        let path = pv::path_of(&t, &c.key());
+        for (i, n) in path.iter().enumerate().skip(1) {
+            text.push_str(&format!("\n{}{} {} ({}): {}{}", "  ".repeat(i), n.level, n.name, n.title, n.status, n.reason.as_ref().map(|x| format!(" (by {x})")).unwrap_or_default()));
+        }
+        let pad = "  ".repeat(path.len().max(1));
+        text.push_str(&format!("\n{pad}check {}: {}{}", c.check, c.status, since(c)));
+        if let Some(m) = c.measured {
+            text.push_str(&format!("\n{pad}  measured now: {m} (held — the status changes after it holds: 2 runs to get worse, 3 to recover)"));
+        }
+        text.push_str(&format!("\n{pad}  probe: {} {}", c.probe.kind, c.probe.target));
+        if !c.node.is_empty() {
+            text.push_str(&format!("\n{pad}  measured from: {}", c.node));
+        }
+        if let Some(v) = &c.value {
+            text.push_str(&format!("\n{pad}  value: {v} {}", c.unit));
+        }
+        text.push_str(&format!("\n{pad}  output: {}", c.output));
+        if let Some(i) = reg.get(&c.about) {
+            text.push_str(&format!("\n{pad}  provider: {} — {}", i.provider, i.source));
+        }
+        text.push_str(&format!("\n{pad}  at: {}", c.time.format("%Y-%m-%d %H:%M:%S UTC")));
+        if let Some(acc) = &c.accepted {
+            text.push_str(&format!("\n{pad}  accepted: {} — owner {}, review {} (not counted)", acc.reason, acc.owner, acc.review));
+        }
+        js.push(json!({"scope": "provider", "path": path.iter().map(|n| json!({"level": n.level, "name": n.name, "status": n.status.word()})).collect::<Vec<_>>(), "provider": c.about, "check": c}));
+    }
+    Some((json!({"status": t.status.word(), "scope": "provider", "reason": t.reason, "explained": js}), text))
 }
 
 /// THE MODEL TREE: estate → offer → service → node → check (the checks
@@ -594,9 +848,57 @@ mod tests {
 
     #[test]
     fn the_catalog_has_every_message_the_command_emits() {
-        for n in [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009] {
+        for n in [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011] {
             assert!(!msg(n, &[]).contains("(no text)"), "HLTH{n}");
         }
         assert!(msg(1004, &[("component", "ceph")]).starts_with("HLTH1004E "));
+    }
+
+    fn reg() -> pv::Registry {
+        let i = pv::Instance { id: "servicenow/prod".into(), provider: "servicenow".into(), title: "ServiceNow prod".into(), class: "itsm".into(), url: "https://snow:443".into(), source: "connection x".into(), ..Default::default() };
+        pv::Registry { instances: vec![i], ..Default::default() }
+    }
+
+    fn mixed() -> Answer {
+        let mut a = answer();
+        let l = Check::new("provider", "login", Status::Fail, "token", "https://snow/api").about("servicenow/prod").output("servicenow/prod: the credentials are refused (HTTP 401)");
+        let r = Check::new("provider", "reach", Status::Pass, "port", "snow:443").about("servicenow/prod").output("snow:443 answers");
+        a.checks.extend([l, r]);
+        Answer::of("hlth@estate", chrono::Utc::now(), a.checks)
+    }
+
+    #[test]
+    fn status_per_scope_shows_its_own_tree() {
+        let a = mixed();
+        let both = status_text(&a, &m(), &reg(), None);
+        assert!(both.starts_with("AO health\nestate warn — ao01/ceph:quorum"), "{both}");
+        assert!(both.contains("\n\nProvider health\nproviders fail — servicenow/prod/provider:login"), "{both}");
+        assert!(both.contains("\n  class itsm (itsm) fail\n    provider servicenow/prod (ServiceNow prod) [snow:443] fail\n      fail login"), "{both}");
+        let ao = status_text(&a, &m(), &reg(), Some(Scope::Ao));
+        assert!(!ao.contains("provider"), "the AO tree holds no provider: {ao}");
+        let pr = status_text(&a, &m(), &reg(), Some(Scope::Provider));
+        assert!(pr.starts_with("providers fail") && !pr.contains("ceph"), "{pr}");
+        // negative: nothing registered
+        let none = status_text(&answer(), &m(), &pv::Registry::default(), Some(Scope::Provider));
+        assert!(none.contains("no provider registered"), "{none}");
+    }
+
+    #[test]
+    fn explain_per_scope() {
+        let a = mixed();
+        let (_, t) = explain_scoped(&a, &m(), &reg(), Some(Scope::Provider), "").unwrap();
+        assert!(t.starts_with("providers fail — decided by servicenow/prod/provider:login"), "{t}");
+        assert!(t.contains("\n  class itsm (itsm): fail") && t.contains("\n    provider servicenow/prod (ServiceNow prod): fail"), "{t}");
+        assert!(t.contains("probe: token https://snow/api") && t.contains("provider: servicenow — connection x"), "{t}");
+        let (js, _) = explain_scoped(&a, &m(), &reg(), None, "servicenow/prod").unwrap();
+        assert_eq!(js["scope"], "provider");
+        assert_eq!(js["explained"][0]["check"]["check"], "login", "a provider's id names its failing check");
+        let (_, ao) = explain_scoped(&a, &m(), &reg(), None, "").unwrap();
+        assert!(ao.starts_with("estate warn — decided by ao01/ceph:quorum"), "all: the AO estate's reason first: {ao}");
+        // negative: an AO name in the provider scope, a provider in the AO scope
+        assert!(explain_scoped(&a, &m(), &reg(), Some(Scope::Provider), "ceph").is_none());
+        assert!(explain_scoped(&a, &m(), &reg(), Some(Scope::Ao), "servicenow/prod").is_none());
+        assert_eq!(scoped(&a, Some(Scope::Ao)).status, Status::Warn, "the AO verdict is its own");
+        assert_eq!(scoped(&a, Some(Scope::Provider)).status, Status::Fail);
     }
 }

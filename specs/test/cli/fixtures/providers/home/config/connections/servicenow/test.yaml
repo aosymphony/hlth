@@ -1,0 +1,5 @@
+# FIXTURE — a ServiceNow instance whose password the stand-in refuses (HTTP 401).
+instance_url: http://127.0.0.1:PORT_SNOW/refuse
+auth_method: basic
+user: ao-reader
+password_file: SCRATCH/secrets/wrong.pw

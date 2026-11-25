@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # status.sh — standalone shell form of ../../../specs/run/wf/atomic/status.yaml.
-# The estate's health: estate → node → component → check
+# The health per scope: AO health (estate → offer → service → node →
+# check) and provider health (class › subclass › provider › check)
 # 1 step(s).
 # Optional (--flag, or environment variable): --workflow, --workload,
-# --url, --node, --json, --time-limit, --memory-limit
+# --scope, --url, --node, --json, --time-limit, --memory-limit
 # Generated from the wfen workflow by ao/gen-wf-scripts.py — edit the yaml.
 
 set -euo pipefail
 
 WORKFLOW="${WORKFLOW:-wfen}"
 WORKLOAD="${WORKLOAD:-wlen}"
+SCOPE="${SCOPE:-all}"
 URL="${URL:-http://127.0.0.1:7899}"
 NODE="${NODE:-false}"
 JSON="${JSON:-false}"
@@ -20,6 +22,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --workflow) WORKFLOW="$2"; shift 2 ;;
     --workload) WORKLOAD="$2"; shift 2 ;;
+    --scope) SCOPE="$2"; shift 2 ;;
     --url) URL="$2"; shift 2 ;;
     --node) NODE="$2"; shift 2 ;;
     --json) JSON="$2"; shift 2 ;;
@@ -33,6 +36,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: status"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex hlth status --url "${URL}" --node "${NODE}" --json "${JSON}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex hlth status --scope "${SCOPE}" --url "${URL}" --node "${NODE}" --json "${JSON}"
 
 log "status complete."

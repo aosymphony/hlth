@@ -5,7 +5,18 @@ topic: checks
 
 # HLTH checks
 
-*What the health family checks, how a check's status is decided, how the checks roll up to the estate and how a change becomes an alert. The design: "AO health check architecture".*
+*What the health family checks, how a check's status is decided, how the checks roll up and how a change becomes an alert. The design: "AO health check architecture".*
+
+## Two scopes: AO health and provider health
+
+| Scope | What it answers for | Tree | Verdict |
+|---|---|---|---|
+| `ao` — AO health | AO's own platform: the families, their daemons, the services AO runs for itself (Ceph, DAOS, the PostgreSQL formations, Keycloak, Pomerium, HAProxy, Wiki.js), the nodes, the secrets, the certificates | estate → offer → service → node → check | the estate's |
+| `provider` — provider health | every provider registered with prvd on the estate: databases, hypervisors, network devices, storage arrays, SAP, ServiceNow, cloud accounts, backup products … | providers → class → subclass → provider → check | the worst class's |
+
+- A check belongs to the provider scope when its component is `provider` (a provider's check) or `providers` (the sources); every other check is AO's.
+- Each scope has its own tree, verdict, events (`hlth.ao.*`, `hlth.provider.*`) and report; `--scope all` shows both.
+- The JSON answer `/health/model?scope=ao|provider|all`; the GUI's Health window shows the two sections, Dashboards › Reporting a report per scope.
 
 ## The contract
 
@@ -84,9 +95,38 @@ topic: checks
 - It fails naming the hop: the entry not answering (HAProxy), a 5xx, no login form (Pomerium), the login refused (Keycloak), the GUI not opened, or the walk longer than 10 s.
 - The password is read from its file (0600) for the POST only and given to curl on stdin; no object is written.
 
+## Provider health
+
+- The providers: every connection of the estate (prvd's connection files, shared and each family's own) and the providers `hlth.yaml` declares (`providers.list`), each named `<type>/<name>` ([`configs.md`](configs.md#providers--provider-health)).
+- Each is placed by prvd's catalogue: the provider whose parts name the connection type, its class and subclass; a type no provider names stands in the class `other`.
+- The checks of a provider (component `provider`, about = the provider):
+
+| Check | What it checks | Pass | Warn | Fail |
+|---|---|---|---|---|
+| `reach` | the endpoint completes the TCP handshake | answers | no endpoint configured | does not answer |
+| `tls` | an https endpoint's certificate (as `certificate`) | — | 21 days, a chain not verified | 7 days, expired |
+| `login` | a read-only call with the credentials (ServiceNow `sys_properties`, Vault `lookup-self`, GitLab `/api/v4/user`, Kubernetes `/api`, a declared `login`; else a GET of the endpoint with its token or user and password) | 2xx, 3xx | another code: not decided | 401, 403, no answer, the credential does not resolve, the endpoint not reached |
+| `login` (no call) | the secret references resolve | they resolve; no credentials configured | — | one does not resolve |
+| `signal` | the provider's own health: its health readings in moni's grid (`*.health*`, `api.up` — written there by obsv's API collectors) | ok, info | warning, unknown | critical |
+| `assets` | moni's current state of the provider's assets (the signal readings left out) | all ok | a warning, an unknown | a critical |
+
+- A provider that AO cannot reach or log in to fails, whatever moni says; provider health summarises moni per provider, it never runs moni's checks again.
+- A provider is as healthy as its worst check (the root cause decides among equals: reach, login, tls, signal, assets); a subclass as its worst provider, a class as its worst subclass, the scope as its worst class.
+- The sources stand beside the classes: `providers:registry` (a connection file that does not read, a missing catalogue: warn) and `providers:moni` (moni's grid not read: warn; moni not installed: no check).
+- Nothing registered: no provider check at all.
+- The providers run in the class `request` (every 5 min) on the node `providers.node` names (empty: every node; the merged view counts a provider's check once).
+- No secret's value is ever in a check: a credential is read into memory for the call and handed to curl on stdin.
+
+## Reporting: the ledger
+
+- The agent appends every published change of a check to `$AO_DATA/hlth/ledger.jsonl`: `{at, scope, key, group, from, to}` — `group` the AO service (`ceph`, `family:moni`) or the provider class (`itsm`, `database`); a first observation that passes is not written. Lines older than 400 days go at the agent's start.
+- `aoex hlth report` and `/health/report?scope=&period=` read it: per scope and per group the availability (the share of the period without a fail — a warn is degraded but serving), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures) and the downtime; then the failures, newest first.
+- Each agent keeps the ledger of what it published; the node that probes the providers holds provider health's.
+
 ## Alerts
 
-- A published change is an event through ntfr: `hlth.check.fail` (critical), `hlth.check.warn` (warning), `hlth.check.pass` (the recovery, a resolution). Labels `node`, `component`, `check`; dedup key `hlth.check:<node>:<key>`; the probe, the value and the reporter as fields.
+- A published change is an event through ntfr, one set per scope: `hlth.ao.check.fail` (critical), `hlth.ao.check.warn` (warning), `hlth.ao.check.pass` (the recovery, a resolution), and the same for `hlth.provider.check.*`.
+- Labels: `scope`, `component`, `check`; AO's `node`; a provider's `provider`, `class`, `subclass`. Dedup key `hlth.<scope>:<about>:<key>`; the probe, the value and the reporter as fields.
 - A change between warn and fail resolves the open alert and raises the new one.
-- ntfr's shipped route `hlth-alertmanager` takes them to every `alertmanager` channel of the central file; none configured, nothing is sent and nothing is said.
+- ntfr's shipped route `hlth-alertmanager` takes both scopes to every `alertmanager` channel of the central file; none configured, nothing is sent and nothing is said. Routes in hlth's `notify.toml` send each scope its own way ([`configs.md`](configs.md#notifications)).
 - A missing or slow notifier never slows a probe (a 5 s limit, one line on stderr).

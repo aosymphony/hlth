@@ -13,6 +13,8 @@
 //! - [`allow`] — known and accepted (the allow-list per estate)
 //! - [`events`] — a published change as an event through ntfr to Alertmanager
 //! - [`model`] — the roll-up model check → component → service → offer → estate, derived
+//! - [`providers`] — provider health: the providers registered with prvd, by class › subclass › provider
+//! - [`report`] — the transition ledger and the reporting per scope (availability, failures, MTTR)
 //! - [`journey`] — the synthetic login journey (HAProxy → Pomerium → Keycloak → GUI)
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
@@ -27,6 +29,8 @@ pub mod hold;
 pub mod journey;
 pub mod model;
 pub mod probes;
+pub mod providers;
+pub mod report;
 pub mod status;
 
 pub use check::{Answer, Check};

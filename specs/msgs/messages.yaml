@@ -37,6 +37,12 @@ messages:
   1009:
     severity: E
     text: "{url}: no agent answers ({reason}) and no state is left ({state}) — `aoex hlth check` probes now"
+  1010:
+    severity: E
+    text: "--period: {reason}"
+  1011:
+    severity: W
+    text: "{url}: no agent answers ({reason}) — the report from the ledger here ({ledger})"
 
   # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
   # every family) ─────────────────────────────────────────────────

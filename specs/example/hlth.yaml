@@ -31,3 +31,11 @@ probes:
 - {kind: port, component: hlth, target: '{node}:7899', check: agent-port, remote: true}
 journeys:
   login: {enabled: false, url: 'https://ao.example.org/', account: probe, password_file: config/hlth/probe.password}
+# provider health: the providers registered with prvd (the estate's
+# connections) and those declared here; one node probes them
+providers:
+  node: ao01
+  moni: {command: [aoex-moni, list, assets, --format, json]}
+  list:
+  - {id: servicenow/prod, assets: ['itsm#prod']}
+  - {id: sap/PRD, provider: sap, url: 'https://sap-prd.example.org:44300', login: {path: /sap/bc/ping, auth: basic, user: AO_READ, secret: 'file:/usr/local/config/connections/sap/PRD.password'}}

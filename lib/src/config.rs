@@ -290,6 +290,9 @@ pub struct Config {
     /// the synthetic journeys (off by default)
     #[serde(default)]
     pub journeys: Journeys,
+    /// provider health: the providers registered with prvd (crate::providers)
+    #[serde(default)]
+    pub providers: crate::providers::ProvidersCfg,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -549,6 +552,7 @@ impl Config {
                 return Err(format!("token {}: auth `{}` is none of bearer, basic, header:<Name>", t.name, t.auth));
             }
         }
+        c.providers.check()?;
         Ok(c)
     }
 
@@ -629,6 +633,10 @@ impl Roots {
     /// `$AO_DATA/hlth` — the state now
     pub fn state_dir(&self) -> PathBuf {
         self.data.join("hlth")
+    }
+    /// `$AO_DATA/hlth/ledger.jsonl` — the transition ledger (crate::report)
+    pub fn ledger_file(&self) -> PathBuf {
+        self.state_dir().join("ledger.jsonl")
     }
 }
 

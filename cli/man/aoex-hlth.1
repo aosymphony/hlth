@@ -17,13 +17,16 @@ Print version
 .SH SUBCOMMANDS
 .TP
 aoex\-hlth\-status(1)
-The estate\*(Aqs health: estate → node → component → check
+The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check)
 .TP
 aoex\-hlth\-check(1)
 Run the probes now, here, once — no hold, no events, nothing written
 .TP
 aoex\-hlth\-explain(1)
-Walk a fail down to the probe and its output
+Walk a fail down to the probe and its output, per scope
+.TP
+aoex\-hlth\-report(1)
+Reporting per scope: availability, failures and MTTR over a period
 .TP
 aoex\-hlth\-serve(1)
 The health agent: the probe loop and the health+json answers

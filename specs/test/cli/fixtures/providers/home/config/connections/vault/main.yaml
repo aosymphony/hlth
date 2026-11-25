@@ -1,0 +1,4 @@
+# FIXTURE — a Vault the stand-in answers; its token from the environment.
+address: http://127.0.0.1:PORT_SNOW
+auth: token
+token_env: HLTH_FIXTURE_VAULT_TOKEN

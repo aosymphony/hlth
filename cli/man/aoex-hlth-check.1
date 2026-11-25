@@ -4,12 +4,27 @@
 .SH NAME
 aoex\-hlth\-check \- Run the probes now, here, once — no hold, no events, nothing written
 .SH SYNOPSIS
-\fBaoex\-hlth\-check\fR [\fB\-\-class\fR] [\fB\-\-component\fR] [\fB\-\-config\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-hlth\-check\fR [\fB\-\-scope\fR] [\fB\-\-class\fR] [\fB\-\-component\fR] [\fB\-\-config\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Run the probes now, here, once — no hold, no events, nothing written.
 .PP
 The estate\*(Aqs configuration (`$AO_HOME/config/hlth/hlth.yaml`; none: the node and the secrets inventory) and thresholds (`hlth.env`, the cfgs settings hlth.*); the allow\-list applied. `\-\-class` picks the probes by cost (cheap: units, disks, ports, quorum, secrets; request: Keycloak, Pomerium, Wiki.js, GUI daemons; hourly: certificates, backups, tokens). Exit 0 pass, 1 warn, 2 fail, 3 the configuration does not hold.
 .SH OPTIONS
+.TP
+\fB\-\-scope\fR \fI<SCOPE>\fR [default: all]
+The scope: all | ao (AO\*(Aqs platform) | provider (the providers registered with prvd)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+all
+.IP \(bu 2
+ao
+.IP \(bu 2
+provider
+.RE
 .TP
 \fB\-\-class\fR \fI<CLASS>\fR [default: all]
 The probes by cost: all | cheap | request | hourly

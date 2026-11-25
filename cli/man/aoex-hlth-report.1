@@ -1,0 +1,44 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-report 1  "aoex-hlth-report " 
+.SH NAME
+aoex\-hlth\-report \- Reporting per scope: availability, failures and MTTR over a period
+.SH SYNOPSIS
+\fBaoex\-hlth\-report\fR [\fB\-\-scope\fR] [\fB\-\-period\fR] [\fB\-\-url\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Reporting per scope: availability, failures and MTTR over a period.
+.PP
+From the transition ledger the agent keeps (`$AO_DATA/hlth/ledger.jsonl`: every published change of a check, its scope and its group). Per scope: the availability (the share of the period without a fail — a warn is degraded but serving), the failures (changes to fail), the MTTR (fail → recovery); per AO service or provider class the same; then the failures, newest first. Read from the agent (`/health/report`); without one, from the ledger here (said on stderr). Exit 0; 3 the period does not read.
+.SH OPTIONS
+.TP
+\fB\-\-scope\fR \fI<SCOPE>\fR [default: all]
+The scope: all (both) | ao | provider
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+all
+.IP \(bu 2
+ao
+.IP \(bu 2
+provider
+.RE
+.TP
+\fB\-\-period\fR \fI<PERIOD>\fR [default: 30d]
+The period back from now: 90m, 24h, 7d, 2w
+.TP
+\fB\-\-url\fR \fI<URL>\fR [default: http://127.0.0.1:7899]
+The agent (`http://<host>:<port>`)
+.TP
+\fB\-\-json\fR
+JSON instead of text
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth report
+  aoex hlth report \-\-scope provider \-\-period 7d
+  aoex hlth report \-\-scope ao \-\-period 24h \-\-json

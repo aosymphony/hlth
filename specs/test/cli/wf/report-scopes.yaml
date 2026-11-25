@@ -1,0 +1,53 @@
+# AO workflow — scenario: report-scopes
+#
+# REPORTING PER SCOPE FROM THE LEDGER: every published change is a line of
+# $AO_DATA/hlth/ledger.jsonl. A fixture estate with one platform probe (a
+# port) and one provider (a declared SAP system on a port): both start
+# dead (the first observations are failures), the stand-in comes up, three
+# runs recover both. `report --scope ao` and `--scope provider` give each
+# scope its own availability, failures and MTTR, the AO figures per service,
+# the provider's per class (erp); `all` gives both; `--json` the figures; a
+# period that does not read is HLTH1010E (exit 3); no agent answering is
+# said (HLTH1011W) and the ledger here is read.
+name: report-scopes
+description: |-
+  Scenario: hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service; provider: per class) over a period; a fail that recovered has an MTTR; --json the figures; a bad period refused with HLTH1010E (exit 3); no agent = HLTH1011W and the local ledger.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (free-port.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: fail-recover-report
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    port=$(python3 "${FIXTURES}/free-port.py");
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\nproviders:\n  connections: false\n  moni: {off: true}\n  list:\n  - {id: sap/PRD, class: erp, url: "127.0.0.1:%s"}\n' "$port" "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth serve --once > /dev/null || rc=$?; test "$rc" -eq 2;
+    PORT="$port" python3 -c 'import http.server,os; s=http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler); s.serve_forever()' & s=$!;
+    trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
+    for i in 1 2 3; do aoex hlth serve --once > /dev/null || true; sleep 1; done;
+    test "$(grep -c '"to":"fail"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
+    test "$(grep -c '"from":"fail","to":"pass"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
+    aoex hlth report --scope ao --period 1d --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> "${WORK}/ao.err";
+    grep -q '^HLTH1011W ' "${WORK}/ao.err";
+    grep -q '^AO health$' "${WORK}/ao.txt"; ! grep -q 'Provider health' "${WORK}/ao.txt";
+    grep -qE '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s' "${WORK}/ao.txt";
+    grep -qE '^  service other +[0-9.]+ %  failures 1' "${WORK}/ao.txt";
+    grep -qE '^    fail .* svc:up \[other\] recovered after' "${WORK}/ao.txt";
+    aoex hlth report --scope provider --period 1d --url http://127.0.0.1:9 > "${WORK}/pr.txt" 2> /dev/null;
+    grep -q '^Provider health$' "${WORK}/pr.txt";
+    grep -qE '^  class erp +[0-9.]+ %  failures 1' "${WORK}/pr.txt";
+    grep -qE '^    fail .* sap/PRD/provider:reach \[erp\] recovered after' "${WORK}/pr.txt";
+    aoex hlth report --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin);
+    assert v["scope"]=="all" and v["ao"]["total"]["failures"]==1 and v["provider"]["total"]["failures"]==1, v;
+    assert v["provider"]["total"]["mttr_s"] is not None and v["provider"]["groups"][0]["name"]=="erp", v';
+    rc=0; aoex hlth report --period 7y 2> "${WORK}/p.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1010E --period: period `7y`' "${WORK}/p.err"

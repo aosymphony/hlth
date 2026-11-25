@@ -1,0 +1,28 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: katello
+title: "Red Hat Satellite · Foreman with Katello · orcharhino"
+vendor: "Red Hat · The Foreman project · ATIX AG"
+what: "the health of a Foreman / Katello server and its smart proxies, read-only — status, services, Pulp, Candlepin, tasks, manifest, capsule sync"
+class: other
+version: 0.1.0
+supports:
+  - "Foreman 5.0.1 with Katello 5.0.1, pulpcore 3.105 (tested)"
+  - "orcharhino 6.x / 7.x"
+  - "Red Hat Satellite 6.13–6.17"
+state: live
+licence: Proprietary
+connections: [katello]
+contributes:
+  - point: hlth.provider-probe@1
+    name: katello
+    load: builtin
+    crate: hlth-lib
+    operations: [reach, login, health]
+    edition: tiny
+    state: live
+    note: "a connection of type `katello` (`foreman`, `orcharhino`, `satellite` alike) gets reach, TLS, login and the product's own checks: `status`, `ping:<service>`, `pulp:*`, `candlepin`, `tasks:*`, `manifest:<org>`, `proxies`, `proxy:<name>:reach|tls|features|sync` — proven live against a Foreman 5.0.1 + Katello 5.0.1 server with a read-only user (docs/md/orcharhino-health.md): every server check, the proxy list and a proxy's features; a mirroring capsule's sync states, a failing Katello service, a suspended Candlepin and paused tasks are proven against recorded answers only (scenario orcharhino-health runs against a stand-in)"

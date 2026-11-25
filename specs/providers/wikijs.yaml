@@ -1,0 +1,23 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: wikijs
+title: "Wiki.js"
+vendor: "requarks.io"
+what: "the Wiki.js instances serving AO's documentation (class other: a wiki, no class names it) — does each serve a page"
+class: other
+version: 0.1.0
+state: partial
+licence: Proprietary
+contributes:
+  - point: hlth.adapter@1
+    name: wikijs
+    load: builtin
+    crate: hlth-lib
+    operations: [check]
+    edition: tiny
+    state: partial
+    note: "the adapter `wikijs` of hlth.yaml — `page:<instance>`, `serving`; read through a GET of a page per instance; proven by unit tests on recorded command output and answers; no run against the service is on record"

@@ -1,0 +1,23 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: keycloak
+title: "Keycloak"
+vendor: "the Keycloak project (CNCF)"
+what: "the Keycloak members of AO's login path — is each ready"
+class: identity
+version: 0.1.0
+state: partial
+licence: Proprietary
+contributes:
+  - point: hlth.adapter@1
+    name: keycloak
+    load: builtin
+    crate: hlth-lib
+    operations: [check]
+    edition: tiny
+    state: partial
+    note: "the adapter `keycloak` of hlth.yaml — `ready:<node>` and the rule over the members; read through a GET of each member's readiness endpoint; proven by unit tests on recorded command output and answers; no run against the service is on record"

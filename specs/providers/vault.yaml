@@ -1,0 +1,24 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: vault
+title: "HashiCorp Vault"
+vendor: "HashiCorp (IBM)"
+what: "can AO reach a Vault and is its token accepted"
+class: secrets
+version: 0.1.0
+state: partial
+licence: Proprietary
+connections: [vault]
+contributes:
+  - point: hlth.provider-probe@1
+    name: vault
+    load: builtin
+    crate: hlth-lib
+    operations: [reach, login]
+    edition: tiny
+    state: partial
+    note: "a prvd connection of type `vault` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /v1/auth/token/lookup-self with the token, read-only); proven against a stand-in answering like the product (scenario provider-health) — no instance was probed"

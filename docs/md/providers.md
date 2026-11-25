@@ -7,6 +7,9 @@ topic: providers
 
 *The health family uses no provider and keeps no provider catalogue (no `specs/provision/providers.yaml`). Its adapters read the native signals of the services AO runs ([`checks.md`](checks.md#the-adapters)); the endpoints are the estate's `hlth.yaml`.*
 
+- The outside products whose health hlth reads are declared in one manifest part per product: `specs/providers/<provider>.yaml`, over the points `hlth.adapter` and `hlth.provider-probe` of `specs/extension-points.yaml`.
+- Both are written by `scripts/gen-providers.py` and checked by `aoex prvd check`; the family's Providers window shows them by class.
+
 ## Where its inputs come from
 
 - The node: `/proc`, `statvfs`, `systemctl`, `chronyc`.

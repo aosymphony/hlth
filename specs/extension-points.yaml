@@ -1,0 +1,21 @@
+# The extension points hlth HOSTS (ao/docs/md/provider-concept.md §2.3): the
+# ways hlth reads an outside system's health. A part in
+# specs/providers/<p>.yaml names a point here as hlth.<point>@<contract>;
+# `aoex prvd check` refuses an undeclared point. WRITTEN BY
+# scripts/gen-providers.py.
+family: hlth
+points:
+  - id: hlth.adapter
+    contract: 1
+    what: reads the native health signal of a platform service AO runs on and turns it into checks with warn and fail thresholds
+    rust: hlth_lib::adapters
+    protocol: {operations: [check]}
+    selection: "the adapter switched on in the estate's hlth.yaml (node, ceph, daos, formations, keycloak, pomerium, haproxy, wikijs)"
+    external: false
+  - id: hlth.provider-probe
+    contract: 1
+    what: provider health — reach, TLS and login of a provider's connection, and the product's own health where an adapter reads it
+    rust: hlth_lib::providers
+    protocol: {operations: [reach, login, health]}
+    selection: "the type of a prvd connection of the estate (or an entry of `providers.list` in hlth.yaml)"
+    external: false

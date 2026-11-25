@@ -1,0 +1,23 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: pomerium
+title: "Pomerium"
+vendor: "Pomerium Inc."
+what: "the Pomerium entry points of AO's login path — does each answer"
+class: identity
+version: 0.1.0
+state: partial
+licence: Proprietary
+contributes:
+  - point: hlth.adapter@1
+    name: pomerium
+    load: builtin
+    crate: hlth-lib
+    operations: [check]
+    edition: tiny
+    state: partial
+    note: "the adapter `pomerium` of hlth.yaml — `entry:<node>` and the rule over the members; read through a GET of each entry (an answer below HTTP 500 passes); proven by unit tests on recorded command output and answers; no run against the service is on record"

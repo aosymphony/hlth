@@ -1,0 +1,26 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: kubernetes
+title: "Kubernetes"
+vendor: "CNCF"
+what: "can AO reach a Kubernetes API and is its token accepted"
+class: workload
+subclass: clusters
+also: [container]
+version: 0.1.0
+state: partial
+licence: Proprietary
+connections: [kubernetes]
+contributes:
+  - point: hlth.provider-probe@1
+    name: kubernetes
+    load: builtin
+    crate: hlth-lib
+    operations: [reach, login]
+    edition: tiny
+    state: partial
+    note: "a prvd connection of type `kubernetes` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /api with the bearer token, read-only); proven against a stand-in answering like the product (scenario provider-health) — no instance was probed"

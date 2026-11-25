@@ -1,0 +1,24 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: postgresql
+title: "PostgreSQL"
+vendor: "PostgreSQL Global Development Group"
+what: "the PostgreSQL formations AO keeps its state in (pg_auto_failover) — monitor, primary, standbys, pooler"
+class: database
+subclass: relational
+version: 0.1.0
+state: partial
+licence: Proprietary
+contributes:
+  - point: hlth.adapter@1
+    name: formations
+    load: builtin
+    crate: hlth-lib
+    operations: [check]
+    edition: tiny
+    state: partial
+    note: "the adapter `formations` of hlth.yaml — `monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`; read through the formation's pg_auto_failover state and the pooler's state; proven by unit tests on recorded command output and answers; no run against the service is on record"

@@ -1,0 +1,24 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: daos
+title: "DAOS"
+vendor: "the DAOS Foundation (Linux Foundation)"
+what: "the DAOS system under AO — server, agent, pool fill and the dfuse mount"
+class: storage
+subclass: object
+version: 0.1.0
+state: partial
+licence: Proprietary
+contributes:
+  - point: hlth.adapter@1
+    name: daos
+    load: builtin
+    crate: hlth-lib
+    operations: [check]
+    edition: tiny
+    state: partial
+    note: "the adapter `daos` of hlth.yaml — `server`, `agent`, `pool:<pool>`, `mount:<path>`; read through the units' state, the pool query command of hlth.yaml and the mount table; proven by unit tests on recorded command output and answers; no run against the service is on record"

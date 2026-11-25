@@ -1,0 +1,24 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: ceph
+title: "Ceph"
+vendor: "the Ceph project"
+what: "the Ceph cluster under AO — its health, monitor quorum and OSDs"
+class: storage
+subclass: object
+version: 0.1.0
+state: partial
+licence: Proprietary
+contributes:
+  - point: hlth.adapter@1
+    name: ceph
+    load: builtin
+    crate: hlth-lib
+    operations: [check]
+    edition: tiny
+    state: partial
+    note: "the adapter `ceph` of hlth.yaml — `health`, `quorum`, `osds`; read through `ceph health`, `ceph quorum_status`, `ceph osd stat`; proven by unit tests on recorded command output and answers; no run against the service is on record"

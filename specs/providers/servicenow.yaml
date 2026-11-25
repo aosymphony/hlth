@@ -1,0 +1,24 @@
+# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
+# §2.3): what hlth does with the outside system for ITS purpose — reading its
+# health. WRITTEN BY scripts/gen-providers.py — edit the script, not this
+# file. Checked by `aoex prvd check`. `state: live` = proven against a real
+# system (the note names the run); `partial` = wired, proven against
+# recorded answers or a stand-in only.
+provider: servicenow
+title: "ServiceNow"
+vendor: "ServiceNow"
+what: "can AO reach a ServiceNow instance and log in to it"
+class: itsm
+version: 0.1.0
+state: partial
+licence: Proprietary
+connections: [servicenow]
+contributes:
+  - point: hlth.provider-probe@1
+    name: servicenow
+    load: builtin
+    crate: hlth-lib
+    operations: [reach, login]
+    edition: tiny
+    state: partial
+    note: "a prvd connection of type `servicenow` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /api/now/table/sys_properties?sysparm_limit=1 with basic auth, read-only); proven against a stand-in answering like the product (scenario provider-health) — no instance was probed"

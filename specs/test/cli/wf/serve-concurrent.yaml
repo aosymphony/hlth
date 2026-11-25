@@ -1,0 +1,36 @@
+# AO workflow — scenario: serve-concurrent
+#
+# THE AGENT UNDER LOAD: while its loop runs (a cheap interval of 1 s, so
+# passes overlap the requests), 400 GETs in 40 parallel streams across
+# /health, /health/merged, /health/model, /health/live and /health/ready
+# all answer with a status word; the agent is still live afterwards and its
+# state file reads whole (written tmp + rename, never half).
+name: serve-concurrent
+description: |-
+  Scenario: hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word; the agent stays live and its state file reads whole.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (free-port.py, hammer.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+    AO_HLTH_INTERVAL_CHEAP_S: '1'
+tier: single
+kinds: [stress]
+audience: quick
+tasks:
+- name: parallel-gets
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    port=$(python3 "${FIXTURES}/free-port.py");
+    printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve.err" & a=$!; trap 'kill $a 2>/dev/null' EXIT;
+    ok=0; for i in $(seq 1 100); do curl -sf "http://127.0.0.1:$port/health/ready" > /dev/null && { ok=1; break; }; sleep 0.2; done; test "$ok" = 1;
+    grep -q 'HLTH1007I the health agent of n1 listens on 127.0.0.1:' "${WORK}/serve.err";
+    test "$(python3 "${FIXTURES}/hammer.py" "$port" 400 40)" = 400;
+    curl -sf "http://127.0.0.1:$port/health/live" | grep -q '"status": "pass"';
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["node"]=="n1" and v["checks"], v.keys()' "${AO_DATA}/hlth/state.json"

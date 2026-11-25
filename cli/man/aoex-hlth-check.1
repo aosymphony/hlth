@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-check 1  "aoex-hlth-check " 
+.SH NAME
+aoex\-hlth\-check \- Run the probes now, here, once — no hold, no events, nothing written
+.SH SYNOPSIS
+\fBaoex\-hlth\-check\fR [\fB\-\-class\fR] [\fB\-\-component\fR] [\fB\-\-config\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Run the probes now, here, once — no hold, no events, nothing written.
+.PP
+The estate\*(Aqs configuration (`$AO_HOME/config/hlth/hlth.yaml`; none: the node and the secrets inventory) and thresholds (`hlth.env`, the cfgs settings hlth.*); the allow\-list applied. `\-\-class` picks the probes by cost (cheap: units, disks, ports, quorum, secrets; request: Keycloak, Pomerium, Wiki.js, GUI daemons; hourly: certificates, backups, tokens). Exit 0 pass, 1 warn, 2 fail, 3 the configuration does not hold.
+.SH OPTIONS
+.TP
+\fB\-\-class\fR \fI<CLASS>\fR [default: all]
+The probes by cost: all | cheap | request | hourly
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+all
+.IP \(bu 2
+cheap
+.IP \(bu 2
+request
+.IP \(bu 2
+hourly
+.RE
+.TP
+\fB\-\-component\fR \fI<COMPONENT>\fR [default: ]
+Only this component\*(Aqs checks (`node`, `ceph`, `pg\-apps`, …); empty = all
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR [default: ]
+The estate\*(Aqs configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
+.TP
+\fB\-\-json\fR
+The health+json answer instead of lines
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth check
+  aoex hlth check \-\-class cheap \-\-component ceph
+  aoex hlth check \-\-class hourly \-\-json

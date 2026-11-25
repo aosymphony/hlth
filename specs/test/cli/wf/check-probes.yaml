@@ -1,0 +1,62 @@
+# AO workflow — scenario: check-probes
+#
+# THE PROBES RUN NOW, HERE, ONCE: an estate whose hlth.yaml switches on the
+# node adapter (the disk /, no failed units, no clock), the secrets
+# inventory (a fixture: ao.env required and present, the AI keys present but
+# LOOSE 0644, the Confluence file absent and optional) and two plain probes
+# — a port a stand-in listens on and one nobody listens on. `check` says
+# fail (exit 2) with the dead port as the reason; the loose key is warn, the
+# absent optional secret pass; no secret's content is ever in the answer;
+# --component narrows it; an unknown component, a configuration that does
+# not hold and a threshold that does not hold are refused (exit 3) by name.
+name: check-probes
+description: |-
+  Scenario: hlth check — the node, secrets and port probes run once: a dead port fails the answer (exit 2) and is its reason, a loose secret is warn, an absent optional one pass, no secret content in the answer; --component narrows; an unknown component, a bad hlth.yaml and a bad threshold refused with HLTH1004E, HLTH1001E, HLTH1002E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch for the stand-in and the captures. Required.
+  FIXTURES: ''  # the committed fixtures (listen.py, node-secrets.yaml). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: probes-run-once
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth" "${AO_HOME}/config/ai";
+    echo 'AO_EDITION=community' > "${AO_HOME}/config/ao.env";
+    echo 'ANTHROPIC_API_KEY=sk-never-shown' > "${AO_HOME}/config/ai/keys.env"; chmod 0644 "${AO_HOME}/config/ai/keys.env";
+    python3 "${FIXTURES}/listen.py" "${WORK}/port" & s=$!; trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done;
+    dead=$(python3 "${FIXTURES}/free-port.py");
+    printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false}\nsecrets: {inventory: %s}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "${FIXTURES}/node-secrets.yaml" "$(cat "${WORK}/port")" "$dead" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --json > "${WORK}/check.json" || rc=$?; test "$rc" -eq 2 || { echo "exit $rc"; exit 1; };
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["checks"];
+    assert v["status"]=="fail" and v["output"].startswith("svc:down: "), v["output"];
+    assert c["svc:up"][0]["status"]=="pass" and c["svc:down"][0]["status"]=="fail", c;
+    assert c["svc:down"][0]["probe"]=={"kind":"port","target":c["svc:down"][0]["probe"]["target"]};
+    assert c["node:disk:/"][0]["observedUnit"]=="% free";
+    assert c["secrets:secret:ao-env"][0]["status"]=="pass";
+    assert c["secrets:secret:ai-host-keys"][0]["status"]=="warn" and "LOOSE" in c["secrets:secret:ai-host-keys"][0]["output"];
+    assert c["secrets:secret:docs-confluence"][0]["status"]=="pass";
+    assert "sk-never-shown" not in open(sys.argv[1]).read()' "${WORK}/check.json";
+    rc=0; aoex hlth check --class cheap --component secrets > "${WORK}/secrets.txt" || rc=$?; test "$rc" -eq 1;
+    grep -q '^hlth@n1 warn — secrets:secret:ai-host-keys' "${WORK}/secrets.txt";
+    ! grep -q 'svc' "${WORK}/secrets.txt"
+- name: refusals
+  depends_on: [probes-run-once]
+  command: >-
+    set -e;
+    rc=0; aoex hlth check --component nosuch 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1004E --component nosuch' "${WORK}/e1";
+    cp "${AO_HOME}/config/hlth/hlth.yaml" "${WORK}/keep.yaml"; echo 'nonsense: 1' >> "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check 2> "${WORK}/e2" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1001E the health configuration does not hold' "${WORK}/e2";
+    cp "${WORK}/keep.yaml" "${AO_HOME}/config/hlth/hlth.yaml";
+    echo 'AO_HLTH_DISK_FAIL_PCT=50' > "${AO_HOME}/config/hlth/hlth.env";
+    rc=0; aoex hlth check 2> "${WORK}/e3" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1002E .*the disk fail level is looser than its warn level' "${WORK}/e3"
+edges:
+- from: probes-run-once
+  to: refusals

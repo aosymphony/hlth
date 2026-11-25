@@ -1,0 +1,33 @@
+//! hlth — THE HEALTH OF THE AO PLATFORM (design "AO health check
+//! architecture"): one answer, at any moment, to "is the platform healthy,
+//! and if not, what exactly is broken".
+//!
+//! - [`status`] — pass · warn · fail and the status functions (thresholds → status)
+//! - [`check`] — one check's result and the `application/health+json` answer, the roll-up
+//! - [`config`] — the estate's `hlth.yaml` (what is checked) and the thresholds (`hlth.env`, cfgs settings)
+//! - [`exec`] — how a probe reaches the world (a command with a limit, a connect, a GET)
+//! - [`probes`] — the probe kinds: port, unit, request, disk, certificate, secret, backup, token
+//! - [`adapters`] — native signals translated: node, Ceph, DAOS, pg_auto_failover, Keycloak,
+//!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
+//! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
+//! - [`allow`] — known and accepted (the allow-list per estate)
+//! - [`events`] — a published change as an event through ntfr to Alertmanager
+//! - [`model`] — the roll-up model check → component → service → offer → estate, derived
+//! - [`journey`] — the synthetic login journey (HAProxy → Pomerium → Keycloak → GUI)
+//! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
+
+pub mod adapters;
+pub mod agent;
+pub mod allow;
+pub mod check;
+pub mod config;
+pub mod events;
+pub mod exec;
+pub mod hold;
+pub mod journey;
+pub mod model;
+pub mod probes;
+pub mod status;
+
+pub use check::{Answer, Check};
+pub use status::Status;

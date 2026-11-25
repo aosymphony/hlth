@@ -1,0 +1,58 @@
+# AO workflow — scenario: serve-agent
+#
+# THE AGENT ANSWERS: `serve` on a loopback port with a plain probe against a
+# stand-in service and a peer nobody runs. It answers /health/ready once its
+# first pass is done, /health/live, /healthz, /health (this node:
+# application/health+json, the peer agent `ao9` not heard yet = pass),
+# /health/merged and /health/model (the roll-up: estate → offer → service);
+# `status` reads it (the model tree, exit by the estate's status), `status
+# --node --json` this node's answer. Stopped by its PID; the state it left
+# answers `status` with HLTH1008W; nothing at all is HLTH1009E, exit 3.
+name: serve-agent
+description: |-
+  Scenario: hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model; status shows the model tree and status --node --json this node; stopped, the state it left answers status (HLTH1008W); no state, HLTH1009E exit 3.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (listen.py, free-port.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: the-agent-answers
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    python3 "${FIXTURES}/listen.py" "${WORK}/svc.port" & s=$!;
+    for i in $(seq 1 100); do test -s "${WORK}/svc.port" && break; sleep 0.1; done;
+    port=$(python3 "${FIXTURES}/free-port.py"); echo "$port" > "${WORK}/agent.port";
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\npeers: ["ao9=127.0.0.1:9"]\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n' "$(cat "${WORK}/svc.port")" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve.err" & a=$!;
+    trap 'kill $a $s 2>/dev/null' EXIT;
+    ok=0; for i in $(seq 1 100); do curl -sf "http://127.0.0.1:$port/health/ready" > /dev/null && { ok=1; break; }; sleep 0.2; done; test "$ok" = 1;
+    grep -q 'HLTH1007I the health agent of n1 listens on 127.0.0.1:' "${WORK}/serve.err";
+    curl -sf "http://127.0.0.1:$port/health/live" | grep -q '"status": "pass"';
+    curl -sf "http://127.0.0.1:$port/healthz" | grep -q '"status": "pass"';
+    curl -s -D "${WORK}/h.head" "http://127.0.0.1:$port/health" > "${WORK}/h.json";
+    grep -qi '^content-type: application/health+json' "${WORK}/h.head";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["checks"];
+    assert v["status"]=="pass" and v["serviceId"]=="hlth@n1", v;
+    assert c["svc:up"][0]["status"]=="pass" and c["svc:up"][0]["componentId"]=="svc", c;
+    assert c["ao9/hlth:agent:ao9"][0]["status"]=="pass" and "not heard yet" in c["ao9/hlth:agent:ao9"][0]["output"], c' "${WORK}/h.json";
+    curl -s "http://127.0.0.1:$port/health/merged" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["serviceId"]=="hlth@estate" and "n1/svc:up" in v["checks"], v';
+    curl -s "http://127.0.0.1:$port/health/model" | python3 -c 'import json,sys; v=json.load(sys.stdin); r=v["rollup"]; assert r["estate"]["status"]=="pass" and r["offers"][0]["name"]=="platform", r; assert any(s["name"]=="other" and s["checks"]==["n1/svc:up"] for s in r["services"]), r["services"]';
+    test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/nope")" = 404;
+    test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/health")" = 405;
+    aoex hlth status --url "http://127.0.0.1:$port" > "${WORK}/status.txt";
+    grep -q '^estate pass' "${WORK}/status.txt"; grep -q '^  offer platform (AO platform) pass' "${WORK}/status.txt";
+    aoex hlth status --url "http://127.0.0.1:$port" --node --json | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["serviceId"]=="hlth@n1", v';
+    kill $a; wait $a 2>/dev/null || true;
+    aoex hlth status --url "http://127.0.0.1:$port" > "${WORK}/left.txt" 2> "${WORK}/left.err";
+    grep -q '^HLTH1008W .*no agent answers .*the state it left is shown' "${WORK}/left.err"; grep -q '^estate pass' "${WORK}/left.txt";
+    rm -rf "${AO_DATA}/hlth";
+    rc=0; aoex hlth status --url "http://127.0.0.1:$port" 2> "${WORK}/none.err" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1009E ' "${WORK}/none.err"

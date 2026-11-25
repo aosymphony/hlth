@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth 1  "aoex-hlth 1.0.0" 
+.SH NAME
+aoex\-hlth \- The health of the AO platform: an agent on every node runs independent probes and adapters (node, Ceph, DAOS, the PostgreSQL formations, Keycloak, Pomerium + HAProxy, Wiki.js, the GUI daemons, certificates, secrets, backups, tokens), holds every check against flapping, checks the other nodes and raises each change through ntfr to Alertmanager. `status` shows the estate, `check` probes now, `explain` walks a fail down to its probe, `serve` is the agent
+.SH SYNOPSIS
+\fBaoex hlth\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+The health of the AO platform: an agent on every node runs independent probes and adapters (node, Ceph, DAOS, the PostgreSQL formations, Keycloak, Pomerium + HAProxy, Wiki.js, the GUI daemons, certificates, secrets, backups, tokens), holds every check against flapping, checks the other nodes and raises each change through ntfr to Alertmanager. `status` shows the estate, `check` probes now, `explain` walks a fail down to its probe, `serve` is the agent
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+aoex\-hlth\-status(1)
+The estate\*(Aqs health: estate → node → component → check
+.TP
+aoex\-hlth\-check(1)
+Run the probes now, here, once — no hold, no events, nothing written
+.TP
+aoex\-hlth\-explain(1)
+Walk a fail down to the probe and its output
+.TP
+aoex\-hlth\-serve(1)
+The health agent: the probe loop and the health+json answers
+.TP
+aoex\-hlth\-set(1)
+Set a parameter policy (`set policy`)
+.TP
+aoex\-hlth\-get(1)
+Show the stored parameter policies (`get policy`)
+.SH VERSION
+v1.0.0

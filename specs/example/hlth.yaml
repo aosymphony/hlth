@@ -1,0 +1,33 @@
+# THE HEALTH CONFIGURATION OF AN ESTATE — an example for the three nodes
+# ao01–ao03 ($AO_HOME/config/hlth/hlth.yaml on each node; `node` and the
+# peers differ). Every block is optional: without the file the agent checks
+# the node itself and the secrets inventory. Secrets never go here — a
+# token's value stays in its env file, the probe account's password in its
+# own file (0600).
+node: ao01
+listen: 0.0.0.0:7899
+peers: [ao02=192.168.201.12:7899, ao03=192.168.201.13:7899]
+node_adapter: {disks: [/, /home, /dat], failed_units: true, time_sync: true}
+ceph: {command: [cephadm, shell, --, ceph]}
+daos: {server_unit: daos_server.service, agent_unit: daos_agent.service, pools: [aopool], mounts: [/dat/daos]}
+formations:
+- {name: default, pooler: '127.0.0.1:6432'}
+- {name: apps, pooler: '127.0.0.1:6433'}
+keycloak: {urls: ['ao01=http://192.168.201.11:9000', 'ao02=http://192.168.201.12:9000', 'ao03=http://192.168.201.13:9000']}
+pomerium: {urls: ['ao01=https://192.168.201.11:8443/', 'ao02=https://192.168.201.12:8443/', 'ao03=https://192.168.201.13:8443/']}
+haproxy: {stats: 'http://127.0.0.1:8404/stats;csv', ports: ['127.0.0.1:443', '127.0.0.1:80'], certsync: /etc/haproxy/certs/ao.pem}
+wikijs: {urls: ['ao01=http://192.168.201.11:3000', 'ao02=http://192.168.201.12:3000', 'ao03=http://192.168.201.13:3000'], page: /en/home, expect: '<title>'}
+# the GUI estate: only RUNNING workers are probed (estate.json); a sleeping one is idle by design
+gui: {}
+engines: {urls: ['wfen=http://127.0.0.1:7701', 'wlen=http://127.0.0.1:7402']}
+certificates:
+- {endpoint: '192.168.201.11:443', servername: ao.example.org}
+- {endpoint: '192.168.201.11:5433', starttls: postgres}
+backups:
+- {store: apps, path: /dat/backup/apps-db, schedule_hours: 24}
+tokens:
+- {name: confluence, url: 'https://example.atlassian.net/wiki/rest/api/space?limit=1', auth: basic, env_file: config/docs/confluence.env, token_var: CONFLUENCE_TOKEN, user_var: CONFLUENCE_USER}
+probes:
+- {kind: port, component: hlth, target: '{node}:7899', check: agent-port, remote: true}
+journeys:
+  login: {enabled: false, url: 'https://ao.example.org/', account: probe, password_file: config/hlth/probe.password}

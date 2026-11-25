@@ -1,0 +1,29 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-status 1  "aoex-hlth-status " 
+.SH NAME
+aoex\-hlth\-status \- The estate\*(Aqs health: estate → node → component → check
+.SH SYNOPSIS
+\fBaoex\-hlth\-status\fR [\fB\-\-url\fR] [\fB\-\-node\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The estate\*(Aqs health: estate → node → component → check.
+.PP
+Read from the agent (`/health/merged`: this node\*(Aqs checks and the last answer of every other node\*(Aqs agent; `\-\-node`: this node\*(Aqs own `/health`). Without an agent answering, the state the agent left in `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1 warn, 2 fail, 3 no answer and no state.
+.SH OPTIONS
+.TP
+\fB\-\-url\fR \fI<URL>\fR [default: http://127.0.0.1:7899]
+The agent (`http://<host>:<port>`)
+.TP
+\fB\-\-node\fR
+This node\*(Aqs answer only, not the merged view
+.TP
+\fB\-\-json\fR
+The health+json answer instead of the tree
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth status
+  aoex hlth status \-\-node \-\-json
+  aoex hlth status \-\-url http://ao02:7899

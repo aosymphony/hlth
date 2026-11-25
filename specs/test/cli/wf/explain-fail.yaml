@@ -1,0 +1,46 @@
+# AO workflow — scenario: explain-fail
+#
+# A FAIL WALKED DOWN TO ITS PROBE: `serve --once` runs every class once
+# against an estate whose one plain probe is a port nobody listens on — the
+# first observation is published at once, so the estate is fail (exit 2)
+# and the state is left. `explain` (no agent answers: the state, HLTH1008W)
+# walks from the estate through the offer and the service to the node, the
+# component and the check, then the probe (port and its target), the
+# output and the hold; `--check svc` names the component, `--json` gives the
+# same walk; a name nothing matches is HLTH1005E, exit 3.
+name: explain-fail
+description: |-
+  Scenario: hlth explain — serve --once leaves a fail (exit 2); explain walks estate → offer → service → node → component → check → probe (port and target) → output, by default from the estate's reason, by --check a component, as JSON; an unknown name refused with HLTH1005E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (free-port.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: explain-the-fail
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    dead=$(python3 "${FIXTURES}/free-port.py");
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$dead" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
+    grep -q '^hlth@n1 fail — svc:down: 127.0.0.1:' "${WORK}/once.txt"; test -s "${AO_DATA}/hlth/state.json";
+    aoex hlth explain --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> "${WORK}/explain.err";
+    grep -q '^HLTH1008W' "${WORK}/explain.err";
+    grep -q '^estate fail — decided by n1/svc:down' "${WORK}/explain.txt";
+    grep -q '^  offer AO platform: fail' "${WORK}/explain.txt";
+    grep -q '^   service other \[rule worst\]: fail' "${WORK}/explain.txt";
+    grep -q '^  node n1: fail' "${WORK}/explain.txt";
+    grep -q '^    component svc: fail' "${WORK}/explain.txt";
+    grep -q '^      check down: fail' "${WORK}/explain.txt";
+    grep -q "^        probe: port 127.0.0.1:$dead" "${WORK}/explain.txt";
+    grep -q "^        output: 127.0.0.1:$dead does not answer" "${WORK}/explain.txt";
+    aoex hlth explain --url http://127.0.0.1:9 --check svc --json 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert v["status"]=="fail" and e["component"]=="svc" and e["check"]["probe"]["kind"]=="port" and e["service"]["name"]=="other", v';
+    rc=0; aoex hlth explain --url http://127.0.0.1:9 --check nothing-here 2> "${WORK}/e.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1005E --check nothing-here' "${WORK}/e.err"

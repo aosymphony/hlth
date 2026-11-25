@@ -1,0 +1,66 @@
+# HLTH message catalog — the family's numbered messages (ao-msgh
+# doctrine: the catalog IS the implementation). Message id:
+# HLTH<NNNN><severity>.
+#   1000-1099  the health commands (status, check, explain, serve)
+#   8000-8099  the shared policy command (ao-clap policy-lib, every family)
+#   8120-8129  the dry run (ao-clap command-spec, every family)
+family: hlth
+
+# EVERY MESSAGE IS PREFIXED BY ITS COMMAND AND SUB-COMMAND (msgh renders
+# `<command> <sub>: ` in front of the text).
+messages:
+  # ── the health commands ─────────────────────────────────────────────
+  1001:
+    severity: E
+    text: "the health configuration does not hold — {reason}"
+  1002:
+    severity: E
+    text: "the health thresholds do not hold (config/hlth/hlth.env, the settings hlth.*) — {reason}"
+  1003:
+    severity: E
+    text: "the allow-list does not hold (config/hlth/allow.yaml) — {reason}"
+  1004:
+    severity: E
+    text: "--component {component}: no check of that component on this estate"
+  1005:
+    severity: E
+    text: "--check {check}: no check, component or node of that name in the answer"
+  1006:
+    severity: E
+    text: "the agent cannot listen on {listen} — {reason}"
+  1007:
+    severity: I
+    text: "the health agent of {node} listens on {listen} (/health, /health/live, /health/ready, /health/merged)"
+  1008:
+    severity: W
+    text: "{url}: no agent answers ({reason}) — the state it left is shown ({state})"
+  1009:
+    severity: E
+    text: "{url}: no agent answers ({reason}) and no state is left ({state}) — `aoex hlth check` probes now"
+
+  # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
+  # every family) ─────────────────────────────────────────────────
+  8001:
+    severity: E
+    text: "no policy stored for {family} (in {dir}) — `aoex {family} set policy --name <policy> --command <command> …` stores one"
+  8002:
+    severity: E
+    text: "missing needed parameter(s): {flags} — {hint}"
+  8003:
+    severity: W
+    text: "--{flag}: the value {policy_value} of policy {policy} is overridden by {value} (given on the call)"
+  8004:
+    severity: E
+    text: "`policy define` is gone — `set policy` defines a policy: {usage}"
+
+  # ── the dry run (ao-clap command-spec dry_run; block 8120-8129 in
+  # every family) ──────────────────────────────────────────────────
+  8120:
+    severity: I
+    text: "DRY RUN: nothing changed — {command}: {summary}"
+  8121:
+    severity: I
+    text: "DRY RUN: would run {what}"
+  8122:
+    severity: E
+    text: "DRY RUN: the run would be refused — {reason}"

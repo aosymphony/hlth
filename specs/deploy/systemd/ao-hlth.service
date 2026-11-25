@@ -1,0 +1,35 @@
+# Native systemd unit — THE HEALTH AGENT of this node (family hlth): `aoex
+# hlth serve` runs the probes by cost (60 s / 5 min / 1 h), holds each check
+# against flapping, checks the other nodes' agents, keeps the state in
+# $AO_DATA/hlth/state.json and answers application/health+json on
+# /health, /health/live, /health/ready, /health/merged, /health/model (port
+# 7899: the loopback and the node network — the other agents ask it).
+# What it checks: $AO_HOME/config/hlth/hlth.yaml; the thresholds:
+# config/hlth/hlth.env (cfgs settings hlth.*); known and accepted:
+# config/hlth/allow.yaml.
+# Install with the family: `scripts/aoex.sh hlth install host units`, or on
+# a node fleet/nodes/install/hlth-node.sh (dry run by default), then
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ao-hlth.service
+[Unit]
+Description=AO hlth — the node's health agent (probes, adapters, cross-node checks)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The application owner (deployment-layout ownership model). The probes are
+# read-only: systemctl show, ceph/dmg/pg_autoctl status calls, GETs, stat.
+User=ao-hlth
+Group=ao
+Environment=AO_FAMILY=hlth
+# THE ESTATE'S ROOTS FROM ITS CONFIG (user-ruled 2026-09-27)
+EnvironmentFile=/usr/local/config/ao.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+ExecStart=/usr/local/bin/aoex-hlth serve
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

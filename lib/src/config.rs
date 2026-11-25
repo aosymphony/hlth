@@ -1,0 +1,717 @@
+//! THE ESTATE'S HEALTH CONFIGURATION.
+//!
+//! Two files under `$AO_HOME/config/hlth/`:
+//!
+//! - `hlth.yaml` — WHAT is checked on this estate: the node's name, the
+//!   peers (the other nodes' agents), and the adapters switched on with
+//!   their endpoints (Ceph, DAOS, the PostgreSQL formations, Keycloak,
+//!   Pomerium + HAProxy, Wiki.js, the GUI daemons, certificates, backups,
+//!   tokens) plus plain probes. Absent: the node adapter and the secrets
+//!   inventory only — a node checks itself out of the box.
+//! - `hlth.env` — THE THRESHOLDS (cfgs settings `hlth.*`, store env-file):
+//!   `NAME=value` lines; a value in the process environment wins. The
+//!   defaults are the check catalogue's (docs/md/checks.md).
+//!
+//! The allow-list (known and accepted) is its own file, `allow.yaml`
+//! (crate::allow).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The agent's default port (loopback and the node network).
+pub const DEFAULT_PORT: u16 = 7899;
+
+/// HOW OFTEN a probe runs — by its cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cost {
+    /// units, disk, ports, quorum — every 60 s
+    Cheap,
+    /// requests (and journeys) — every 5 min
+    Request,
+    /// tokens, certificates, backups — every hour
+    Hourly,
+}
+
+impl Cost {
+    pub fn word(self) -> &'static str {
+        match self {
+            Cost::Cheap => "cheap",
+            Cost::Request => "request",
+            Cost::Hourly => "hourly",
+        }
+    }
+    /// The interval in seconds by the thresholds.
+    pub fn interval(self, t: &Thresholds) -> u64 {
+        match self {
+            Cost::Cheap => t.interval_cheap_s,
+            Cost::Request => t.interval_request_s,
+            Cost::Hourly => t.interval_hourly_s,
+        }
+    }
+}
+
+/// THE THRESHOLDS — every one a cfgs setting (`hlth.<name>`, env
+/// `AO_HLTH_<NAME>`), the default the catalogue's.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Thresholds {
+    pub disk_warn_pct: f64,
+    pub disk_fail_pct: f64,
+    pub inode_warn_pct: f64,
+    pub inode_fail_pct: f64,
+    pub mem_warn_pct: f64,
+    pub mem_fail_pct: f64,
+    /// load average (5 min) per CPU
+    pub load_warn: f64,
+    pub load_fail: f64,
+    pub clock_warn_ms: f64,
+    pub clock_fail_ms: f64,
+    pub cert_warn_days: f64,
+    pub cert_fail_days: f64,
+    pub token_warn_days: f64,
+    pub backup_grace_h: f64,
+    pub backup_fail_h: f64,
+    pub daos_pool_warn_pct: f64,
+    pub daos_pool_fail_pct: f64,
+    pub certsync_warn_min: f64,
+    pub unit_restart_warn: u64,
+    pub hold_fail: u32,
+    pub hold_recover: u32,
+    /// a peer agent silent for this many cheap intervals = fail
+    pub silent_intervals: u32,
+    pub interval_cheap_s: u64,
+    pub interval_request_s: u64,
+    pub interval_hourly_s: u64,
+    pub probe_timeout_s: u64,
+}
+
+impl Default for Thresholds {
+    fn default() -> Self {
+        Thresholds {
+            disk_warn_pct: 20.0,
+            disk_fail_pct: 10.0,
+            inode_warn_pct: 20.0,
+            inode_fail_pct: 10.0,
+            mem_warn_pct: 10.0,
+            mem_fail_pct: 5.0,
+            load_warn: 2.0,
+            load_fail: 4.0,
+            clock_warn_ms: 500.0,
+            clock_fail_ms: 2000.0,
+            cert_warn_days: 21.0,
+            cert_fail_days: 7.0,
+            token_warn_days: 21.0,
+            backup_grace_h: 2.0,
+            backup_fail_h: 48.0,
+            daos_pool_warn_pct: 80.0,
+            daos_pool_fail_pct: 95.0,
+            certsync_warn_min: 30.0,
+            unit_restart_warn: 5,
+            hold_fail: 2,
+            hold_recover: 3,
+            silent_intervals: 3,
+            interval_cheap_s: 60,
+            interval_request_s: 300,
+            interval_hourly_s: 3600,
+            probe_timeout_s: 10,
+        }
+    }
+}
+
+/// THE SETTINGS: (env name, cfgs key, what) — the catalogue
+/// specs/configs/settings.yaml declares the same list (a unit test keeps
+/// them equal).
+pub const SETTINGS: &[(&str, &str)] = &[
+    ("AO_HLTH_DISK_WARN_PCT", "hlth.disk.warn-pct"),
+    ("AO_HLTH_DISK_FAIL_PCT", "hlth.disk.fail-pct"),
+    ("AO_HLTH_INODE_WARN_PCT", "hlth.inode.warn-pct"),
+    ("AO_HLTH_INODE_FAIL_PCT", "hlth.inode.fail-pct"),
+    ("AO_HLTH_MEM_WARN_PCT", "hlth.memory.warn-pct"),
+    ("AO_HLTH_MEM_FAIL_PCT", "hlth.memory.fail-pct"),
+    ("AO_HLTH_LOAD_WARN", "hlth.load.warn"),
+    ("AO_HLTH_LOAD_FAIL", "hlth.load.fail"),
+    ("AO_HLTH_CLOCK_WARN_MS", "hlth.clock.warn-ms"),
+    ("AO_HLTH_CLOCK_FAIL_MS", "hlth.clock.fail-ms"),
+    ("AO_HLTH_CERT_WARN_DAYS", "hlth.certificate.warn-days"),
+    ("AO_HLTH_CERT_FAIL_DAYS", "hlth.certificate.fail-days"),
+    ("AO_HLTH_TOKEN_WARN_DAYS", "hlth.token.warn-days"),
+    ("AO_HLTH_BACKUP_GRACE_H", "hlth.backup.grace-hours"),
+    ("AO_HLTH_BACKUP_FAIL_H", "hlth.backup.fail-hours"),
+    ("AO_HLTH_DAOS_POOL_WARN_PCT", "hlth.daos.pool-warn-pct"),
+    ("AO_HLTH_DAOS_POOL_FAIL_PCT", "hlth.daos.pool-fail-pct"),
+    ("AO_HLTH_CERTSYNC_WARN_MIN", "hlth.certsync.warn-minutes"),
+    ("AO_HLTH_UNIT_RESTART_WARN", "hlth.unit.restart-warn"),
+    ("AO_HLTH_HOLD_FAIL", "hlth.hold.fail"),
+    ("AO_HLTH_HOLD_RECOVER", "hlth.hold.recover"),
+    ("AO_HLTH_SILENT_INTERVALS", "hlth.peer.silent-intervals"),
+    ("AO_HLTH_INTERVAL_CHEAP_S", "hlth.interval.cheap-seconds"),
+    ("AO_HLTH_INTERVAL_REQUEST_S", "hlth.interval.request-seconds"),
+    ("AO_HLTH_INTERVAL_HOURLY_S", "hlth.interval.hourly-seconds"),
+    ("AO_HLTH_PROBE_TIMEOUT_S", "hlth.probe.timeout-seconds"),
+];
+
+impl Thresholds {
+    /// The thresholds from `NAME=value` pairs (the env file, then the
+    /// process environment over it). A value that does not parse, or is
+    /// out of its sense (a negative percentage, a fail level looser than
+    /// its warn level), is refused with its name — never silently taken.
+    pub fn from_pairs(pairs: &BTreeMap<String, String>) -> Result<Thresholds, String> {
+        let mut t = Thresholds::default();
+        for (name, _) in SETTINGS {
+            let Some(raw) = pairs.get(*name).map(|v| v.trim()).filter(|v| !v.is_empty()) else { continue };
+            let num: f64 = raw.parse().map_err(|_| format!("{name}={raw}: not a number"))?;
+            if !num.is_finite() || num < 0.0 {
+                return Err(format!("{name}={raw}: must be a number ≥ 0"));
+            }
+            let int = || -> Result<u64, String> { if num.fract() == 0.0 { Ok(num as u64) } else { Err(format!("{name}={raw}: must be a whole number")) } };
+            match *name {
+                "AO_HLTH_DISK_WARN_PCT" => t.disk_warn_pct = num,
+                "AO_HLTH_DISK_FAIL_PCT" => t.disk_fail_pct = num,
+                "AO_HLTH_INODE_WARN_PCT" => t.inode_warn_pct = num,
+                "AO_HLTH_INODE_FAIL_PCT" => t.inode_fail_pct = num,
+                "AO_HLTH_MEM_WARN_PCT" => t.mem_warn_pct = num,
+                "AO_HLTH_MEM_FAIL_PCT" => t.mem_fail_pct = num,
+                "AO_HLTH_LOAD_WARN" => t.load_warn = num,
+                "AO_HLTH_LOAD_FAIL" => t.load_fail = num,
+                "AO_HLTH_CLOCK_WARN_MS" => t.clock_warn_ms = num,
+                "AO_HLTH_CLOCK_FAIL_MS" => t.clock_fail_ms = num,
+                "AO_HLTH_CERT_WARN_DAYS" => t.cert_warn_days = num,
+                "AO_HLTH_CERT_FAIL_DAYS" => t.cert_fail_days = num,
+                "AO_HLTH_TOKEN_WARN_DAYS" => t.token_warn_days = num,
+                "AO_HLTH_BACKUP_GRACE_H" => t.backup_grace_h = num,
+                "AO_HLTH_BACKUP_FAIL_H" => t.backup_fail_h = num,
+                "AO_HLTH_DAOS_POOL_WARN_PCT" => t.daos_pool_warn_pct = num,
+                "AO_HLTH_DAOS_POOL_FAIL_PCT" => t.daos_pool_fail_pct = num,
+                "AO_HLTH_CERTSYNC_WARN_MIN" => t.certsync_warn_min = num,
+                "AO_HLTH_UNIT_RESTART_WARN" => t.unit_restart_warn = int()?,
+                "AO_HLTH_HOLD_FAIL" => t.hold_fail = int()?.max(1) as u32,
+                "AO_HLTH_HOLD_RECOVER" => t.hold_recover = int()?.max(1) as u32,
+                "AO_HLTH_SILENT_INTERVALS" => t.silent_intervals = int()?.max(1) as u32,
+                "AO_HLTH_INTERVAL_CHEAP_S" => t.interval_cheap_s = int()?.max(1),
+                "AO_HLTH_INTERVAL_REQUEST_S" => t.interval_request_s = int()?.max(1),
+                "AO_HLTH_INTERVAL_HOURLY_S" => t.interval_hourly_s = int()?.max(1),
+                "AO_HLTH_PROBE_TIMEOUT_S" => t.probe_timeout_s = int()?.max(1),
+                _ => {}
+            }
+        }
+        let pairs_ok = [
+            ("disk", t.disk_fail_pct <= t.disk_warn_pct),
+            ("inode", t.inode_fail_pct <= t.inode_warn_pct),
+            ("memory", t.mem_fail_pct <= t.mem_warn_pct),
+            ("certificate", t.cert_fail_days <= t.cert_warn_days),
+            ("load", t.load_fail >= t.load_warn),
+            ("clock", t.clock_fail_ms >= t.clock_warn_ms),
+            ("daos pool", t.daos_pool_fail_pct >= t.daos_pool_warn_pct),
+        ];
+        if let Some((what, _)) = pairs_ok.iter().find(|(_, ok)| !ok) {
+            return Err(format!("the {what} fail level is looser than its warn level"));
+        }
+        Ok(t)
+    }
+
+    /// The estate's thresholds: `$AO_HOME/config/hlth/hlth.env`, the process
+    /// environment over it.
+    pub fn load(ao_home: &Path) -> Result<Thresholds, String> {
+        let mut pairs = read_env_file(&ao_home.join("config/hlth/hlth.env"));
+        for (name, _) in SETTINGS {
+            if let Ok(v) = std::env::var(name) {
+                pairs.insert(name.to_string(), v);
+            }
+        }
+        Thresholds::from_pairs(&pairs)
+    }
+}
+
+/// `NAME=value` lines (comments, blanks and `export ` ignored; quotes stripped).
+pub fn read_env_file(p: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(p) else { return out };
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let l = l.strip_prefix("export ").unwrap_or(l);
+        if let Some((k, v)) = l.split_once('=') {
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            out.insert(k.trim().to_string(), v.to_string());
+        }
+    }
+    out
+}
+
+// ── hlth.yaml ────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// this node's name (default: the short host name)
+    #[serde(default)]
+    pub node: String,
+    /// the agent's address (default 0.0.0.0:7899)
+    #[serde(default)]
+    pub listen: String,
+    /// the other nodes' agents: `name=host:port` or `host:port`
+    #[serde(default)]
+    pub peers: Vec<String>,
+    #[serde(default)]
+    pub node_adapter: NodeAdapter,
+    #[serde(default)]
+    pub ceph: Option<Ceph>,
+    #[serde(default)]
+    pub daos: Option<Daos>,
+    #[serde(default)]
+    pub formations: Vec<Formation>,
+    #[serde(default)]
+    pub keycloak: Option<Members>,
+    #[serde(default)]
+    pub pomerium: Option<Members>,
+    #[serde(default)]
+    pub haproxy: Option<Haproxy>,
+    #[serde(default)]
+    pub wikijs: Option<Wikijs>,
+    #[serde(default)]
+    pub gui: Option<Gui>,
+    /// the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`)
+    #[serde(default)]
+    pub engines: Option<Gui>,
+    #[serde(default)]
+    pub certificates: Vec<Certificate>,
+    #[serde(default)]
+    pub secrets: Secrets,
+    #[serde(default)]
+    pub backups: Vec<Backup>,
+    #[serde(default)]
+    pub tokens: Vec<Token>,
+    /// plain probes: a port, a unit, a request
+    #[serde(default)]
+    pub probes: Vec<PlainProbe>,
+    /// the synthetic journeys (off by default)
+    #[serde(default)]
+    pub journeys: Journeys,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Journeys {
+    #[serde(default)]
+    pub login: LoginJourney,
+}
+
+/// THE LOGIN JOURNEY: a probe account logs in through the public entry
+/// (HAProxy → Pomerium → Keycloak) and opens the GUI. Off by default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoginJourney {
+    #[serde(default)]
+    pub enabled: bool,
+    /// the public entry (`https://ao.example.org/`)
+    #[serde(default)]
+    pub url: String,
+    /// the probe account (default `probe`, the least-privilege viewer)
+    #[serde(default)]
+    pub account: String,
+    /// the file holding its password, relative to $AO_HOME (default
+    /// config/hlth/probe.password, 0600); read for the login only, never logged
+    #[serde(default)]
+    pub password_file: String,
+    /// text the GUI page must contain (default `<title>`)
+    #[serde(default)]
+    pub expect: String,
+    /// the whole journey's limit in seconds (default 10)
+    #[serde(default)]
+    pub limit_s: Option<u64>,
+    /// the CA file of the entry's certificate (default: the system's)
+    #[serde(default)]
+    pub ca_file: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeAdapter {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// the file systems whose free space is checked
+    #[serde(default = "default_disks")]
+    pub disks: Vec<String>,
+    #[serde(default = "yes")]
+    pub failed_units: bool,
+    #[serde(default = "yes")]
+    pub time_sync: bool,
+}
+
+impl Default for NodeAdapter {
+    fn default() -> Self {
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+fn default_disks() -> Vec<String> {
+    vec!["/".into(), "/home".into(), "/dat".into()]
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ceph {
+    /// the command prefix (default `ceph`; e.g. `cephadm shell -- ceph`)
+    #[serde(default)]
+    pub command: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Daos {
+    #[serde(default)]
+    pub server_unit: String,
+    #[serde(default)]
+    pub agent_unit: String,
+    #[serde(default)]
+    pub pools: Vec<String>,
+    /// dfuse mount points
+    #[serde(default)]
+    pub mounts: Vec<String>,
+    /// the dmg command prefix (default `dmg`)
+    #[serde(default)]
+    pub dmg: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Formation {
+    /// `default` (the login database) or `apps`
+    pub name: String,
+    /// the command that prints the formation's state as JSON (default
+    /// `pg_autoctl show state --formation <name> --json`); a monitor URI
+    /// belongs into the environment of the unit (PG_AUTOCTL_MONITOR), never here
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// the pooler (host:port), probed as a port
+    #[serde(default)]
+    pub pooler: String,
+}
+
+/// A service of equal members: one health URL per member.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Members {
+    /// `name=url` or `url`
+    pub urls: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Haproxy {
+    /// the stats CSV URL (`http://127.0.0.1:8404/stats;csv`)
+    #[serde(default)]
+    pub stats: String,
+    /// the public entry ports on this node
+    #[serde(default)]
+    pub ports: Vec<String>,
+    /// the file the certificate sync writes (its age is the sync age)
+    #[serde(default)]
+    pub certsync: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wikijs {
+    /// `name=url` or `url` of every instance
+    pub urls: Vec<String>,
+    /// the page read through the instance's pool (default `/`)
+    #[serde(default)]
+    pub page: String,
+    /// text the page must contain (default `<title>`)
+    #[serde(default)]
+    pub expect: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gui {
+    /// `family=url` of GUI daemons outside the estate supervisor (probed every time)
+    #[serde(default)]
+    pub urls: Vec<String>,
+    /// the estate supervisor's state file (default
+    /// `$AO_DATA/state/fgui/estate/estate.json`): only RUNNING workers are
+    /// probed — a connect to a sleeping family's port would wake its worker
+    #[serde(default)]
+    pub estate: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Certificate {
+    /// `host:port` of a TLS endpoint …
+    #[serde(default)]
+    pub endpoint: String,
+    /// … or a PEM file
+    #[serde(default)]
+    pub file: String,
+    /// the server name to send (default: the endpoint's host)
+    #[serde(default)]
+    pub servername: String,
+    /// the CA file the chain is verified against (default: the system's)
+    #[serde(default)]
+    pub ca_file: String,
+    /// the protocol to start TLS for (`postgres` for a database link)
+    #[serde(default)]
+    pub starttls: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Secrets {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// the inventory (default: the installed ao/specs/install/node-secrets.yaml)
+    #[serde(default)]
+    pub inventory: String,
+}
+
+impl Default for Secrets {
+    fn default() -> Self {
+        Secrets { enabled: true, inventory: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Backup {
+    /// the store (`apps`, `login`, `wiki`)
+    pub store: String,
+    /// the directory the backups land in (the newest file under it counts)
+    pub path: String,
+    /// the schedule in hours (default 24)
+    #[serde(default)]
+    pub schedule_hours: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Token {
+    /// `confluence`, `atlassian`, `anthropic`
+    pub name: String,
+    /// a read-only URL the token must be accepted at
+    pub url: String,
+    /// bearer | basic | header:<Name>
+    #[serde(default)]
+    pub auth: String,
+    /// the env file holding it (relative to $AO_HOME)
+    pub env_file: String,
+    /// the variable holding the token
+    pub token_var: String,
+    /// basic: the variable holding the user
+    #[serde(default)]
+    pub user_var: String,
+    /// the date it expires (YYYY-MM-DD), when known
+    #[serde(default)]
+    pub expires: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlainProbe {
+    /// port | unit | request
+    pub kind: String,
+    pub component: String,
+    /// host:port · a unit name · a URL
+    pub target: String,
+    /// the check's name (default: the kind and the target)
+    #[serde(default)]
+    pub check: String,
+    /// also run against every peer (the target's `{node}` replaced)
+    #[serde(default)]
+    pub remote: bool,
+}
+
+impl Config {
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let c: Config = serde_yaml::from_str(text).map_err(|e| e.to_string())?;
+        for p in &c.probes {
+            if !matches!(p.kind.as_str(), "port" | "unit" | "request") {
+                return Err(format!("probe {}: kind `{}` is none of port, unit, request", p.target, p.kind));
+            }
+        }
+        if c.journeys.login.enabled && !c.journeys.login.url.starts_with("http") {
+            return Err("journeys.login: enabled without a url (the public entry, https://…)".into());
+        }
+        for f in &c.formations {
+            if f.name.trim().is_empty() {
+                return Err("a formation without a name".into());
+            }
+        }
+        for t in &c.tokens {
+            if !(t.auth.is_empty() || t.auth == "bearer" || t.auth == "basic" || t.auth.starts_with("header:")) {
+                return Err(format!("token {}: auth `{}` is none of bearer, basic, header:<Name>", t.name, t.auth));
+            }
+        }
+        Ok(c)
+    }
+
+    /// `$AO_HOME/config/hlth/hlth.yaml`, or the default (node + secrets).
+    pub fn load(path: &Path) -> Result<Config, String> {
+        match std::fs::read_to_string(path) {
+            Ok(t) => Config::parse(&t).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    pub fn node_name(&self) -> String {
+        if !self.node.trim().is_empty() {
+            return self.node.trim().to_string();
+        }
+        hostname()
+    }
+
+    pub fn listen_addr(&self) -> String {
+        if self.listen.trim().is_empty() {
+            format!("0.0.0.0:{DEFAULT_PORT}")
+        } else {
+            self.listen.trim().to_string()
+        }
+    }
+
+    /// The peers as (name, `host:port`).
+    pub fn peer_list(&self) -> Vec<(String, String)> {
+        self.peers.iter().map(|p| named(p, &format!(":{DEFAULT_PORT}"))).collect()
+    }
+}
+
+/// `name=value` or `value` (the name then the value's host).
+pub fn named(s: &str, default_port: &str) -> (String, String) {
+    let s = s.trim();
+    if let Some((n, v)) = s.split_once('=') {
+        return (n.trim().to_string(), v.trim().to_string());
+    }
+    let host = s.split("://").last().unwrap_or(s).split(['/', ':']).next().unwrap_or(s).to_string();
+    let host_short = host.split('.').next().unwrap_or(&host).to_string();
+    let v = if !s.contains("://") && !s.contains(':') && !default_port.is_empty() { format!("{s}{default_port}") } else { s.to_string() };
+    (host_short, v)
+}
+
+/// The short host name (`/proc/sys/kernel/hostname`, else `HOSTNAME`).
+pub fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .map(|h| h.trim().split('.').next().unwrap_or("").to_string())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "localhost".into())
+}
+
+/// THE ESTATE'S ROOTS: `AO_HOME` (default the installation's
+/// own default /usr/local) and `AO_DATA`.
+#[derive(Debug, Clone)]
+pub struct Roots {
+    pub home: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Roots {
+    pub fn from_env() -> Roots {
+        let get = |k: &str, d: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| d.to_string());
+        Roots { home: PathBuf::from(get("AO_HOME", "/usr/local")), data: PathBuf::from(get("AO_DATA", "/var/lib/ao")) }
+    }
+    pub fn config_dir(&self) -> PathBuf {
+        self.home.join("config/hlth")
+    }
+    pub fn config_file(&self) -> PathBuf {
+        self.config_dir().join("hlth.yaml")
+    }
+    pub fn allow_file(&self) -> PathBuf {
+        self.config_dir().join("allow.yaml")
+    }
+    /// `$AO_DATA/hlth` — the state now
+    pub fn state_dir(&self) -> PathBuf {
+        self.data.join("hlth")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
+        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn thresholds_default_to_the_catalogue() {
+        let t = Thresholds::default();
+        assert_eq!((t.disk_warn_pct, t.disk_fail_pct), (20.0, 10.0));
+        assert_eq!((t.cert_warn_days, t.cert_fail_days), (21.0, 7.0));
+        assert_eq!((t.clock_warn_ms, t.clock_fail_ms), (500.0, 2000.0));
+        assert_eq!((t.hold_fail, t.hold_recover, t.silent_intervals), (2, 3, 3));
+        assert_eq!((t.interval_cheap_s, t.interval_request_s, t.interval_hourly_s), (60, 300, 3600));
+        assert_eq!(Thresholds::from_pairs(&BTreeMap::new()).unwrap(), t);
+    }
+
+    #[test]
+    fn thresholds_are_overridden_and_checked() {
+        let t = Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_WARN_PCT", "25"), ("AO_HLTH_HOLD_FAIL", "3")])).unwrap();
+        assert_eq!((t.disk_warn_pct, t.hold_fail), (25.0, 3));
+        // negatives: not a number, negative, a fraction for a count, fail looser than warn
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_WARN_PCT", "lots")])).unwrap_err().contains("not a number"));
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_FAIL_PCT", "-1")])).is_err());
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_HOLD_FAIL", "1.5")])).unwrap_err().contains("whole"));
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_FAIL_PCT", "30")])).unwrap_err().contains("disk"));
+    }
+
+    #[test]
+    fn env_file_reads_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("hlth.env");
+        std::fs::write(&p, "# c\nexport AO_HLTH_DISK_WARN_PCT=30\nAO_HLTH_LOAD_WARN=\"3\"\n\n").unwrap();
+        let m = read_env_file(&p);
+        assert_eq!(m.get("AO_HLTH_DISK_WARN_PCT").unwrap(), "30");
+        assert_eq!(m.get("AO_HLTH_LOAD_WARN").unwrap(), "3");
+        assert!(read_env_file(&d.path().join("none")).is_empty());
+    }
+
+    #[test]
+    fn config_parses_and_refuses() {
+        let c = Config::parse("node: ao01\npeers: [ao02, ao03=10.0.0.3:7900]\nceph: {}\nformations: [{name: default}, {name: apps, pooler: '127.0.0.1:6433'}]\nkeycloak: {urls: ['ao01=http://ao01:9000']}\n").unwrap();
+        assert_eq!(c.node_name(), "ao01");
+        assert_eq!(c.peer_list(), vec![("ao02".to_string(), "ao02:7899".to_string()), ("ao03".to_string(), "10.0.0.3:7900".to_string())]);
+        assert!(c.ceph.is_some() && c.daos.is_none());
+        assert_eq!(c.formations.len(), 2);
+        assert!(c.node_adapter.enabled && c.node_adapter.disks == ["/", "/home", "/dat"]);
+        // negatives
+        assert!(Config::parse("nonsense: 1\n").is_err(), "an unknown key is refused");
+        assert!(Config::parse("probes: [{kind: ping, component: x, target: y}]\n").unwrap_err().contains("ping"));
+        assert!(Config::parse("formations: [{name: ''}]\n").is_err());
+        assert!(Config::parse("tokens: [{name: c, url: u, env_file: e, token_var: T, auth: magic}]\n").is_err());
+        assert_eq!(Config::load(Path::new("/nonexistent/hlth.yaml")).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn the_settings_catalogue_declares_every_threshold() {
+        let cat: serde_yaml::Value = serde_yaml::from_str(include_str!("../../specs/configs/settings.yaml")).unwrap();
+        let declared: Vec<(String, String)> = cat["settings"].as_sequence().unwrap().iter().map(|s| (s["env"].as_str().unwrap().to_string(), s["key"].as_str().unwrap().to_string())).collect();
+        let ours: Vec<(String, String)> = SETTINGS.iter().map(|(e, k)| (e.to_string(), k.to_string())).collect();
+        assert_eq!(declared, ours);
+        // every declared default is the code's default
+        let pairs: BTreeMap<String, String> = cat["settings"].as_sequence().unwrap().iter().map(|s| (s["env"].as_str().unwrap().to_string(), format!("{}", s["default"].as_i64().unwrap()))).collect();
+        assert_eq!(Thresholds::from_pairs(&pairs).unwrap(), Thresholds::default());
+    }
+
+    #[test]
+    fn the_shipped_example_parses() {
+        let c = Config::parse(include_str!("../../specs/example/hlth.yaml")).unwrap();
+        assert_eq!(c.formations.len(), 2);
+        assert!(!c.journeys.login.enabled, "the journey is off by default");
+        assert!(Config::parse("journeys: {login: {enabled: true}}\n").is_err(), "an enabled journey needs its url");
+    }
+
+    #[test]
+    fn named_splits() {
+        assert_eq!(named("kc1=http://a:9000/health", ""), ("kc1".into(), "http://a:9000/health".into()));
+        assert_eq!(named("http://ao02.lan:9000/x", ""), ("ao02".into(), "http://ao02.lan:9000/x".into()));
+        assert_eq!(named("ao03", ":7899"), ("ao03".into(), "ao03:7899".into()));
+    }
+}

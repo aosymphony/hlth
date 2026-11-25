@@ -1,0 +1,16 @@
+---
+kind: reference
+topic: providers
+---
+
+# HLTH providers
+
+*The health family uses no provider and keeps no provider catalogue (no `specs/provision/providers.yaml`). Its adapters read the native signals of the services AO runs ([`checks.md`](checks.md#the-adapters)); the endpoints are the estate's `hlth.yaml`.*
+
+## Where its inputs come from
+
+- The node: `/proc`, `statvfs`, `systemctl`, `chronyc`.
+- The services: `ceph`, `dmg`, `pg_autoctl` status calls; GETs of Keycloak, Pomerium, HAProxy's stats, Wiki.js, the GUI daemons, the engines.
+- The GUI estate: the supervisor's state file `$AO_DATA/state/fgui/estate/estate.json` (a sleeping worker is never woken).
+- The secrets: the node-secrets inventory of family ao (`ao/specs/install/node-secrets.yaml`), stat only.
+- The model: family ao's capability catalogue, substrate usage and the deployment layout ([`checks.md`](checks.md#the-roll-up-model)).

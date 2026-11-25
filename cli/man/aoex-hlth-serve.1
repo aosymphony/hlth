@@ -1,0 +1,32 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-serve 1  "aoex-hlth-serve " 
+.SH NAME
+aoex\-hlth\-serve \- The health agent: the probe loop and the health+json answers
+.SH SYNOPSIS
+\fBaoex\-hlth\-serve\fR [\fB\-\-listen\fR] [\fB\-\-config\fR] [\fB\-\-once\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The health agent: the probe loop and the health+json answers.
+.PP
+Runs the probes by cost (60 s / 5 min / 1 h), holds each check (2 runs to fail, 3 to recover), applies the allow\-list, raises a change through ntfr, keeps the state in `$AO_DATA/hlth/state.json`, polls the other nodes\*(Aq agents, and answers GET /health/live, /health/ready, /health, /health/merged (/healthz = live). `\-\-once`: every class once, the answer printed, no listener.
+.SH OPTIONS
+.TP
+\fB\-\-listen\fR \fI<LISTEN>\fR [default: ]
+The address to listen on; empty = the configuration\*(Aqs `listen` (default 0.0.0.0:7899)
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR [default: ]
+The estate\*(Aqs configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
+.TP
+\fB\-\-once\fR
+Every class once, then exit (no listener)
+.TP
+\fB\-\-json\fR
+With \-\-once: the health+json answer instead of lines
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth serve
+  aoex hlth serve \-\-listen 127.0.0.1:7899
+  aoex hlth serve \-\-once \-\-json

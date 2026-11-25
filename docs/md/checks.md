@@ -1,0 +1,92 @@
+---
+kind: reference
+topic: checks
+---
+
+# HLTH checks
+
+*What the health family checks, how a check's status is decided, how the checks roll up to the estate and how a change becomes an alert. The design: "AO health check architecture".*
+
+## The contract
+
+- Every answer is `application/health+json`: `status` (`pass`, `warn`, `fail`), `serviceId`, `releaseId`, `output` (the deciding check and its reason), `checks` keyed `<component>:<check>` (a remote one `<node>/<component>:<check>`).
+- Each check carries `componentId`, `status`, `observedValue` and `observedUnit`, `time`, `output`, `probe` (kind and target), `node` (who measured), `about` (what it is about), `since`, `measured` (the status this run when the hold kept another), `accepted` (the allow-list entry).
+- Warn = degraded but serving, or one failure from a fail. A warn answers HTTP 200, a fail 503.
+- The agent's own answers: `/health/live` (the loop ticks), `/health/ready` (the first pass is done), `/health`, `/health/merged`, `/health/model`; `/healthz` = live.
+
+## The probe kinds
+
+| Probe | What it checks | Status |
+|---|---|---|
+| port | something listens and completes the handshake | answers = pass, else fail |
+| unit | `systemctl show`: active, not failed, not restarting in a loop | active = pass; activating or more than 5 restarts = warn; failed, inactive, unknown = fail |
+| request | a real request answers correctly within the time | 2xx and the body's status word; an expected text missing = fail |
+| quorum | the members voting, the margin to losing the majority | all = pass; a majority one loss closer to none = warn; no majority = fail |
+| disk | free space and inodes of a file system | warn below 20 %, fail below 10 %; not measurable = warn |
+| certificate | expiry, and the chain of an endpoint | warn at 21 days, fail at 7 or expired; a chain not verified = warn (fail against a named CA) |
+| secret | the node-secrets inventory, stat only | present = pass; loose mode = warn; required absent = fail; present at the last pass and absent now = warn |
+| backup | the newest backup of a store | older than its schedule + 2 h = warn; none in 48 h = fail |
+| token | a read-only call with the credential | 2xx = pass; 401/403 = fail; no answer = warn; expiring within 21 days = warn |
+
+- Probes never read a secret's content into a result: the secret probe stats; the token probe hands the credential to curl on stdin and keeps the HTTP code.
+
+## The adapters
+
+| Component | Checks | Warn | Fail |
+|---|---|---|---|
+| node | `disk:<path>`, `inodes:<path>`, `memory`, `load`, `failed-units`, `failed-unit:<unit>`, `time-sync` | disk < 20 %, memory < 10 %, load > 2 per CPU, clock > 0.5 s or unsynchronised | disk < 10 %, memory < 5 %, load > 4 per CPU, clock > 2 s, a failed unit not accepted |
+| ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
+| daos | `server`, `agent`, `pool:<pool>`, `mount:<path>` | pool > 80 % | server down, mount gone, pool > 95 % |
+| pg-`<formation>` | `monitor`, `primary`, `standbys`, `pooler` | a standby lagging or down, wait_primary, the monitor not answering | no primary, the pooler down |
+| keycloak | `ready:<node>`, `ready` | one of three down | none ready |
+| pomerium | `entry:<node>`, `entry` | one node down | none answers |
+| haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
+| wikijs | `page:<instance>`, `serving` | one instance failing | none serving |
+| gui | `estate`, `daemon:<family>` | a daemon's own warn | the supervisor gone, a worker in backoff, a running daemon not live |
+| engines | `daemon:wfen`, `daemon:wlen` | the engine's own warn | not live |
+| journey | `login` | — | a hop refuses, or longer than 10 s |
+
+- The GUI estate: only a RUNNING worker is probed (its `/health`, else `/healthz`); a sleeping one is pass (idle by design) and is never woken — a connect to its port would start it.
+- The thresholds are the settings `hlth.*` ([`configs.md`](configs.md#hlthenv--the-thresholds)).
+
+## Intervals by cost
+
+- cheap — units, disks, ports, quorum, secrets, the peers: every 60 s.
+- request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the journeys: every 5 min.
+- hourly — certificates, backups, tokens: every hour.
+
+## Hold against flapping
+
+- A status is published after it held: 2 runs in a row to get worse, 3 to recover; the first observation is published at once.
+- A check no longer reported (a unit no longer failed) recovers like any other and then leaves the state.
+
+## Every node checks everyone
+
+- Each agent asks every peer's `/health` each cheap interval and keeps its last answer; `/health/merged` is the estate as this node sees it.
+- An agent not heard for 3 intervals is `hlth:agent:<node>` fail, reported by every other agent.
+- Plain probes with `remote: true` run against every peer.
+
+## Known and accepted
+
+- The allow-list ([`configs.md`](configs.md#allowyaml--known-and-accepted)): a covered check is shown with its reason, owner and review date and not counted; an expired entry is a finding of its own.
+
+## The roll-up model
+
+- check → component → service → offer → estate; rules, not averages; the deciding check is named at every level.
+- A service declares its rule over its members (the nodes or instances its checks are about): `worst` — as bad as its worst member; `members` — any one of N down = warn, none ready = fail (Keycloak, Pomerium, Wiki.js); `quorum` — all = pass, a majority = warn, none = fail.
+- An offer is as healthy as the worst service it needs; the estate as its worst offer.
+- The model is derived, not hand-kept: the platform services from the adapters switched on (`hlth.yaml`); a service `family:<f>` per installed family (the deployment layout `$AO_HOME/<f>/bin`) holding its GUI daemon and the node secrets its family reads (the node-secrets inventory); the offers from the capability catalogue (`ao/specs/catalogs/capabilities.yaml`), each needing the login path (nodes, secrets, the login database, Keycloak, Pomerium, HAProxy, certificates, the GUI estate, the engines) and its families' installed substrates (`ao/specs/deploy/substrate-usage.yaml`); the offer `platform` holds every platform service and the families no offer names.
+- A check no service names joins the service `other` — nothing is lost.
+
+## The login journey
+
+- Off by default (`journeys.login.enabled`). The probe account (default `probe`, the least-privilege viewer) logs in through the public entry: GET the entry (HAProxy → Pomerium → the Keycloak login form), POST the form, follow to the GUI; the GUI page must contain its expected text.
+- It fails naming the hop: the entry not answering (HAProxy), a 5xx, no login form (Pomerium), the login refused (Keycloak), the GUI not opened, or the walk longer than 10 s.
+- The password is read from its file (0600) for the POST only and given to curl on stdin; no object is written.
+
+## Alerts
+
+- A published change is an event through ntfr: `hlth.check.fail` (critical), `hlth.check.warn` (warning), `hlth.check.pass` (the recovery, a resolution). Labels `node`, `component`, `check`; dedup key `hlth.check:<node>:<key>`; the probe, the value and the reporter as fields.
+- A change between warn and fail resolves the open alert and raises the new one.
+- ntfr's shipped route `hlth-alertmanager` takes them to every `alertmanager` channel of the central file; none configured, nothing is sent and nothing is said.
+- A missing or slow notifier never slows a probe (a 5 s limit, one line on stderr).

@@ -1,0 +1,8 @@
+# KNOWN AND ACCEPTED — the shipped allow-list of family hlth, used when the
+# estate has no $AO_HOME/config/hlth/allow.yaml of its own (copy this file
+# there to change it). One entry per expected failure: the component and
+# the check (a glob), the reason, the owner and the review date; an entry
+# past its review date covers nothing and is a finding of its own.
+accepted:
+- {component: node, check: 'failed-unit:pmlogger_farm.service', reason: 'PCP farm logger without farm hosts fails on every RHEL 10 node; PCP is not used for AO metrics', owner: aoops, review: '2027-05-31'}
+- {component: node, check: 'failed-unit:yggdrasil.service', reason: 'the Red Hat Insights client daemon without a registered connector fails on every node; not used', owner: aoops, review: '2027-05-31'}

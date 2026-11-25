@@ -1,0 +1,29 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-explain 1  "aoex-hlth-explain " 
+.SH NAME
+aoex\-hlth\-explain \- Walk a fail down to the probe and its output
+.SH SYNOPSIS
+\fBaoex\-hlth\-explain\fR [\fB\-\-check\fR] [\fB\-\-url\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Walk a fail down to the probe and its output.
+.PP
+From the estate\*(Aqs status to the node, the component and the check that decided it, then the probe (kind and target), the measured value, the output, the probe\*(Aqs raw answer, since when, the hold and the allow\-list. `\-\-check` names a check (`ao02/ceph:quorum`, `ceph:quorum`), a component (`ceph`) or a node (`ao02`): every non\-pass check it matches is explained (all it matches when none fails). Exit 0, 3 when nothing matches or nothing answers.
+.SH OPTIONS
+.TP
+\fB\-\-check\fR \fI<CHECK>\fR [default: ]
+The check, component or node to explain; empty = the estate\*(Aqs reason
+.TP
+\fB\-\-url\fR \fI<URL>\fR [default: http://127.0.0.1:7899]
+The agent (`http://<host>:<port>`)
+.TP
+\fB\-\-json\fR
+JSON instead of text
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth explain
+  aoex hlth explain \-\-check ceph:quorum
+  aoex hlth explain \-\-check ao02 \-\-json

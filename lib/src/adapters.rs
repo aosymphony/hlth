@@ -1,0 +1,764 @@
+//! THE ADAPTERS — services AO does not write, their native signals
+//! translated into checks of the same contract: the node itself, Ceph,
+//! DAOS, PostgreSQL / pg_auto_failover formations, Keycloak, Pomerium +
+//! HAProxy, Wiki.js, the AO GUI daemons. Each adapter is a parser of the
+//! native answer (pure, tested with recorded answers) and a runner that
+//! fetches it (a status command, a GET).
+
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::check::Check;
+use crate::config::{self, Thresholds};
+use crate::exec;
+use crate::probes;
+use crate::status::{self, Status};
+
+fn limit(t: &Thresholds) -> Duration {
+    Duration::from_secs(t.probe_timeout_s)
+}
+
+// ── the node ─────────────────────────────────────────────────────────
+
+/// `/proc/meminfo` → available % of total.
+pub fn parse_meminfo(text: &str) -> Option<f64> {
+    let kb = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse::<f64>().ok());
+    let total = kb("MemTotal:")?;
+    let avail = kb("MemAvailable:")?;
+    (total > 0.0).then(|| avail * 100.0 / total)
+}
+
+/// `/proc/loadavg` → the 5-minute load.
+pub fn parse_loadavg(text: &str) -> Option<f64> {
+    text.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// `systemctl --failed --plain --no-legend` → the failed units.
+pub fn parse_failed_units(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.trim().trim_start_matches('●').trim())
+        .filter(|l| !l.is_empty())
+        .filter_map(|l| l.split_whitespace().next().map(String::from))
+        .filter(|u| u.contains('.'))
+        .collect()
+}
+
+/// `chronyc tracking` → (offset in ms, synchronised).
+pub fn parse_chrony(text: &str) -> Option<(f64, bool)> {
+    let line = text.lines().find(|l| l.trim_start().starts_with("System time"))?;
+    let rest = line.split_once(':')?.1.trim();
+    let mut w = rest.split_whitespace();
+    let secs: f64 = w.next()?.parse().ok()?;
+    let sign = if rest.contains("slow") { -1.0 } else { 1.0 };
+    let leap = text.lines().find_map(|l| l.trim().strip_prefix("Leap status")).map(|r| r.trim_start_matches([' ', ':']).trim().to_string()).unwrap_or_default();
+    Some((sign * secs * 1000.0, leap == "Normal"))
+}
+
+/// `timedatectl show -p NTPSynchronized` (no chrony) → synchronised.
+pub fn parse_timedatectl(text: &str) -> Option<bool> {
+    text.lines().find_map(|l| l.trim().strip_prefix("NTPSynchronized=")).map(|v| v.trim() == "yes")
+}
+
+pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
+    if !a.enabled {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for d in &a.disks {
+        out.extend(probes::disk("node", d, t));
+    }
+    out.push(memory_check(std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(parse_meminfo), t));
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    out.push(load_check(std::fs::read_to_string("/proc/loadavg").ok().as_deref().and_then(parse_loadavg), cpus, t));
+    if a.failed_units {
+        let o = exec::run(&exec::argv(&["systemctl", "--failed", "--plain", "--no-legend", "--no-pager"]), None, limit(t));
+        if o.ok() {
+            out.extend(failed_unit_checks(&parse_failed_units(&o.stdout)));
+        } else {
+            out.push(Check::new("node", "failed-units", Status::Warn, "unit", "systemctl --failed").output(format!("not readable: {}", o.why())));
+        }
+    }
+    if a.time_sync {
+        let o = exec::run(&exec::argv(&["chronyc", "-n", "tracking"]), None, limit(t));
+        let parsed = if o.ok() { parse_chrony(&o.stdout) } else { None };
+        let parsed = parsed.or_else(|| {
+            let td = exec::run(&exec::argv(&["timedatectl", "show", "-p", "NTPSynchronized"]), None, limit(t));
+            parse_timedatectl(&td.stdout).map(|s| (0.0, s))
+        });
+        out.push(clock_check(parsed, t));
+    }
+    out
+}
+
+pub fn memory_check(avail_pct: Option<f64>, t: &Thresholds) -> Check {
+    let v = avail_pct.unwrap_or(f64::NAN);
+    let s = status::below(v, t.mem_warn_pct, t.mem_fail_pct);
+    let c = Check::new("node", "memory", s, "command", "/proc/meminfo");
+    match avail_pct {
+        Some(p) => c.value((p * 10.0).round() / 10.0, "% available").output(format!("{p:.1} % of memory available (warn below {} %, fail below {} %)", t.mem_warn_pct, t.mem_fail_pct)),
+        None => c.output("/proc/meminfo not readable"),
+    }
+}
+
+pub fn load_check(load5: Option<f64>, cpus: usize, t: &Thresholds) -> Check {
+    let per = load5.map(|l| l / cpus.max(1) as f64).unwrap_or(f64::NAN);
+    let s = status::above(per, t.load_warn, t.load_fail);
+    let c = Check::new("node", "load", s, "command", "/proc/loadavg");
+    match load5 {
+        Some(l) => c.value((per * 100.0).round() / 100.0, "per cpu").output(format!("load {l:.2} over {cpus} CPU(s) = {per:.2} per CPU (warn above {}, fail above {})", t.load_warn, t.load_fail)),
+        None => c.output("/proc/loadavg not readable"),
+    }
+}
+
+/// One fail per failed unit (`failed-unit:<name>`), else one pass. The
+/// allow-list decides which of them are known and accepted.
+pub fn failed_unit_checks(units: &[String]) -> Vec<Check> {
+    if units.is_empty() {
+        return vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(0, "units").output("no failed unit")];
+    }
+    let mut out = vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(units.len() as u64, "units").output(format!("{} failed unit(s): {}", units.len(), units.join(", ")))];
+    for u in units {
+        out.push(Check::new("node", &format!("failed-unit:{u}"), Status::Fail, "unit", u).output(format!("{u} is failed")));
+    }
+    out
+}
+
+pub fn clock_check(parsed: Option<(f64, bool)>, t: &Thresholds) -> Check {
+    match parsed {
+        Some((ms, sync)) => {
+            let s = status::clock(ms, sync, t.clock_warn_ms, t.clock_fail_ms);
+            Check::new("node", "time-sync", s, "command", "chronyc tracking")
+                .value((ms * 10.0).round() / 10.0, "ms")
+                .output(format!("clock offset {ms:.1} ms, {} (warn above {} ms, fail above {} ms)", if sync { "synchronised" } else { "NOT synchronised" }, t.clock_warn_ms, t.clock_fail_ms))
+        }
+        None => Check::new("node", "time-sync", Status::Warn, "command", "chronyc tracking").output("the time source is not readable (chronyc, timedatectl)"),
+    }
+}
+
+// ── Ceph ─────────────────────────────────────────────────────────────
+
+/// `ceph health --format json` → (status, the checks' summaries).
+pub fn parse_ceph_health(text: &str) -> Option<(Status, Vec<String>)> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    let s = Status::parse(v.get("status")?.as_str()?)?;
+    let mut why: Vec<String> = v
+        .get("checks")
+        .and_then(Value::as_object)
+        .map(|m| m.iter().map(|(k, c)| format!("{k}: {}", c.pointer("/summary/message").and_then(Value::as_str).unwrap_or(""))).collect())
+        .unwrap_or_default();
+    why.sort();
+    Some((s, why))
+}
+
+/// `ceph quorum_status --format json` → (in quorum, monitors, the missing).
+pub fn parse_ceph_quorum(text: &str) -> Option<(usize, usize, Vec<String>)> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    let inq: Vec<String> = v.get("quorum_names")?.as_array()?.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+    let mons: Vec<String> = v.pointer("/monmap/mons")?.as_array()?.iter().filter_map(|m| m.get("name").and_then(Value::as_str).map(String::from)).collect();
+    let missing = mons.iter().filter(|m| !inq.contains(m)).cloned().collect();
+    Some((inq.len(), mons.len(), missing))
+}
+
+/// `ceph osd stat --format json` → (osds, up, in).
+pub fn parse_ceph_osd(text: &str) -> Option<(u64, u64, u64)> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    let v = v.get("osdmap").unwrap_or(&v);
+    Some((v.get("num_osds")?.as_u64()?, v.get("num_up_osds")?.as_u64()?, v.get("num_in_osds")?.as_u64()?))
+}
+
+pub fn ceph(c: &config::Ceph, t: &Thresholds) -> Vec<Check> {
+    let prefix: Vec<String> = if c.command.is_empty() { vec!["ceph".into()] } else { c.command.clone() };
+    let call = |args: &[&str]| {
+        let mut a = prefix.clone();
+        a.extend(exec::argv(args));
+        a.extend(exec::argv(&["--format", "json", "--connect-timeout", &t.probe_timeout_s.to_string()]));
+        exec::run(&a, None, limit(t) + Duration::from_secs(2))
+    };
+    let h = call(&["health"]);
+    let q = call(&["quorum_status"]);
+    let o = call(&["osd", "stat"]);
+    ceph_checks(&h, &q, &o)
+}
+
+pub fn ceph_checks(h: &exec::Output, q: &exec::Output, o: &exec::Output) -> Vec<Check> {
+    let mut out = Vec::new();
+    out.push(match h.ok().then(|| parse_ceph_health(&h.stdout)).flatten() {
+        Some((s, why)) => Check::new("ceph", "health", s, "command", "ceph health").output(if why.is_empty() { "HEALTH_OK".to_string() } else { why.join("; ") }).detail(&h.stdout),
+        None => Check::new("ceph", "health", Status::Fail, "command", "ceph health").output(format!("ceph health: no answer — {}", h.why())),
+    });
+    out.push(match q.ok().then(|| parse_ceph_quorum(&q.stdout)).flatten() {
+        Some((n, m, missing)) => {
+            let mut o = format!("{n} of {m} monitors in quorum");
+            if !missing.is_empty() {
+                o.push_str(&format!(" — out: {}", missing.join(", ")));
+            }
+            Check::new("ceph", "quorum", status::quorum(n, m), "quorum", "ceph quorum_status").value(n as u64, "monitors").output(o)
+        }
+        None => Check::new("ceph", "quorum", Status::Fail, "quorum", "ceph quorum_status").output(format!("no quorum answer — {}", q.why())),
+    });
+    out.push(match o.ok().then(|| parse_ceph_osd(&o.stdout)).flatten() {
+        Some((n, up, inn)) => {
+            let s = if n == 0 || up == 0 { Status::Fail } else if up < n || inn < n { Status::Warn } else { Status::Pass };
+            Check::new("ceph", "osds", s, "command", "ceph osd stat").value(up, "up").output(format!("{up} of {n} OSDs up, {inn} in"))
+        }
+        None => Check::new("ceph", "osds", Status::Fail, "command", "ceph osd stat").output(format!("no OSD answer — {}", o.why())),
+    });
+    out
+}
+
+// ── DAOS ─────────────────────────────────────────────────────────────
+
+/// `dmg pool query <pool> --json` → used % (over every tier).
+pub fn parse_daos_pool(text: &str) -> Option<f64> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    let r = v.get("response").unwrap_or(&v);
+    let tiers = r.get("tier_stats").and_then(Value::as_array)?;
+    let (mut total, mut free) = (0f64, 0f64);
+    for t in tiers {
+        total += t.get("total").and_then(Value::as_f64).unwrap_or(0.0);
+        free += t.get("free").and_then(Value::as_f64).unwrap_or(0.0);
+    }
+    (total > 0.0).then(|| (total - free) * 100.0 / total)
+}
+
+/// `/proc/mounts` → is `path` a dfuse mount?
+pub fn is_dfuse_mount(mounts: &str, path: &str) -> bool {
+    let p = path.trim_end_matches('/');
+    mounts.lines().any(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        f.len() > 2 && f[1].trim_end_matches('/') == p && (f[2].contains("daos") || f[0].contains("dfuse"))
+    })
+}
+
+pub fn daos(d: &config::Daos, t: &Thresholds) -> Vec<Check> {
+    let mut out = Vec::new();
+    let server = if d.server_unit.is_empty() { "daos_server.service" } else { &d.server_unit };
+    let agent = if d.agent_unit.is_empty() { "daos_agent.service" } else { &d.agent_unit };
+    out.push(probes::unit("daos", "server", server, t));
+    out.push(probes::unit("daos", "agent", agent, t));
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    for m in &d.mounts {
+        out.push(dfuse_check(m, is_dfuse_mount(&mounts, m)));
+    }
+    let dmg: Vec<String> = if d.dmg.is_empty() { vec!["dmg".into()] } else { d.dmg.clone() };
+    for p in &d.pools {
+        let mut a = dmg.clone();
+        a.extend(exec::argv(&["pool", "query", p, "--json"]));
+        let o = exec::run(&a, None, limit(t));
+        out.push(daos_pool_check(p, o.ok().then(|| parse_daos_pool(&o.stdout)).flatten(), &o.why(), t));
+    }
+    out
+}
+
+pub fn dfuse_check(path: &str, mounted: bool) -> Check {
+    if mounted {
+        Check::new("daos", &format!("mount:{path}"), Status::Pass, "command", path).output(format!("{path}: dfuse mounted"))
+    } else {
+        Check::new("daos", &format!("mount:{path}"), Status::Fail, "command", path).output(format!("{path}: the dfuse mount is gone"))
+    }
+}
+
+pub fn daos_pool_check(pool: &str, used: Option<f64>, why: &str, t: &Thresholds) -> Check {
+    match used {
+        Some(u) => Check::new("daos", &format!("pool:{pool}"), status::above(u, t.daos_pool_warn_pct, t.daos_pool_fail_pct), "command", pool)
+            .value((u * 10.0).round() / 10.0, "% used")
+            .output(format!("pool {pool}: {u:.1} % used (warn above {} %)", t.daos_pool_warn_pct)),
+        None => Check::new("daos", &format!("pool:{pool}"), Status::Fail, "command", pool).output(format!("pool {pool}: no answer — {why}")),
+    }
+}
+
+// ── PostgreSQL / pg_auto_failover ────────────────────────────────────
+
+/// One node of a formation (`pg_autoctl show state --json`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PgNode {
+    pub name: String,
+    pub current: String,
+    pub assigned: String,
+    pub healthy: bool,
+}
+
+pub fn parse_pgaf_state(text: &str) -> Option<Vec<PgNode>> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    let arr = v.as_array().or_else(|| v.get("nodes").and_then(Value::as_array))?;
+    Some(
+        arr.iter()
+            .map(|n| PgNode {
+                name: n.get("nodename").or_else(|| n.get("node_name")).or_else(|| n.get("nodehost")).and_then(Value::as_str).unwrap_or("?").to_string(),
+                current: n.get("current_group_state").or_else(|| n.get("reported_state")).and_then(Value::as_str).unwrap_or("").to_string(),
+                assigned: n.get("assigned_group_state").or_else(|| n.get("assigned_state")).and_then(Value::as_str).unwrap_or("").to_string(),
+                healthy: n.get("health").map(|h| h.as_i64() == Some(1) || h.as_bool() == Some(true)).unwrap_or(true),
+            })
+            .collect(),
+    )
+}
+
+/// THE FORMATION'S RULE: a primary (current = assigned = primary, single
+/// or wait_primary) and every standby `secondary` and healthy = pass; a
+/// standby lagging, down or in another state, or the primary waiting for
+/// one (wait_primary) = warn; no primary = fail. The monitor not answering
+/// = warn (fail when there is no primary — a failover would be needed and
+/// nobody decides it).
+pub fn formation_checks(name: &str, nodes: Option<&[PgNode]>, why: &str) -> Vec<Check> {
+    let comp = format!("pg-{name}");
+    let Some(nodes) = nodes else {
+        return vec![Check::new(&comp, "monitor", Status::Warn, "command", "pg_autoctl show state").output(format!("formation {name}: the monitor does not answer — {why}"))];
+    };
+    let primary = nodes.iter().find(|n| matches!(n.current.as_str(), "primary" | "single" | "wait_primary") && n.current == n.assigned);
+    let mut out = vec![Check::new(&comp, "monitor", Status::Pass, "command", "pg_autoctl show state").value(nodes.len() as u64, "nodes").output(format!("formation {name}: the monitor answers ({} node(s))", nodes.len()))];
+    out.push(match primary {
+        Some(p) if p.current == "wait_primary" => Check::new(&comp, "primary", Status::Warn, "quorum", name).output(format!("{} is primary and waits for a standby (wait_primary)", p.name)),
+        Some(p) => Check::new(&comp, "primary", Status::Pass, "quorum", name).output(format!("{} is primary", p.name)),
+        None => Check::new(&comp, "primary", Status::Fail, "quorum", name).output(format!("formation {name}: no primary — {}", nodes.iter().map(|n| format!("{} {}→{}", n.name, n.current, n.assigned)).collect::<Vec<_>>().join(", "))),
+    });
+    let standbys: Vec<&PgNode> = nodes.iter().filter(|n| primary.is_none_or(|p| p.name != n.name)).collect();
+    let good = standbys.iter().filter(|n| n.current == "secondary" && n.assigned == "secondary" && n.healthy).count();
+    let s = if standbys.is_empty() { Status::Warn } else if good == standbys.len() { Status::Pass } else { Status::Warn };
+    let bad: Vec<String> = standbys.iter().filter(|n| !(n.current == "secondary" && n.assigned == "secondary" && n.healthy)).map(|n| format!("{} {}→{}{}", n.name, n.current, n.assigned, if n.healthy { "" } else { " (unhealthy)" })).collect();
+    out.push(Check::new(&comp, "standbys", s, "quorum", name).value(good as u64, "in sync").output(if bad.is_empty() { format!("{good} of {} standby(s) in sync", standbys.len()) } else { format!("{good} of {} standby(s) in sync — {}", standbys.len(), bad.join(", ")) }));
+    out
+}
+
+pub fn formation(f: &config::Formation, t: &Thresholds) -> Vec<Check> {
+    let a = if f.command.is_empty() { exec::argv(&["pg_autoctl", "show", "state", "--formation", &f.name, "--json"]) } else { f.command.clone() };
+    let o = exec::run(&a, None, limit(t));
+    let nodes = if o.ok() { parse_pgaf_state(&o.stdout) } else { None };
+    let mut out = formation_checks(&f.name, nodes.as_deref(), &o.why());
+    if nodes.is_none() && o.ok() {
+        out[0].output = format!("formation {}: the state does not read as JSON", f.name);
+    }
+    if !f.pooler.is_empty() {
+        out.push(probes::port(&format!("pg-{}", f.name), "pooler", &f.pooler, limit(t)));
+    }
+    out
+}
+
+// ── members: Keycloak, Pomerium, Wiki.js, the GUI daemons ───────────
+
+/// The rule over members' checks: one more check `<rule>` with
+/// `status::members` ("any one of three may be down" = warn; none = fail).
+pub fn members_rule(component: &str, rule: &str, member_checks: &[Check]) -> Check {
+    let total = member_checks.len();
+    let ready = member_checks.iter().filter(|c| c.status == Status::Pass).count();
+    let down: Vec<String> = member_checks.iter().filter(|c| c.status != Status::Pass).map(|c| c.check.split(':').next_back().unwrap_or(&c.check).to_string()).collect();
+    let mut o = format!("{ready} of {total} ready");
+    if !down.is_empty() {
+        o.push_str(&format!(" — not: {}", down.join(", ")));
+    }
+    Check::new(component, rule, status::members(ready, total), "request", component).value(ready as u64, "ready").output(o)
+}
+
+/// Keycloak: `GET <url>` (the management `/health/ready`) on every node.
+pub fn keycloak(m: &config::Members, t: &Thresholds) -> Vec<Check> {
+    let members: Vec<Check> = m
+        .urls
+        .iter()
+        .map(|u| {
+            let (n, url) = config::named(u, "");
+            let url = if url.ends_with("/health/ready") { url } else { format!("{}/health/ready", url.trim_end_matches('/')) };
+            probes::request("keycloak", &format!("ready:{n}"), &url, "", limit(t)).about(&n)
+        })
+        .collect();
+    let rule = members_rule("keycloak", "ready", &members);
+    let mut out = members;
+    out.push(rule);
+    out
+}
+
+/// Pomerium: every node's entry answers (a GET; any HTTP answer below 500
+/// is the proxy serving — it redirects to the login).
+pub fn pomerium(m: &config::Members, t: &Thresholds) -> Vec<Check> {
+    let members: Vec<Check> = m
+        .urls
+        .iter()
+        .map(|u| {
+            let (n, url) = config::named(u, "");
+            let h = exec::get(&url, limit(t), None);
+            let s = match h.code {
+                Some(c) if c < 500 => Status::Pass,
+                _ => Status::Fail,
+            };
+            let o = match (&h.error, h.code) {
+                (Some(e), _) => format!("{url}: no answer — {e}"),
+                (None, c) => format!("{url}: HTTP {}", c.unwrap_or(0)),
+            };
+            Check::new("pomerium", &format!("entry:{n}"), s, "request", &url).value(h.millis as u64, "ms").output(o).about(&n)
+        })
+        .collect();
+    let rule = members_rule("pomerium", "entry", &members);
+    let mut out = members;
+    out.push(rule);
+    out
+}
+
+/// HAProxy's stats CSV → the backends and servers not UP (`pxname/svname status`).
+pub fn parse_haproxy_csv(text: &str) -> Option<(usize, Vec<String>)> {
+    let mut lines = text.lines();
+    let head = lines.next()?.trim_start_matches("# ");
+    let cols: Vec<&str> = head.split(',').collect();
+    let (ip, is, ist) = (cols.iter().position(|c| *c == "pxname")?, cols.iter().position(|c| *c == "svname")?, cols.iter().position(|c| *c == "status")?);
+    let mut total = 0;
+    let mut down = Vec::new();
+    for l in lines.filter(|l| !l.trim().is_empty()) {
+        let f: Vec<&str> = l.split(',').collect();
+        if f.len() <= ist || f[is] == "FRONTEND" {
+            continue;
+        }
+        total += 1;
+        let st = f[ist];
+        if !(st.starts_with("UP") || st == "OPEN" || st == "no check") {
+            down.push(format!("{}/{} {st}", f[ip], f[is]));
+        }
+    }
+    Some((total, down))
+}
+
+pub fn haproxy(h: &config::Haproxy, t: &Thresholds, now: std::time::SystemTime) -> Vec<Check> {
+    let mut out = Vec::new();
+    for p in &h.ports {
+        out.push(probes::port("haproxy", &format!("port:{p}"), p, limit(t)));
+    }
+    if !h.stats.is_empty() {
+        let r = exec::get(&h.stats, limit(t), None);
+        out.push(haproxy_stats_check(&h.stats, r.code.filter(|c| *c == 200).and_then(|_| parse_haproxy_csv(&r.body)), r.error.as_deref().unwrap_or("not a stats CSV")));
+    }
+    if !h.certsync.is_empty() {
+        let age = std::fs::metadata(&h.certsync).and_then(|m| m.modified()).ok().map(|m| now.duration_since(m).unwrap_or_default().as_secs_f64() / 60.0);
+        out.push(certsync_check(&h.certsync, age, t));
+    }
+    out
+}
+
+pub fn haproxy_stats_check(url: &str, parsed: Option<(usize, Vec<String>)>, why: &str) -> Check {
+    match parsed {
+        Some((n, down)) if down.is_empty() => Check::new("haproxy", "backends", Status::Pass, "request", url).value(n as u64, "servers").output(format!("{n} server(s) up")),
+        Some((n, down)) => Check::new("haproxy", "backends", if down.len() >= n { Status::Fail } else { Status::Warn }, "request", url).value((n - down.len().min(n)) as u64, "servers").output(format!("{} of {n} server(s) not up: {}", down.len(), down.join(", "))),
+        None => Check::new("haproxy", "backends", Status::Fail, "request", url).output(format!("{url}: no stats — {why}")),
+    }
+}
+
+pub fn certsync_check(path: &str, age_min: Option<f64>, t: &Thresholds) -> Check {
+    match age_min {
+        Some(a) => Check::new("haproxy", "cert-sync", status::above(a, t.certsync_warn_min, f64::INFINITY), "command", path).value(a.round(), "minutes").output(format!("certificate sync {a:.0} min ago (warn after {} min)", t.certsync_warn_min)),
+        None => Check::new("haproxy", "cert-sync", Status::Warn, "command", path).output(format!("{path}: the certificate sync never wrote")),
+    }
+}
+
+/// Wiki.js: a page read through each instance's own pool (not its health URL).
+pub fn wikijs(w: &config::Wikijs, t: &Thresholds) -> Vec<Check> {
+    let page = if w.page.is_empty() { "/" } else { &w.page };
+    let expect = if w.expect.is_empty() { "<title>" } else { &w.expect };
+    let members: Vec<Check> = w
+        .urls
+        .iter()
+        .map(|u| {
+            let (n, url) = config::named(u, "");
+            let full = format!("{}{}", url.trim_end_matches('/'), page);
+            probes::request("wikijs", &format!("page:{n}"), &full, expect, limit(t)).about(&n)
+        })
+        .collect();
+    let rule = members_rule("wikijs", "serving", &members);
+    let mut out = members;
+    out.push(rule);
+    out
+}
+
+/// One worker of the estate supervisor's state file (`estate.json`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Worker {
+    pub family: String,
+    pub port: u16,
+    pub state: String,
+    pub last_reason: String,
+}
+
+/// `estate.json` → (the supervisor's pid, its workers).
+pub fn parse_estate(text: &str) -> Option<(u32, Vec<Worker>)> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let pid = v.pointer("/supervisor/pid")?.as_u64()? as u32;
+    let workers = v
+        .get("workers")?
+        .as_array()?
+        .iter()
+        .filter_map(|w| {
+            Some(Worker {
+                family: w.get("family")?.as_str()?.to_string(),
+                port: w.get("port").and_then(Value::as_u64).unwrap_or(0) as u16,
+                state: w.get("state").and_then(Value::as_str).unwrap_or("").to_string(),
+                last_reason: w.get("last_reason").and_then(Value::as_str).unwrap_or("").to_string(),
+            })
+        })
+        .collect();
+    Some((pid, workers))
+}
+
+/// A worker NOT running is never probed (a connect wakes it): idle =
+/// pass (asleep by design), starting / stopping = pass (in passing),
+/// backoff / bind-failed = fail. `None`: running — probe it.
+pub fn worker_without_probe(w: &Worker) -> Option<Check> {
+    let name = format!("daemon:{}", w.family);
+    let target = format!("estate worker {} (port {})", w.family, w.port);
+    match w.state.as_str() {
+        "running" => None,
+        "idle" => Some(Check::new("gui", &name, Status::Pass, "unit", &target).output(format!("{}: asleep (idle by design; not woken)", w.family))),
+        "starting" | "stopping" => Some(Check::new("gui", &name, Status::Pass, "unit", &target).output(format!("{}: {}", w.family, w.state))),
+        s => Some(Check::new("gui", &name, Status::Fail, "unit", &target).output(format!("{}: {s}{}", w.family, if w.last_reason.is_empty() { String::new() } else { format!(" — {}", w.last_reason) }))),
+    }
+}
+
+/// The AO GUI daemons: the estate supervisor's workers (from its state
+/// file — RUNNING workers probed at `/health`, else `/healthz`; the others
+/// judged by their state, never woken) and the daemons named by URL.
+pub fn gui(g: &config::Gui, data: &std::path::Path, t: &Thresholds) -> Vec<Check> {
+    let mut out = Vec::new();
+    let path = if g.estate.is_empty() { data.join("state/fgui/estate/estate.json") } else { std::path::PathBuf::from(&g.estate) };
+    let host = std::env::var("AO_FGUI_PROBE_HOST").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "127.0.0.1".into());
+    match std::fs::read_to_string(&path).ok().as_deref().and_then(parse_estate) {
+        Some((pid, workers)) => {
+            if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                out.push(Check::new("gui", "estate", Status::Fail, "unit", &path.display().to_string()).output(format!("the estate supervisor (pid {pid}) does not run — every family's GUI is down")));
+            } else {
+                out.push(Check::new("gui", "estate", Status::Pass, "unit", &path.display().to_string()).value(workers.len() as u64, "workers").output(format!("the estate supervisor (pid {pid}) runs, {} worker(s) running of {}", workers.iter().filter(|w| w.state == "running").count(), workers.len())));
+                for w in &workers {
+                    out.push(match worker_without_probe(w) {
+                        Some(c) => c,
+                        None => {
+                            let base = format!("http://{host}:{}", w.port);
+                            probe_daemon("gui", &w.family, &base, t)
+                        }
+                    });
+                }
+            }
+        }
+        None if g.urls.is_empty() => out.push(Check::new("gui", "estate", Status::Warn, "unit", &path.display().to_string()).output(format!("{}: no estate supervisor state — the GUI daemons go unchecked", path.display()))),
+        None => {}
+    }
+    for u in &g.urls {
+        let (fam, base) = config::named(u, "");
+        out.push(probe_daemon("gui", &fam, base.trim_end_matches('/'), t));
+    }
+    out
+}
+
+/// The engines' health answers (wfen, wlen).
+pub fn engines(g: &config::Gui, t: &Thresholds) -> Vec<Check> {
+    g.urls
+        .iter()
+        .map(|u| {
+            let (n, base) = config::named(u, "");
+            probe_daemon("engines", &n, base.trim_end_matches('/'), t)
+        })
+        .collect()
+}
+
+/// `/health` (the contract), else `/healthz` (live).
+pub fn probe_daemon(component: &str, name: &str, base: &str, t: &Thresholds) -> Check {
+    let h = exec::get(&format!("{base}/health"), limit(t), None);
+    let z = if h.code == Some(200) || h.code == Some(503) { None } else { Some(exec::get(&format!("{base}/healthz"), limit(t), None)) };
+    let mut c = gui_check(name, base, &h, z.as_ref());
+    c.component = component.into();
+    c
+}
+
+pub fn gui_check(fam: &str, base: &str, health: &exec::Http, healthz: Option<&exec::Http>) -> Check {
+    if health.error.is_none() && matches!(health.code, Some(200) | Some(503)) {
+        if let Ok(v) = serde_json::from_str::<Value>(health.body.trim()) {
+            if let Some(a) = crate::check::Answer::from_health_json(&v) {
+                let mut o = format!("{base}/health: {}", a.status);
+                if let Some(r) = &a.reason {
+                    o.push_str(&format!(" — {r}"));
+                }
+                return Check::new("gui", &format!("daemon:{fam}"), a.status, "request", &format!("{base}/health")).output(o).detail(health.body.chars().take(2000).collect::<String>());
+            }
+        }
+    }
+    match healthz {
+        Some(z) if z.error.is_none() && z.code.is_some_and(|c| (200..300).contains(&c)) => Check::new("gui", &format!("daemon:{fam}"), Status::Pass, "request", &format!("{base}/healthz")).value(z.millis as u64, "ms").output(format!("{base}/healthz: live")),
+        Some(z) => Check::new("gui", &format!("daemon:{fam}"), Status::Fail, "request", &format!("{base}/healthz")).output(format!("{base}: not live — {}", z.error.clone().unwrap_or_else(|| format!("HTTP {}", z.code.unwrap_or(0))))),
+        None => Check::new("gui", &format!("daemon:{fam}"), Status::Fail, "request", &format!("{base}/health")).output(format!("{base}/health: unreadable health answer")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t() -> Thresholds {
+        Thresholds::default()
+    }
+    fn ok(s: &str) -> exec::Output {
+        exec::Output { code: Some(0), stdout: s.into(), ..Default::default() }
+    }
+    fn err() -> exec::Output {
+        exec::Output { code: Some(1), stderr: "timed out".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn node_parsers() {
+        assert_eq!(parse_meminfo("MemTotal: 1000 kB\nMemFree: 10 kB\nMemAvailable: 250 kB\n"), Some(25.0));
+        assert_eq!(parse_meminfo("MemTotal: 0 kB\nMemAvailable: 0 kB\n"), None);
+        assert_eq!(parse_loadavg("0.50 1.25 2.00 1/100 42"), Some(1.25));
+        assert_eq!(parse_loadavg(""), None);
+        let f = parse_failed_units("● pmlogger_farm.service loaded failed failed pmlogger farm\nyggdrasil.service loaded failed failed y\n");
+        assert_eq!(f, vec!["pmlogger_farm.service", "yggdrasil.service"]);
+        assert!(parse_failed_units("").is_empty());
+        let (ms, sync) = parse_chrony("Reference ID    : A\nSystem time     : 0.000700000 seconds slow of NTP time\nLeap status     : Normal\n").unwrap();
+        assert!((ms + 0.7).abs() < 1e-9 && sync);
+        let (_, unsync) = parse_chrony("System time : 0.1 seconds fast of NTP time\nLeap status : Not synchronised\n").unwrap();
+        assert!(!unsync);
+        assert!(parse_chrony("garbage").is_none());
+        assert_eq!(parse_timedatectl("NTPSynchronized=no\n"), Some(false));
+    }
+
+    #[test]
+    fn node_checks() {
+        assert_eq!(memory_check(Some(50.0), &t()).status, Status::Pass);
+        assert_eq!(memory_check(Some(7.0), &t()).status, Status::Warn);
+        assert_eq!(memory_check(Some(2.0), &t()).status, Status::Fail);
+        assert_eq!(memory_check(None, &t()).status, Status::Fail);
+        assert_eq!(load_check(Some(4.0), 8, &t()).status, Status::Pass);
+        assert_eq!(load_check(Some(24.0), 8, &t()).status, Status::Warn);
+        assert_eq!(load_check(Some(40.0), 8, &t()).status, Status::Fail);
+        assert_eq!(load_check(None, 8, &t()).status, Status::Fail);
+        let f = failed_unit_checks(&["pmlogger_farm.service".into()]);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[1].status, Status::Fail);
+        assert_eq!(failed_unit_checks(&[])[0].status, Status::Pass);
+        assert_eq!(clock_check(Some((3.0, true)), &t()).status, Status::Pass);
+        assert_eq!(clock_check(Some((3000.0, true)), &t()).status, Status::Fail);
+        assert_eq!(clock_check(None, &t()).status, Status::Warn);
+    }
+
+    const HEALTH_WARN: &str = r#"{"status":"HEALTH_WARN","checks":{"MON_DOWN":{"severity":"HEALTH_WARN","summary":{"message":"1/3 mons down, quorum ao01,ao03","count":1}}},"mutes":[]}"#;
+    const QUORUM_2: &str = r#"{"election_epoch":40,"quorum":[0,2],"quorum_names":["ao01","ao03"],"quorum_leader_name":"ao01","monmap":{"mons":[{"rank":0,"name":"ao01"},{"rank":1,"name":"ao02"},{"rank":2,"name":"ao03"}]}}"#;
+    const OSD: &str = r#"{"epoch":12,"num_osds":3,"num_up_osds":3,"osd_up_since":0,"num_in_osds":3}"#;
+
+    #[test]
+    fn ceph_the_24_nov_case() {
+        let c = ceph_checks(&ok(HEALTH_WARN), &ok(QUORUM_2), &ok(OSD));
+        assert_eq!(c[0].status, Status::Warn);
+        assert!(c[0].output.contains("MON_DOWN: 1/3 mons down"));
+        assert_eq!(c[1].status, Status::Warn, "2 of 3 monitors is warn");
+        assert!(c[1].output.contains("out: ao02"), "{}", c[1].output);
+        assert_eq!(c[2].status, Status::Pass);
+        // negatives: no answer is fail, HEALTH_ERR is fail
+        let dead = ceph_checks(&err(), &err(), &err());
+        assert!(dead.iter().all(|c| c.status == Status::Fail));
+        assert_eq!(parse_ceph_health(r#"{"status":"HEALTH_ERR","checks":{}}"#).unwrap().0, Status::Fail);
+        assert!(parse_ceph_health("{}").is_none());
+        assert_eq!(parse_ceph_osd(r#"{"osdmap":{"num_osds":3,"num_up_osds":2,"num_in_osds":3}}"#), Some((3, 2, 3)));
+        let osd_down = ceph_checks(&ok(HEALTH_WARN), &ok(QUORUM_2), &ok(r#"{"num_osds":3,"num_up_osds":2,"num_in_osds":3}"#));
+        assert_eq!(osd_down[2].status, Status::Warn);
+    }
+
+    #[test]
+    fn daos_parsers() {
+        let q = r#"{"response":{"tier_stats":[{"total":1000,"free":100},{"total":1000,"free":900}]},"error":null,"status":0}"#;
+        assert_eq!(parse_daos_pool(q), Some(50.0));
+        assert_eq!(parse_daos_pool("{}"), None);
+        assert_eq!(daos_pool_check("p", Some(85.0), "", &t()).status, Status::Warn);
+        assert_eq!(daos_pool_check("p", Some(97.0), "", &t()).status, Status::Fail);
+        assert_eq!(daos_pool_check("p", None, "no dmg", &t()).status, Status::Fail);
+        let mounts = "dfuse /mnt/daos fuse.daos rw 0 0\n/dev/sda1 / xfs rw 0 0\n";
+        assert!(is_dfuse_mount(mounts, "/mnt/daos/"));
+        assert!(!is_dfuse_mount(mounts, "/"));
+        assert_eq!(dfuse_check("/mnt/daos", false).status, Status::Fail);
+    }
+
+    const PGAF_OK: &str = r#"[{"nodename":"ao01","current_group_state":"primary","assigned_group_state":"primary","health":1},{"nodename":"ao02","current_group_state":"secondary","assigned_group_state":"secondary","health":1},{"nodename":"ao03","current_group_state":"secondary","assigned_group_state":"secondary","health":1}]"#;
+
+    #[test]
+    fn formation_rules() {
+        let n = parse_pgaf_state(PGAF_OK).unwrap();
+        let c = formation_checks("default", Some(&n), "");
+        assert!(c.iter().all(|c| c.status == Status::Pass), "{c:?}");
+        let lag = parse_pgaf_state(&PGAF_OK.replacen("\"secondary\",\"assigned_group_state\":\"secondary\",\"health\":1}]", "\"catchingup\",\"assigned_group_state\":\"secondary\",\"health\":1}]", 1)).unwrap();
+        let c = formation_checks("default", Some(&lag), "");
+        assert_eq!(c.iter().find(|c| c.check == "standbys").unwrap().status, Status::Warn);
+        let wait = parse_pgaf_state(r#"[{"nodename":"ao01","current_group_state":"wait_primary","assigned_group_state":"wait_primary","health":1},{"nodename":"ao02","current_group_state":"demoted","assigned_group_state":"catchingup","health":0}]"#).unwrap();
+        let c = formation_checks("apps", Some(&wait), "");
+        assert_eq!(c.iter().find(|c| c.check == "primary").unwrap().status, Status::Warn);
+        let none = parse_pgaf_state(r#"[{"nodename":"ao01","current_group_state":"demoted","assigned_group_state":"primary","health":0}]"#).unwrap();
+        let c = formation_checks("apps", Some(&none), "");
+        assert_eq!(c.iter().find(|c| c.check == "primary").unwrap().status, Status::Fail, "no primary");
+        assert_eq!(c[0].component, "pg-apps");
+        let gone = formation_checks("default", None, "connection refused");
+        assert_eq!(gone[0].status, Status::Warn);
+        assert!(parse_pgaf_state("nope").is_none());
+    }
+
+    #[test]
+    fn members_and_haproxy() {
+        let m = |s: Status, n: &str| Check::new("keycloak", &format!("ready:{n}"), s, "request", n);
+        assert_eq!(members_rule("keycloak", "ready", &[m(Status::Pass, "a"), m(Status::Fail, "b"), m(Status::Pass, "c")]).status, Status::Warn);
+        assert_eq!(members_rule("keycloak", "ready", &[m(Status::Fail, "a"), m(Status::Fail, "b")]).status, Status::Fail);
+        assert_eq!(members_rule("keycloak", "ready", &[]).status, Status::Fail);
+        assert!(members_rule("keycloak", "ready", &[m(Status::Pass, "a"), m(Status::Fail, "b")]).output.contains("not: b"));
+        let csv = "# pxname,svname,qcur,status,x\nfe,FRONTEND,0,OPEN,\npomerium,ao01,0,UP,\npomerium,ao02,0,DOWN,\npomerium,BACKEND,0,UP,\n";
+        let (n, down) = parse_haproxy_csv(csv).unwrap();
+        assert_eq!((n, down.clone()), (3, vec!["pomerium/ao02 DOWN".to_string()]));
+        assert_eq!(haproxy_stats_check("u", Some((n, down)), "").status, Status::Warn);
+        assert_eq!(haproxy_stats_check("u", None, "refused").status, Status::Fail);
+        assert!(parse_haproxy_csv("no header").is_none());
+        assert_eq!(certsync_check("/x", Some(10.0), &t()).status, Status::Pass);
+        assert_eq!(certsync_check("/x", Some(45.0), &t()).status, Status::Warn);
+        assert_eq!(certsync_check("/x", None, &t()).status, Status::Warn);
+    }
+
+    #[test]
+    fn gui_reads_the_contract_or_healthz() {
+        let h = exec::Http { code: Some(200), body: r#"{"status":"warn","output":"ai:ollama: claimed available, nothing answers","checks":{}}"#.into(), error: None, millis: 1 };
+        let c = gui_check("ao", "http://x", &h, None);
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.output.contains("ai:ollama"));
+        let missing = exec::Http { code: Some(404), body: String::new(), error: None, millis: 1 };
+        let z = exec::Http { code: Some(200), body: "ok".into(), error: None, millis: 1 };
+        assert_eq!(gui_check("ao", "http://x", &missing, Some(&z)).status, Status::Pass);
+        let dead = exec::Http { error: Some("refused".into()), ..Default::default() };
+        assert_eq!(gui_check("ao", "http://x", &dead, Some(&dead)).status, Status::Fail);
+        let junk = exec::Http { code: Some(200), body: "not json".into(), error: None, millis: 1 };
+        assert_eq!(gui_check("ao", "http://x", &junk, None).status, Status::Fail);
+    }
+
+    const ESTATE: &str = r#"{"supervisor":{"pid":1,"state":"running"},"workers":[
+        {"family":"ao","port":7820,"state":"running","last_reason":null},
+        {"family":"moni","port":7831,"state":"idle"},
+        {"family":"prot","port":7840,"state":"backoff","last_reason":"exited 101 three times"},
+        {"family":"obsv","port":7841,"state":"starting"}]}"#;
+
+    #[test]
+    fn sleeping_workers_are_never_woken() {
+        let (pid, w) = parse_estate(ESTATE).unwrap();
+        assert_eq!((pid, w.len()), (1, 4));
+        assert!(worker_without_probe(&w[0]).is_none(), "a running worker is probed");
+        let idle = worker_without_probe(&w[1]).unwrap();
+        assert_eq!(idle.status, Status::Pass);
+        assert!(idle.output.contains("not woken"));
+        let back = worker_without_probe(&w[2]).unwrap();
+        assert_eq!(back.status, Status::Fail);
+        assert!(back.output.contains("three times"));
+        assert_eq!(worker_without_probe(&w[3]).unwrap().status, Status::Pass);
+        assert!(parse_estate("{}").is_none());
+    }
+
+    #[test]
+    fn the_gui_adapter_reads_the_state_file() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("estate.json");
+        // a supervisor that is gone
+        std::fs::write(&f, ESTATE.replace("\"pid\":1", "\"pid\":4000000000")).unwrap();
+        let g = config::Gui { urls: vec![], estate: f.display().to_string() };
+        let c = gui(&g, d.path(), &t());
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].status, Status::Fail);
+        // a sleeping estate (pid 1 lives): nobody is probed, nobody woken
+        std::fs::write(&f, ESTATE.replace("\"state\":\"running\",\"last", "\"state\":\"idle\",\"last")).unwrap();
+        let c = gui(&g, d.path(), &t());
+        assert_eq!(c.len(), 5);
+        assert!(c.iter().all(|c| c.probe.kind == "unit"), "no request was made: {c:?}");
+        // no state file and no URL: said, not passed
+        let none = gui(&config::Gui::default(), d.path(), &t());
+        assert_eq!(none[0].status, Status::Warn);
+    }
+}

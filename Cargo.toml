@@ -1,0 +1,27 @@
+# Workspace of the family `hlth` — THE HEALTH OF THE AO PLATFORM (design "AO
+# health check architecture"): a health agent on every node runs independent
+# probes (port, unit, request, quorum, disk, certificate, secret present,
+# backup age, token valid) and adapters that translate the native signals of
+# Ceph, DAOS, PostgreSQL / pg_auto_failover, Keycloak, Pomerium + HAProxy,
+# Wiki.js and the AO GUI daemons into one contract (application/health+json);
+# it holds against flapping, checks the other nodes, keeps the state now and
+# raises every change through ntfr to Alertmanager.
+#
+# lib  (hlth-lib)   status functions, checks and the health+json answer,
+#                   probes, adapters, hold, allow-list, events, the agent
+# cli  (aoex-hlth)  `aoex hlth status | check | explain`, and `serve` — the
+#                   agent itself (unit ao-hlth)
+#
+# Cross-repo deps resolve via git tags; local co-dev overrides live in the
+# gitignored .cargo/config.toml [patch] blocks.
+[workspace]
+resolver = "2"
+members = ["lib", "cli"]
+
+[workspace.package]
+version      = "1.0.0"
+edition      = "2021"
+rust-version = "1.94.1"
+license      = "MPL-2.0"
+authors      = ["AOmation GmbH <info@aomation.de>"]
+readme       = "README.md"

@@ -1,0 +1,429 @@
+# THE SETTINGS CATALOGUE of the family hlth — the format is the fleet's
+# (owned by ao-cfgs, `cfgs-lib`). `aoex cfgs help hlth` shows it; `aoex cfgs
+# set kv <key> <value>` changes a setting in the file it lives in.
+#
+# THE THRESHOLDS of the health checks — the check catalogue's levels are the
+# defaults (docs/md/checks.md); an estate overrides them in
+# `$AO_HOME/config/hlth/hlth.env` (store env-file: NAME=value lines read by
+# every aoex-hlth process; a value in the process environment wins). A fail
+# level looser than its warn level is refused (HLTH1002E). The agent reads
+# them at its start: a change applies at the next command and after a
+# restart of ao-hlth.service.
+family: hlth
+settings:
+  - key: hlth.disk.warn-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_DISK_WARN_PCT
+    label: disk warn below %
+    type: int
+    min: 0
+    max: 100
+    default: 20
+    help: >-
+      Free space in percent of a file system (/, /home, /dat) below which the disk check is warn.
+    examples:
+      - { value: 20, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.disk.fail-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_DISK_FAIL_PCT
+    label: disk fail below %
+    type: int
+    min: 0
+    max: 100
+    default: 10
+    help: >-
+      Free space in percent below which the disk check is fail; at most the warn level.
+    examples:
+      - { value: 10, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.inode.warn-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_INODE_WARN_PCT
+    label: inodes warn below %
+    type: int
+    min: 0
+    max: 100
+    default: 20
+    help: >-
+      Free inodes in percent below which the inode check is warn.
+    examples:
+      - { value: 20, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.inode.fail-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_INODE_FAIL_PCT
+    label: inodes fail below %
+    type: int
+    min: 0
+    max: 100
+    default: 10
+    help: >-
+      Free inodes in percent below which the inode check is fail.
+    examples:
+      - { value: 10, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.memory.warn-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_MEM_WARN_PCT
+    label: memory warn below %
+    type: int
+    min: 0
+    max: 100
+    default: 10
+    help: >-
+      Available memory in percent of the total below which the memory check is warn.
+    examples:
+      - { value: 10, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.memory.fail-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_MEM_FAIL_PCT
+    label: memory fail below %
+    type: int
+    min: 0
+    max: 100
+    default: 5
+    help: >-
+      Available memory in percent below which the memory check is fail.
+    examples:
+      - { value: 5, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.load.warn
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_LOAD_WARN
+    label: load warn per CPU
+    type: int
+    min: 0
+    max: 1000
+    default: 2
+    help: >-
+      The 5-minute load average per CPU above which the load check is warn.
+    examples:
+      - { value: 2, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.load.fail
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_LOAD_FAIL
+    label: load fail per CPU
+    type: int
+    min: 0
+    max: 1000
+    default: 4
+    help: >-
+      The 5-minute load average per CPU above which the load check is fail.
+    examples:
+      - { value: 4, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.clock.warn-ms
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_CLOCK_WARN_MS
+    label: clock warn above ms
+    type: int
+    min: 0
+    max: 600000
+    default: 500
+    help: >-
+      The clock's offset from its time source in milliseconds above which the time-sync check is warn (unsynchronised is warn at least).
+    examples:
+      - { value: 500, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.clock.fail-ms
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_CLOCK_FAIL_MS
+    label: clock fail above ms
+    type: int
+    min: 0
+    max: 600000
+    default: 2000
+    help: >-
+      The clock's offset in milliseconds above which the time-sync check is fail.
+    examples:
+      - { value: 2000, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.certificate.warn-days
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_CERT_WARN_DAYS
+    label: certificate warn days
+    type: int
+    min: 0
+    max: 3650
+    default: 21
+    help: >-
+      Days before a certificate expires from which its check is warn.
+    examples:
+      - { value: 21, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.certificate.fail-days
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_CERT_FAIL_DAYS
+    label: certificate fail days
+    type: int
+    min: 0
+    max: 3650
+    default: 7
+    help: >-
+      Days before a certificate expires from which its check is fail (an expired one always).
+    examples:
+      - { value: 7, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.token.warn-days
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_TOKEN_WARN_DAYS
+    label: token warn days
+    type: int
+    min: 0
+    max: 3650
+    default: 21
+    help: >-
+      Days before a token's declared expiry from which its check is warn.
+    examples:
+      - { value: 21, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.backup.grace-hours
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_BACKUP_GRACE_H
+    label: backup grace hours
+    type: int
+    min: 0
+    max: 720
+    default: 2
+    help: >-
+      Hours past a store's backup schedule after which its backup check is warn (24 h schedule + 2 = warn after 26 h).
+    examples:
+      - { value: 2, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.backup.fail-hours
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_BACKUP_FAIL_H
+    label: backup fail hours
+    type: int
+    min: 1
+    max: 8760
+    default: 48
+    help: >-
+      Hours without a backup after which the backup check is fail.
+    examples:
+      - { value: 48, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.daos.pool-warn-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_DAOS_POOL_WARN_PCT
+    label: DAOS pool warn above %
+    type: int
+    min: 0
+    max: 100
+    default: 80
+    help: >-
+      A DAOS pool's usage in percent above which its check is warn.
+    examples:
+      - { value: 80, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.daos.pool-fail-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_DAOS_POOL_FAIL_PCT
+    label: DAOS pool fail above %
+    type: int
+    min: 0
+    max: 100
+    default: 95
+    help: >-
+      A DAOS pool's usage in percent above which its check is fail.
+    examples:
+      - { value: 95, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.certsync.warn-minutes
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_CERTSYNC_WARN_MIN
+    label: certificate sync warn minutes
+    type: int
+    min: 0
+    max: 10080
+    default: 30
+    help: >-
+      Minutes since the public entry's certificate sync last wrote after which the cert-sync check is warn.
+    examples:
+      - { value: 30, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.unit.restart-warn
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_UNIT_RESTART_WARN
+    label: unit restarts warn
+    type: int
+    min: 0
+    max: 100000
+    default: 5
+    help: >-
+      Restarts of an active unit above which its unit check is warn (a restart loop).
+    examples:
+      - { value: 5, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.hold.fail
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_HOLD_FAIL
+    label: hold to get worse
+    type: int
+    min: 1
+    max: 100
+    default: 2
+    help: >-
+      Runs in a row a worse status must hold before it is published (and alerted).
+    examples:
+      - { value: 2, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.hold.recover
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_HOLD_RECOVER
+    label: hold to recover
+    type: int
+    min: 1
+    max: 100
+    default: 3
+    help: >-
+      Runs in a row a better status must hold before it is published (and the alert resolved).
+    examples:
+      - { value: 3, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.peer.silent-intervals
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_SILENT_INTERVALS
+    label: silent peer intervals
+    type: int
+    min: 1
+    max: 100
+    default: 3
+    help: >-
+      Cheap intervals another node's agent may stay silent before the others report it as fail.
+    examples:
+      - { value: 3, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.interval.cheap-seconds
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_INTERVAL_CHEAP_S
+    label: cheap interval s
+    type: int
+    min: 1
+    max: 86400
+    default: 60
+    help: >-
+      Seconds between the cheap probes (units, disks, ports, quorum, secrets, the peers).
+    examples:
+      - { value: 60, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.interval.request-seconds
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_INTERVAL_REQUEST_S
+    label: request interval s
+    type: int
+    min: 1
+    max: 86400
+    default: 300
+    help: >-
+      Seconds between the request probes and journeys (Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines).
+    examples:
+      - { value: 300, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.interval.hourly-seconds
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_INTERVAL_HOURLY_S
+    label: hourly interval s
+    type: int
+    min: 1
+    max: 604800
+    default: 3600
+    help: >-
+      Seconds between the expensive probes (certificates, backups, tokens).
+    examples:
+      - { value: 3600, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.probe.timeout-seconds
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_PROBE_TIMEOUT_S
+    label: probe timeout s
+    type: int
+    min: 1
+    max: 600
+    default: 10
+    help: >-
+      Seconds one probe may take before it counts as no answer.
+    examples:
+      - { value: 10, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]

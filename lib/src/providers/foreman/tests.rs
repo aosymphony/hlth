@@ -187,17 +187,17 @@ fn task_functions() {
 fn manifest_function() {
     let i = inst();
     let t = Thresholds::default();
-    let c = manifest_check(&i, "1", &http(fx!("positive", "katello-api-organizations-1-subscriptions")), &t, now());
+    let c = manifest_check(&i, "ACME", "1", &http(fx!("positive", "katello-api-organizations-1-subscriptions")), &t, now());
     assert_eq!(c.status, Status::Pass, "the custom product ending 2026-12-01 is not the manifest's: {}", c.output);
     assert!(c.output.contains("2027-06-30"), "{}", c.output);
-    // negatives: ending in 4 days = fail, in 20 days = warn, no manifest = pass (said), no answer = warn
-    let n = manifest_check(&i, "1", &http(fx!("negative", "katello-api-organizations-1-subscriptions")), &t, now());
+    // negatives: ending in 4 days = fail, in 20 days = warn, no manifest = warn (said), no answer = warn
+    let n = manifest_check(&i, "ACME", "1", &http(fx!("negative", "katello-api-organizations-1-subscriptions")), &t, now());
     assert_eq!((n.status, n.value.clone()), (Status::Fail, Some(Value::from(4i64))));
     let warn = r#"{"results":[{"name":"RHEL","end_date":"2026-12-15 00:00:00 UTC","upstream_pool_id":"p"}]}"#;
-    assert_eq!(manifest_check(&i, "1", &http(warn), &t, now()).status, Status::Warn);
-    let none = manifest_check(&i, "1", &http(r#"{"results":[]}"#), &t, now());
-    assert!(none.status == Status::Pass && none.output.contains("no manifest"));
-    assert_eq!(manifest_check(&i, "1", &exec::Http { error: Some("x".into()), ..Default::default() }, &t, now()).status, Status::Warn);
+    assert_eq!(manifest_check(&i, "ACME", "1", &http(warn), &t, now()).status, Status::Warn);
+    let none = manifest_check(&i, "ACME", "1", &http(r#"{"results":[]}"#), &t, now());
+    assert!(none.status == Status::Warn && none.output.contains("no manifest"), "no manifest = warn: {}", none.output);
+    assert_eq!(manifest_check(&i, "ACME", "1", &exec::Http { error: Some("x".into()), ..Default::default() }, &t, now()).status, Status::Warn);
 }
 
 #[test]
@@ -313,4 +313,62 @@ fn every_field_read_names_its_source() {
     for path in ["/api/status", "/api/ping", "/pulp/api/v3/status/", "/rhsm/status", "/foreman_tasks/api/tasks", "/katello/api/organizations", "/api/smart_proxies", "/katello/api/capsules/:id/content/sync"] {
         assert!(SOURCES.iter().any(|(p, s)| *p == path && !s.is_empty()), "{path}");
     }
+}
+
+/// THE LIVE ANSWERS of a Foreman 5.0.1 + Katello 5.0.1 lab (read-only user):
+/// the verdicts the lab gave.
+fn live() -> Recorded {
+    let mut answers = BTreeMap::new();
+    macro_rules! add {
+        ($($n:literal),*) => {$(
+            answers.insert($n.to_string(), fx!("live", $n).to_string());
+        )*};
+    }
+    add!("api-status", "api-ping", "pulp-api-v3-status", "rhsm-status", "tasks-paused", "tasks-running", "tasks-error", "katello-api-organizations", "katello-api-organizations-1-subscriptions", "api-smart_proxies", "katello-api-capsules-1-content-sync");
+    let mut certs = BTreeMap::new();
+    certs.insert("foreman.lab.aomation.internal:9090".to_string(), "notAfter=Nov 25 13:30:00 2027 GMT".to_string());
+    Recorded { answers, reachable: vec!["foreman.lab.aomation.internal:9090".into()], certs }
+}
+
+#[test]
+fn the_round_over_the_labs_real_answers() {
+    let i = inst();
+    let t = Thresholds::default();
+    let now = DateTime::parse_from_rfc3339("2026-11-25T13:45:00Z").unwrap().with_timezone(&Utc);
+    let cs = checks(&i, &live(), &t, now);
+    let px = "proxy:foreman.lab.aomation.internal";
+    for (name, want) in [
+        ("status", Status::Pass), ("ping:database", Status::Pass), ("ping:cache", Status::Pass), ("ping:candlepin", Status::Pass),
+        ("ping:candlepin_auth", Status::Pass), ("ping:foreman_tasks", Status::Pass), ("ping:katello_events", Status::Pass),
+        ("ping:pulp3", Status::Pass), ("ping:pulp3_content", Status::Pass), ("pulp:workers", Status::Pass), ("pulp:content-apps", Status::Pass),
+        ("pulp:database", Status::Pass), ("pulp:redis", Status::Pass), ("pulp:storage", Status::Pass), ("candlepin", Status::Pass),
+        ("tasks:paused", Status::Pass), ("tasks:long-running", Status::Pass), ("tasks:errors", Status::Warn), ("tasks:content-errors", Status::Warn),
+        ("manifest:AO_Lab", Status::Warn), ("proxies", Status::Pass),
+    ] {
+        assert_eq!(by(&cs, name).status, want, "{name}: {}", by(&cs, name).output);
+    }
+    assert!(by(&cs, "status").output.contains("5.0.1"));
+    assert_eq!(by(&cs, "pulp:workers").value, Some(Value::from(8u64)));
+    assert!(by(&cs, "tasks:content-errors").output.contains("Actions::Katello::Repository::Sync"));
+    assert!(by(&cs, "manifest:AO_Lab").output.contains("organization AO_Lab has no manifest"), "{}", by(&cs, "manifest:AO_Lab").output);
+    assert_eq!(by(&cs, "manifest:AO_Lab").probe.target, "/katello/api/organizations/1/subscriptions");
+    let sync = by(&cs, &format!("{px}:sync"));
+    assert_eq!(sync.status, Status::Pass, "the server's own proxy does not mirror: not applicable — {}", sync.output);
+    assert!(sync.output.contains("does not mirror"));
+    assert_eq!(by(&cs, &format!("{px}:features")).status, Status::Pass);
+    // the roll-up: warn, decided by a server check, the proxy passes
+    let r = Registry { instances: vec![i.clone()], ..Default::default() };
+    let root = rollup(&r, &cs);
+    assert_eq!(root.status, Status::Warn);
+    let srv = &root.children[0].children[0].children[0];
+    assert_eq!((srv.level.as_str(), srv.children[0].status), ("server", Status::Pass));
+}
+
+#[test]
+fn a_capsule_sync_refused_for_another_reason_is_no_pass() {
+    let i = inst();
+    let p = Proxy { id: "1".into(), name: "c".into(), url: "https://c:9090".into(), features: vec!["Pulpcore".into()] };
+    let h = exec::Http { code: Some(500), body: r#"{"message":"undefined method"}"#.into(), ..Default::default() };
+    assert_eq!(proxy_sync_check(&i, &p, &h, &Thresholds::default(), now()).status, Status::Warn);
+    assert!(not_a_mirror(fx!("live", "katello-api-capsules-1-content-sync")));
 }

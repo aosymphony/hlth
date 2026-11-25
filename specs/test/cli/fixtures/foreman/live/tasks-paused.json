@@ -1,0 +1,12 @@
+{
+  "page": 1,
+  "per_page": 20,
+  "results": [],
+  "search": "state=paused",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "subtotal": 0,
+  "total": 31
+}

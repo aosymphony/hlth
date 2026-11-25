@@ -1,50 +1,52 @@
 {
-  "foreman": {
-    "database": {
-      "active": true,
-      "duration_ms": "0"
+  "results": {
+    "foreman": {
+      "database": {
+        "active": true,
+        "duration_ms": "0"
+      },
+      "cache": {
+        "servers": [
+          {
+            "status": "ok",
+            "duration_ms": "1"
+          }
+        ]
+      }
     },
-    "cache": {
-      "servers": [
-        {
+    "katello": {
+      "status": "ok",
+      "services": {
+        "candlepin": {
           "status": "ok",
-          "duration_ms": "1"
+          "duration_ms": "23"
+        },
+        "candlepin_auth": {
+          "status": "ok",
+          "duration_ms": "19"
+        },
+        "candlepin_events": {
+          "status": "ok",
+          "message": "0 Processed, 0 Failed",
+          "duration_ms": "0"
+        },
+        "foreman_tasks": {
+          "status": "ok",
+          "duration_ms": "4"
+        },
+        "katello_events": {
+          "status": "ok",
+          "message": "0 Processed, 0 Failed",
+          "duration_ms": "0"
+        },
+        "pulp3": {
+          "status": "ok",
+          "duration_ms": "61"
+        },
+        "pulp3_content": {
+          "status": "ok",
+          "duration_ms": "38"
         }
-      ]
-    }
-  },
-  "katello": {
-    "status": "ok",
-    "services": {
-      "candlepin": {
-        "status": "ok",
-        "duration_ms": "23"
-      },
-      "candlepin_auth": {
-        "status": "ok",
-        "duration_ms": "19"
-      },
-      "candlepin_events": {
-        "status": "ok",
-        "message": "0 Processed, 0 Failed",
-        "duration_ms": "0"
-      },
-      "foreman_tasks": {
-        "status": "ok",
-        "duration_ms": "4"
-      },
-      "katello_events": {
-        "status": "ok",
-        "message": "0 Processed, 0 Failed",
-        "duration_ms": "0"
-      },
-      "pulp3": {
-        "status": "ok",
-        "duration_ms": "61"
-      },
-      "pulp3_content": {
-        "status": "ok",
-        "duration_ms": "38"
       }
     }
   }

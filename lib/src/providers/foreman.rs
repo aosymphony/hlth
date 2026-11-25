@@ -41,25 +41,24 @@ use crate::status::{self, Status};
 pub const TYPE: &str = "katello";
 pub const ALSO: &[&str] = &["foreman", "orcharhino", "satellite"];
 
-/// Where each field read comes from (the published contract or, marked
-/// so, the product's source); the fixtures are written against these and
-/// replaced by recorded answers once a live system answers.
+/// Where each field read comes from: LIVE = seen in a Foreman 5.0.1 +
+/// Katello 5.0.1 lab's answers (fixtures `live/`), else the published
+/// contract or the product's source.
 pub const SOURCES: &[(&str, &str)] = &[
-    ("/api/status", "Foreman HomeController#status (app/controllers/api/v2/home_controller.rb): result, status, version, api_version — the published 3.12 page did not load (404)"),
-    ("/api/ping", "Katello 4.14 apidoc ping.html (GET /api/ping, unauthenticated; katello.services.<name>.{status,duration_ms}); foreman.database.active, foreman.cache.servers and the FAIL word + message from Foreman app/services/ping.rb and Katello app/services/katello/ping.rb"),
-    ("/pulp/api/v3/status/", "pulpcore app/serializers/status.py StatusSerializer: online_workers, online_content_apps, database_connection.connected, redis_connection.connected (optional), storage.{total,used,free}, versions"),
-    ("/rhsm/status", "Candlepin candlepin-api-spec.yaml StatusDTO (GET /status): result, mode, modeReason, version, release; served by Katello's RHSM proxy at /rhsm/status"),
-    ("/foreman_tasks/api/tasks", "Katello 4.14 apidoc foreman_tasks.html (GET /foreman_tasks/api/tasks: search, order, per_page); foreman-tasks tasks_controller.rb (search `state = paused`); task fields id, label, state, result, started_at, ended_at from foreman-tasks' API view"),
-    ("/katello/api/organizations", "Katello 4.14 apidoc organizations.html: results[].id, name, label"),
-    ("/katello/api/organizations/:id/subscriptions", "Katello 4.14 apidoc subscriptions.html: results[].end_date, upstream_pool_id, name"),
-    ("/api/smart_proxies", "Foreman smart proxies index (the same object as Katello 4.14 apidoc capsules.html): results[].id, name, url, features[].name"),
-    ("/katello/api/capsules/:id/content/sync", "Katello 4.14 apidoc capsule_content.html: last_sync_time, active_sync_tasks, last_failed_sync_tasks, last_sync_words"),
+    ("/api/status", "LIVE Foreman 5.0.1: result, status, version, api_version (Foreman HomeController#status)"),
+    ("/api/ping", "LIVE Foreman 5.0.1 + Katello 5.0.1: everything under `results` — foreman.database.{active,duration_ms}, foreman.cache.servers[].status, katello.services.<name>.{status,duration_ms,message} (Katello 4.14 apidoc ping.html; unauthenticated); the FAIL word from Katello app/services/katello/ping.rb (not seen live: the lab was well)"),
+    ("/pulp/api/v3/status/", "LIVE pulpcore 3.105: online_workers, online_content_apps, database_connection.connected, redis_connection.connected, storage.{total,used,free} (pulpcore StatusSerializer)"),
+    ("/rhsm/status", "LIVE Katello 5.0.1's RHSM proxy of Candlepin's GET /status: result, mode, modeReason, version, release (Candlepin StatusDTO)"),
+    ("/foreman_tasks/api/tasks", "LIVE foreman-tasks (Foreman 5.0.1): search `state = …`, `result = …`; subtotal; results[].id, label, state, result, started_at, ended_at (`… UTC`), humanized.errors"),
+    ("/katello/api/organizations", "LIVE Katello 5.0.1: results[].id, name, label"),
+    ("/katello/api/organizations/:id/subscriptions", "LIVE Katello 5.0.1: results[].end_date, upstream_pool_id (null for a custom product), upstream, name; manifest_history `[]` without a manifest — the manifest's own expiry is the earliest end_date of the upstream subscriptions (a manifest-expiry field is not in the API)"),
+    ("/api/smart_proxies", "LIVE Foreman 5.0.1: results[].id, name, url, features[].name (Pulpcore, Logs …), download_policy, lifecycle_environments"),
+    ("/katello/api/capsules/:id/content/sync", "Katello 4.14 apidoc capsule_content.html: last_sync_time, active_sync_tasks, last_failed_sync_tasks; LIVE Katello 5.0.1: a proxy that does not mirror answers 500 `…Pulpcore feature with mirror=true.` (not applicable); a mirroring capsule's answer not seen live"),
 ];
 
 /// The labels of the content tasks (`tasks:content-errors`).
 pub const CONTENT_TASKS: &[&str] = &[
     "Actions::Katello::Repository::Sync",
-    "Actions::Katello::Repository::Synchronize",
     "Actions::Katello::ContentView::Publish",
     "Actions::Katello::ContentView::Promote",
     "Actions::Katello::ContentViewVersion::IncrementalUpdate",
@@ -159,7 +158,8 @@ pub fn ping_word(w: &str) -> Status {
 /// one check each; an answer without them is one check that says so.
 pub fn ping_checks(i: &Instance, h: &exec::Http) -> Vec<Check> {
     let v = match json_of(h) {
-        Ok(v) => v,
+        // Foreman's /api/ping answers under `results` (live: Foreman 5.0.1)
+        Ok(v) => v.get("results").cloned().filter(Value::is_object).unwrap_or(v),
         Err(e) => return vec![unread(i, "ping", "/api/ping", &e)],
     };
     let mut out = Vec::new();
@@ -320,9 +320,9 @@ pub fn tasks_error_checks(i: &Instance, h: &exec::Http, t: &Thresholds, now: Dat
 /// MANIFEST of one organization: the earliest `end_date` of its manifest's
 /// subscriptions (those with an `upstream_pool_id`) against the manifest
 /// thresholds; none = no manifest imported (pass, said).
-pub fn manifest_check(i: &Instance, org: &str, h: &exec::Http, t: &Thresholds, now: DateTime<Utc>) -> Check {
+pub fn manifest_check(i: &Instance, org: &str, org_id: &str, h: &exec::Http, t: &Thresholds, now: DateTime<Utc>) -> Check {
     let name = format!("manifest:{org}");
-    let target = format!("/katello/api/organizations/{org}/subscriptions");
+    let target = format!("/katello/api/organizations/{org_id}/subscriptions");
     let v = match json_of(h) {
         Ok(v) => v,
         Err(e) => return unread(i, &name, &target, &e),
@@ -331,7 +331,9 @@ pub fn manifest_check(i: &Instance, org: &str, h: &exec::Http, t: &Thresholds, n
     let upstream: Vec<&Value> = rows.iter().filter(|r| r.get("upstream_pool_id").is_some_and(|u| !u.is_null() && u.as_str() != Some(""))).collect();
     let earliest = upstream.iter().filter_map(|r| r.get("end_date").and_then(time_of).map(|e| (e, s(r, "name").to_string()))).min_by_key(|(e, _)| *e);
     match earliest {
-        None => ck(i, &name, Status::Pass, "request", &target).output(format!("{}: organization {org} has no manifest subscriptions — nothing expires", i.id)),
+        // no manifest imported: nothing to expire, but nothing watched either —
+        // warn, so an estate that relies on one sees it (the allow-list takes it)
+        None => ck(i, &name, Status::Warn, "request", &target).output(format!("{}: organization {org} has no manifest imported (no subscription from upstream) — nothing to watch", i.id)),
         Some((end, sub)) => {
             let days = (end - now).num_seconds() as f64 / 86400.0;
             let st = status::certificate(days, t.fm_manifest_warn_days, t.fm_manifest_fail_days);
@@ -391,6 +393,11 @@ pub fn proxy_features_check(i: &Instance, p: &Proxy) -> Check {
     ck(i, &proxy_check_name(&p.name, "features"), st, "request", "/api/smart_proxies").value(p.features.len() as u64, "features").output(format!("{}: proxy {} — {}", i.id, p.name, if p.features.is_empty() { "no features (refresh it in Foreman)".to_string() } else { p.features.join(", ") }))
 }
 
+/// Katello's refusal of the capsule sync call on a proxy that does not mirror.
+pub fn not_a_mirror(body: &str) -> bool {
+    body.contains("mirror=true")
+}
+
 /// PROXY SYNC (a capsule): a failed last sync = fail; the last sync older
 /// than `fm_capsule_sync_warn_h` or never = warn; a sync running = pass.
 pub fn proxy_sync_check(i: &Instance, p: &Proxy, h: &exec::Http, t: &Thresholds, now: DateTime<Utc>) -> Check {
@@ -398,6 +405,12 @@ pub fn proxy_sync_check(i: &Instance, p: &Proxy, h: &exec::Http, t: &Thresholds,
     let target = format!("/katello/api/capsules/{}/content/sync", p.id);
     let v = match json_of(h) {
         Ok(v) => v,
+        // the server's own proxy (and any proxy not mirroring content) refuses
+        // the call: Katello answers 500 "…Pulpcore feature with mirror=true."
+        // (live: Katello 5.0.1) — not applicable, not a failure
+        Err(_) if not_a_mirror(&h.body) => {
+            return ck(i, &name, Status::Pass, "request", &target).output(format!("{}: proxy {} does not mirror content (Pulpcore without mirror) — no capsule sync to check", i.id, p.name));
+        }
         Err(e) => return unread(i, &name, &target, &e),
     };
     let failed = v.get("last_failed_sync_tasks").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
@@ -508,9 +521,12 @@ impl Api for Recorded {
     fn get(&self, path: &str) -> exec::Http {
         match self.answers.get(&key_of(path)) {
             Some(b) => {
-                // a recorded refusal: `HTTP <code>` as the whole answer
-                if let Some(c) = b.trim().strip_prefix("HTTP ").and_then(|c| c.parse().ok()) {
-                    return exec::Http { code: Some(c), ..Default::default() };
+                // a recorded refusal: `HTTP <code>` on the first line, its body after it
+                if let Some(rest) = b.strip_prefix("HTTP ") {
+                    let (line, body) = rest.split_once('\n').unwrap_or((rest, ""));
+                    if let Ok(c) = line.trim().parse() {
+                        return exec::Http { code: Some(c), body: body.to_string(), ..Default::default() };
+                    }
                 }
                 exec::Http { code: Some(200), body: b.clone(), ..Default::default() }
             }
@@ -553,9 +569,8 @@ pub fn checks(i: &Instance, api: &dyn Api, t: &Thresholds, now: DateTime<Utc>) -
                 if !i.organizations.is_empty() && !i.organizations.iter().any(|w| w == name || w == label || *w == id) {
                     continue;
                 }
-                let mut c = manifest_check(i, &id, &api.get(&format!("/katello/api/organizations/{id}/subscriptions?per_page=1000")), t, now);
-                c.check = format!("manifest:{}", if label.is_empty() { id.as_str() } else { label });
-                out.push(c);
+                let org = if label.is_empty() { id.as_str() } else { label };
+                out.push(manifest_check(i, org, &id, &api.get(&format!("/katello/api/organizations/{id}/subscriptions?per_page=1000")), t, now));
             }
         }
         Err(e) => out.push(unread(i, "manifest", "/katello/api/organizations", &e)),
@@ -608,9 +623,7 @@ pub fn probe(i: &Instance, t: &Thresholds, now: DateTime<Utc>) -> Vec<Check> {
         Err(e) => return vec![ck(i, "status", Status::Fail, "secret", "").output(format!("{}: the credential does not resolve — {e}", i.id))],
     };
     let mut cfg = probes::token_header(&auth, &secret, &user);
-    if !i.ca_file.is_empty() {
-        cfg.push_str(&format!("cacert = \"{}\"\n", i.ca_file.replace('\\', "\\\\").replace('"', "\\\"")));
-    }
+    cfg.push_str(&super::curl_cacert(&i.ca_file));
     let api = Live { base, curl_config: cfg, ca_file: i.ca_file.clone(), limit };
     checks(i, &api, t, now)
 }

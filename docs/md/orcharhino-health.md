@@ -23,9 +23,9 @@ topic: orcharhino-health
 - Pulp: workers online, content apps online, its database and Redis connected, storage free.
 - Candlepin: answers and runs in normal mode (not suspended).
 - Tasks: paused tasks, tasks running longer than 6 hours, tasks ended in error in the last 24 hours, and among them repository sync, content view publish and promote and capsule sync.
-- Subscription manifests: days until each organization's manifest subscriptions end.
+- Subscription manifests: days until each organization's manifest subscriptions end; an organization without a manifest is a warning (accept it in the allow-list where none is wanted).
 - Certificates: the server's and each smart proxy's TLS certificate, days until it expires and whether its chain verifies against the given CA.
-- Smart proxies: reachable, their features, and for each capsule its last content sync (failed, too old, never).
+- Smart proxies: reachable, their features, and for each capsule its last content sync (failed, too old, never); a proxy that does not mirror content (the server's own) has no sync to check.
 - Every threshold is a setting of the estate (`hlth.foreman.*`, `hlth.certificate.*`, `hlth.disk.*`).
 
 ## What it needs
@@ -49,6 +49,7 @@ organizations: [ACME]                                    # empty = every organiz
   - `view_subscriptions` (Katello::Subscription)
   - `view_capsule_content` (SmartProxy, Katello capsule content)
 - The user is assigned to the organizations and locations to be checked.
+- The five permissions exist under these names in Foreman 5.0.1 / Katello 5.0.1; the live proof ran with a user that also held the role Viewer, so this minimal role alone is still to be proven.
 - `/api/ping`, `/pulp/api/v3/status/` and `/rhsm/status` answer without any permission.
 - The secret is only referenced: it is read into memory for the call, handed to curl on stdin, and never written into a check, a log, an event or a report.
 
@@ -62,6 +63,7 @@ organizations: [ACME]                                    # empty = every organiz
 
 ## The state of the proof
 
-- The checks are built against the published contracts of Foreman 3.x, Katello 4.x, Pulp 3 and Candlepin; each field read names its source (`lib/src/providers/foreman.rs`, `SOURCES`).
-- Recorded answers in the shape of Foreman 3.12 / Katello 4.14 (a healthy server with one capsule, and the same failing) test every check both ways, and a stand-in server tests the commands end to end (scenario `orcharhino-health`).
-- No orcharhino is reachable from the test estate: no check is proven against orcharhino itself yet; ATIX's test set is to prove them.
+- Proven live against a Foreman 5.0.1 + Katello 5.0.1 server (pulpcore 3.105) with a read-only user: every server check (status, ping, Pulp, Candlepin, tasks, manifest), the smart proxy list, a proxy's features and the not-applicable capsule sync of the server's own proxy; the real answers are the fixtures `live/`.
+- Proven against recorded answers only: a mirroring capsule's sync status (failed, too old, running), the `FAIL` word of a Katello service, a suspended Candlepin, paused and long-running tasks — the lab had none of them.
+- Written for Foreman 3.x / Katello 4.x (orcharhino 6.x, Satellite 6.13 and later) as well: the same API and fields; the recorded answers in that shape test every check both ways.
+- No orcharhino has been reached yet: ATIX's test set is to prove the checks on orcharhino itself.

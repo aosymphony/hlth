@@ -46,9 +46,10 @@ tasks:
     rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
     rc=0; aoex hlth status --scope provider --url http://127.0.0.1:9 > "${WORK}/prov.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
     grep -q '^providers fail — kubernetes/k8s1/provider:reach: kubernetes/k8s1 cannot be reached' "${WORK}/prov.txt";
-    grep -q '^  class workload (Workload execution) fail' "${WORK}/prov.txt";
-    grep -q '^    subclass workload/clusters (Clusters) fail' "${WORK}/prov.txt";
+    grep -q '^  class container (Container platforms) fail' "${WORK}/prov.txt";
+    grep -q '^    subclass container/orchestrator (Container orchestrators) fail' "${WORK}/prov.txt";
     grep -q '^      provider kubernetes/k8s1 (Kubernetes k8s1) \[127.0.0.1:'"$dead"'\] fail' "${WORK}/prov.txt";
+    grep -q '^    subclass backup/software (Backup software) warn' "${WORK}/prov.txt";
     grep -q '^      provider veeam/vbr1 .* warn$' "${WORK}/prov.txt";
     grep -q '^        warn assets  veeam/vbr1: moni watches 2 assets; bkp#vbr1 warning' "${WORK}/prov.txt";
     grep -q '^    provider servicenow/prod (ServiceNow prod) .* pass$' "${WORK}/prov.txt";
@@ -65,7 +66,7 @@ tasks:
     head -2 "${WORK}/all.txt" | grep -q '^estate pass'; grep -q '^Provider health$' "${WORK}/all.txt"; grep -q '^AO health$' "${WORK}/all.txt";
     aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); t=v["provider"];
     assert v["scope"]=="provider" and v["status"]=="fail" and "rollup" not in v, v.keys();
-    names=[c["name"] for c in t["children"]]; assert names==["workload","backup","itsm","monitoring","other","sources"], names;
+    names=[c["name"] for c in t["children"]]; assert names==["container","backup","itsm","monitoring","other","sources"], names;
     assert all("/provider:" in k or "/providers:" in k for k in v["checks"]), list(v["checks"])' || { echo "json"; exit 1; }
 - name: explain-provider
   depends_on: [provider-tree]
@@ -73,7 +74,7 @@ tasks:
     set -e;
     aoex hlth explain --scope provider --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null;
     grep -q '^providers fail — decided by kubernetes/k8s1/provider:reach' "${WORK}/explain.txt";
-    grep -q '^  class workload (Workload execution): fail' "${WORK}/explain.txt";
+    grep -q '^  class container (Container platforms): fail' "${WORK}/explain.txt";
     grep -q '^      provider kubernetes/k8s1 (Kubernetes k8s1): fail' "${WORK}/explain.txt";
     grep -q '^        check reach: fail' "${WORK}/explain.txt";
     grep -q '^          probe: port 127.0.0.1:' "${WORK}/explain.txt";
@@ -88,7 +89,7 @@ tasks:
     g=lambda a,f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
     ev=sorted(set(g(a,"--event")[0] for a in calls)); assert ev==["hlth.provider.check.fail","hlth.provider.check.warn"], ev;
     k=[a for a in calls if "check=reach" in g(a,"--label") and "provider=kubernetes/k8s1" in g(a,"--label")]; assert len(k)==1, calls;
-    assert g(k[0],"--label")==["scope=provider","provider=kubernetes/k8s1","class=workload","subclass=clusters","component=provider","check=reach"], g(k[0],"--label");
+    assert g(k[0],"--label")==["scope=provider","provider=kubernetes/k8s1","class=container","subclass=orchestrator","component=provider","check=reach"], g(k[0],"--label");
     assert g(k[0],"--dedup-key")==["hlth.provider:kubernetes/k8s1:kubernetes/k8s1/provider:reach"], k[0]' "${HLTH_NOTIFY_LOG}"
 edges:
 - from: provider-tree

@@ -31,8 +31,8 @@ fn the_catalogue_names_class_and_subclass() {
     let c = cat();
     assert_eq!(c.classes.first().map(|x| x.key.as_str()), Some("workflow"));
     let k = c.provider_of("kubernetes", "").unwrap();
-    assert_eq!((k.class.as_str(), k.subclass.as_str()), ("workload", "clusters"));
-    assert_eq!(c.subclass_title("workload", "clusters"), "Clusters");
+    assert_eq!((k.class.as_str(), k.subclass.as_str()), ("container", "orchestrator"));
+    assert_eq!(c.subclass_title("container", "orchestrator"), "Container orchestrators");
     assert_eq!(c.class_title("itsm"), "ITSM and CMDB");
     // negative: a type no provider names, a broken catalogue
     assert!(c.provider_of("vault", "").is_none());
@@ -207,9 +207,9 @@ fn signal_and_assets_from_moni() {
 fn the_provider_tree() {
     let c = cat();
     let mut r = Registry { catalogue: c, ..Default::default() };
-    let mut k = inst("kubernetes/k8s1", "k:6443");
+    let mut k = inst("slurm/hpc1", "hpc1:6817");
     k.class = "workload".into();
-    k.subclass = "clusters".into();
+    k.subclass = "hpc-batch".into();
     let mut v = inst("veeam/vbr1", "vbr1:9419");
     v.class = "backup".into();
     v.subclass = "software".into();
@@ -217,7 +217,7 @@ fn the_provider_tree() {
     let checks = vec![
         reach_check(&k, Some(Err("refused".into()))),
         reach_check(&v, Some(Ok(Duration::from_millis(1)))),
-        Check::new(COMPONENT, "assets", Status::Pass, "reading", "m").about("kubernetes/k8s1").output("moni: all ok"),
+        Check::new(COMPONENT, "assets", Status::Pass, "reading", "m").about("slurm/hpc1").output("moni: all ok"),
         Check::new(COMPONENT, "assets", Status::Warn, "reading", "m").about("veeam/vbr1").output("1 warning"),
         Check::new(COMPONENT, "reach", Status::Pass, "port", "x").about("ghost/one"),
         Check::new(SOURCES, "moni", Status::Pass, "command", "m"),
@@ -225,11 +225,11 @@ fn the_provider_tree() {
     ];
     let t = rollup(&r, &checks);
     assert_eq!(t.status, Status::Fail, "an unreachable provider fails although moni says ok");
-    assert_eq!(t.reason.as_deref(), Some("kubernetes/k8s1/provider:reach"));
+    assert_eq!(t.reason.as_deref(), Some("slurm/hpc1/provider:reach"));
     let names: Vec<&str> = t.children.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names, vec!["workload", "backup", "itsm", "other", "sources"], "the catalogue's class order, other last, the sources beside");
     let wl = &t.children[0];
-    assert_eq!((wl.children[0].name.as_str(), wl.children[0].title.as_str()), ("workload/clusters", "Clusters"));
+    assert_eq!((wl.children[0].name.as_str(), wl.children[0].title.as_str()), ("workload/hpc-batch", "HPC and batch schedulers"));
     assert_eq!(wl.children[0].children[0].status, Status::Fail);
     assert_eq!(t.children[1].status, Status::Warn);
     assert_eq!(t.children[2].children[0].output, "not probed yet", "a registered provider not probed yet is shown");

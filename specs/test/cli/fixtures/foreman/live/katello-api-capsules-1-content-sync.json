@@ -1,0 +1,7 @@
+HTTP 500
+{
+  "errors": [
+    "This request may only be performed on a Smart proxy that has the Pulpcore feature with mirror=true."
+  ],
+  "message": "This request may only be performed on a Smart proxy that has the Pulpcore feature with mirror=true."
+}

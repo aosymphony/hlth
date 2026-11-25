@@ -133,11 +133,11 @@ topic: checks
 | `tasks:long-running` | running tasks started longer ago than 6 h (`hlth.foreman.task-running-warn-hours`) | none | one or more | — |
 | `tasks:errors` | tasks ended in error within 24 h, any kind | none | one or more | — |
 | `tasks:content-errors` | repository sync, content view publish and promote, capsule sync ended in error within 24 h | none | 1 (`hlth.foreman.task-errors-warn`) | 5 (`hlth.foreman.task-errors-fail`) |
-| `manifest:<org>` | the earliest end of the organization's manifest subscriptions | more than 30 days, no manifest | 30 days (`hlth.foreman.manifest-warn-days`) | 7 days (`hlth.foreman.manifest-fail-days`) |
+| `manifest:<org>` | the earliest end of the organization's manifest subscriptions (those from upstream) | more than 30 days | 30 days (`hlth.foreman.manifest-warn-days`), no manifest imported | 7 days (`hlth.foreman.manifest-fail-days`) |
 | `proxies` | `GET /api/smart_proxies` | read | not read | — |
 | `proxy:<name>:reach` · `proxy:<name>:tls` | a smart proxy's URL: the TCP and the TLS handshake (as `tls`) | answers; more than 21 days | no URL; 21 days | does not answer; 7 days |
 | `proxy:<name>:features` | the proxy's features | one or more | none | — |
-| `proxy:<name>:sync` | a content proxy's (capsule's) `GET /katello/api/capsules/:id/content/sync` | synced within 48 h, a sync running | never synced, older than 48 h (`hlth.foreman.capsule-sync-warn-hours`) | failed sync tasks |
+| `proxy:<name>:sync` | a content proxy's (capsule's) `GET /katello/api/capsules/:id/content/sync` | synced within 48 h, a sync running; not applicable — the proxy does not mirror content (Katello refuses the call: "…Pulpcore feature with mirror=true") | never synced, older than 48 h (`hlth.foreman.capsule-sync-warn-hours`), another refusal | failed sync tasks |
 
 - An answer that does not come is warn (the product may be well; AO cannot tell), except `status` and `candlepin` (fail).
 - The roll-up below the provider: the server (its checks) and under it one node per smart proxy; a proxy's worst check carries its reason up to the server and to "orcharhino <name>"; the server's own check decides among equals; `explain` walks provider › server › proxy › check.

@@ -1,0 +1,87 @@
+{
+  "page": 1,
+  "per_page": 20,
+  "results": [
+    {
+      "action": "Synchronize repository 'rpm-signed'; product 'AO Lab Fixtures'; organization 'AO Lab'",
+      "available_actions": {
+        "cancellable": false,
+        "resumable": false
+      },
+      "cli_example": null,
+      "duration": "0.092454",
+      "ended_at": "2026-11-25 13:37:04 UTC",
+      "humanized": {
+        "action": "Synchronize",
+        "errors": [
+          "There was an issue with the backend service pulp3: 503 Service Unavailable",
+          "There was an issue with the backend service pulp3: 503 Service Unavailable"
+        ],
+        "input": [
+          [
+            "repository",
+            {
+              "link": null,
+              "text": "repository 'rpm-signed'"
+            }
+          ],
+          [
+            "product",
+            {
+              "link": "/products/1/",
+              "text": "product 'AO Lab Fixtures'"
+            }
+          ],
+          [
+            "organization",
+            {
+              "link": "/organizations/1/edit",
+              "text": "organization 'AO Lab'"
+            }
+          ]
+        ],
+        "output": ""
+      },
+      "id": "5f5ca59b-c950-485d-853b-f6d7e9dc552b",
+      "input": {
+        "organization": {
+          "id": 1,
+          "label": "AO_Lab",
+          "name": "AO Lab"
+        },
+        "product": {
+          "cp_id": "496583232180",
+          "id": 1,
+          "label": "AO_Lab_Fixtures",
+          "name": "AO Lab Fixtures"
+        },
+        "provider": {
+          "id": 1,
+          "name": "Anonymous"
+        },
+        "repository": {
+          "id": 1,
+          "label": "rpm_signed",
+          "name": "rpm-signed"
+        },
+        "services_checked": []
+      },
+      "label": "Actions::Katello::Repository::Sync",
+      "output": {},
+      "pending": false,
+      "progress": 1,
+      "result": "error",
+      "start_at": "2026-11-25 13:37:04 UTC",
+      "started_at": "2026-11-25 13:37:04 UTC",
+      "state": "stopped",
+      "username": "admin"
+    }
+  ],
+  "search": "result=error",
+  "sort": {
+    "by": "started_at",
+    "order": "DESC"
+  },
+  "subtotal": 1,
+  "total": 31
+}

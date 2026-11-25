@@ -1,0 +1,101 @@
+{
+  "page": 1,
+  "per_page": 20,
+  "results": [
+    {
+      "created_at": "2026-11-25 13:34:19 UTC",
+      "download_policy": "on_demand",
+      "features": [
+        {
+          "capabilities": [
+            "ansible",
+            "certguard",
+            "container",
+            "core",
+            "deb",
+            "file",
+            "python",
+            "rpm"
+          ],
+          "id": 1,
+          "name": "Pulpcore"
+        },
+        {
+          "capabilities": [],
+          "id": 11,
+          "name": "Logs"
+        }
+      ],
+      "hosts_count": 1,
+      "id": 1,
+      "lifecycle_environments": [
+        {
+          "created_at": "2026-11-25 13:32:10 UTC",
+          "description": null,
+          "id": 1,
+          "label": "Library",
+          "library": true,
+          "name": "Library",
+          "organization": "AO Lab",
+          "organization_id": 1,
+          "prior": null,
+          "prior_id": null,
+          "registry_name_pattern": null,
+          "registry_unauthenticated_pull": false,
+          "updated_at": "2026-11-25 13:32:10 UTC"
+        },
+        {
+          "created_at": "2026-11-25 13:35:42 UTC",
+          "description": "AO lab test stage",
+          "id": 2,
+          "label": "Test",
+          "library": false,
+          "name": "Test",
+          "organization": "AO Lab",
+          "organization_id": 1,
+          "prior": "Library",
+          "prior_id": 1,
+          "registry_name_pattern": null,
+          "registry_unauthenticated_pull": false,
+          "updated_at": "2026-11-25 13:35:42 UTC"
+        },
+        {
+          "created_at": "2026-11-25 13:35:45 UTC",
+          "description": "AO lab production stage",
+          "id": 3,
+          "label": "Production",
+          "library": false,
+          "name": "Production",
+          "organization": "AO Lab",
+          "organization_id": 1,
+          "prior": "Test",
+          "prior_id": 2,
+          "registry_name_pattern": null,
+          "registry_unauthenticated_pull": false,
+          "updated_at": "2026-11-25 13:35:45 UTC"
+        }
+      ],
+      "name": "foreman.lab.aomation.internal",
+      "remote_execution_ca_pubkey": null,
+      "remote_execution_pubkey": null,
+      "supported_pulp_types": [
+        "ansible_collection",
+        "deb",
+        "docker",
+        "file",
+        "python",
+        "yum"
+      ],
+      "unrecognized_features": [],
+      "updated_at": "2026-11-25 13:34:19 UTC",
+      "url": "https://foreman.lab.aomation.internal:9090"
+    }
+  ],
+  "search": null,
+  "sort": {
+    "by": null,
+    "order": null
+  },
+  "subtotal": 1,
+  "total": 1
+}

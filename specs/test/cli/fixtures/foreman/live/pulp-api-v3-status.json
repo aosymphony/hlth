@@ -1,0 +1,502 @@
+{
+  "content_settings": {
+    "content_origin": "https://foreman.lab.aomation.internal",
+    "content_path_prefix": "/pulp/content/"
+  },
+  "database_connection": {
+    "connected": true
+  },
+  "domain_enabled": false,
+  "online_api_apps": [
+    {
+      "last_heartbeat": "2026-11-25T13:42:44.242761Z",
+      "name": "34666@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:44.243262Z",
+      "name": "34670@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:44.243341Z",
+      "name": "34662@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:44.244241Z",
+      "name": "34668@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:44.239866Z",
+      "name": "34664@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    }
+  ],
+  "online_content_apps": [
+    {
+      "last_heartbeat": "2026-11-25T13:42:38.809456Z",
+      "name": "32745@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:38.862589Z",
+      "name": "32785@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:38.948869Z",
+      "name": "32789@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.034929Z",
+      "name": "32827@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.433264Z",
+      "name": "32849@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.437084Z",
+      "name": "32854@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.483934Z",
+      "name": "32857@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.585024Z",
+      "name": "32862@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.643403Z",
+      "name": "32868@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.776588Z",
+      "name": "32903@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.833696Z",
+      "name": "32907@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.043869Z",
+      "name": "32830@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.088966Z",
+      "name": "32834@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.089590Z",
+      "name": "32833@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.191508Z",
+      "name": "32842@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.298777Z",
+      "name": "32845@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.390033Z",
+      "name": "32848@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    }
+  ],
+  "online_workers": [
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.872500Z",
+      "name": "31947@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.873918Z",
+      "name": "32065@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.874859Z",
+      "name": "31483@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.875631Z",
+      "name": "31830@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.875737Z",
+      "name": "31369@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.877942Z",
+      "name": "31597@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.882786Z",
+      "name": "31713@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    },
+    {
+      "last_heartbeat": "2026-11-25T13:42:39.862994Z",
+      "name": "31255@foreman.lab.aomation.internal",
+      "versions": {
+        "ansible": "0.29.9",
+        "certguard": "3.105.28",
+        "container": "2.27.11",
+        "core": "3.105.28",
+        "deb": "3.8.2",
+        "file": "3.105.28",
+        "python": "3.27.9",
+        "rpm": "3.35.4"
+      }
+    }
+  ],
+  "redis_connection": {
+    "connected": true
+  },
+  "storage": {
+    "free": 76317921280,
+    "total": 84546662400,
+    "used": 8228741120
+  },
+  "versions": [
+    {
+      "component": "core",
+      "domain_compatible": true,
+      "module": "pulpcore.app",
+      "package": "pulpcore",
+      "version": "3.105.28"
+    },
+    {
+      "component": "certguard",
+      "domain_compatible": true,
+      "module": "pulp_certguard.app",
+      "package": "pulpcore",
+      "version": "3.105.28"
+    },
+    {
+      "component": "file",
+      "domain_compatible": true,
+      "module": "pulp_file.app",
+      "package": "pulpcore",
+      "version": "3.105.28"
+    },
+    {
+      "component": "container",
+      "domain_compatible": true,
+      "module": "pulp_container.app",
+      "package": "pulp-container",
+      "version": "2.27.11"
+    },
+    {
+      "component": "rpm",
+      "domain_compatible": true,
+      "module": "pulp_rpm.app",
+      "package": "pulp-rpm",
+      "version": "3.35.4"
+    },
+    {
+      "component": "deb",
+      "domain_compatible": true,
+      "module": "pulp_deb.app",
+      "package": "pulp_deb",
+      "version": "3.8.2"
+    },
+    {
+      "component": "ansible",
+      "domain_compatible": true,
+      "module": "pulp_ansible.app",
+      "package": "pulp-ansible",
+      "version": "0.29.9"
+    },
+    {
+      "component": "python",
+      "domain_compatible": true,
+      "module": "pulp_python.app",
+      "package": "pulp-python",
+      "version": "3.27.9"
+    }
+  ]
+}

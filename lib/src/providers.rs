@@ -623,6 +623,14 @@ pub fn login_call(i: &Instance) -> Option<(String, String, String, String)> {
     None
 }
 
+/// The curl config line that verifies against `ca_file` (empty: none).
+pub fn curl_cacert(ca_file: &str) -> String {
+    if ca_file.trim().is_empty() {
+        return String::new();
+    }
+    format!("cacert = \"{}\"\n", ca_file.trim().replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// Read a one-word secret reference into memory (for the call only):
 /// `env:` the environment, `file:` the file, `vault:` through `aoex-prvd read
 /// secret` (AO_PRVD_BIN). Never printed.
@@ -841,7 +849,12 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
     match login_call(i) {
         Some((url, auth, user, secret)) => match read_secret(&secret, limit) {
             Ok(v) if reached || ep.is_none() => {
-                let h = exec::get(&url, limit, Some(&probes::token_header(&auth, &v, &user)));
+                let mut cfg = probes::token_header(&auth, &v, &user);
+                // a provider's own CA (a Katello CA, a private PKI): the login call
+                // verifies against it, as the tls check does (found live: without
+                // it a self-signed chain is no answer)
+                cfg.push_str(&curl_cacert(&i.ca_file));
+                let h = exec::get(&url, limit, Some(&cfg));
                 out.push(login_check(i, &url, h.code, h.error.as_deref()));
             }
             Ok(_) => out.push(ck(i, "login", Status::Fail, "token", &url).output(format!("{}: not tried — the endpoint cannot be reached", i.id))),

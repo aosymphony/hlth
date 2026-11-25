@@ -36,7 +36,7 @@ topic: configs
 
 ## hlth.env — the thresholds
 
-- The settings `hlth.*` (group resources, store env-file): `aoex cfgs help hlth` lists them, `aoex cfgs set kv hlth.disk.warn-pct 25` changes one.
+- The settings `hlth.*` (group resources, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
 - The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
 

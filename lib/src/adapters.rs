@@ -686,6 +686,17 @@ mod tests {
         let gone = formation_checks("default", None, "connection refused");
         assert_eq!(gone[0].status, Status::Warn);
         assert!(parse_pgaf_state("nope").is_none());
+        // the field healthy: absent = healthy (an older pg_autoctl), false = the standby is not in sync
+        let n = parse_pgaf_state(r#"[{"nodename":"ao02","current_group_state":"secondary","assigned_group_state":"secondary"}]"#).unwrap();
+        assert!(n[0].healthy, "a state without health is not taken as unhealthy");
+        let sick = vec![
+            PgNode { name: "ao01".into(), current: "primary".into(), assigned: "primary".into(), healthy: true },
+            PgNode { name: "ao02".into(), current: "secondary".into(), assigned: "secondary".into(), healthy: false },
+        ];
+        let c = formation_checks("default", Some(&sick), "");
+        let sb = c.iter().find(|c| c.check == "standbys").unwrap();
+        assert_eq!(sb.status, Status::Warn, "healthy: false is a standby out of sync");
+        assert!(sb.output.contains("(unhealthy)"));
     }
 
     #[test]

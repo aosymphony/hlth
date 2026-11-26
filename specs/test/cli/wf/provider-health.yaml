@@ -59,9 +59,9 @@ tasks:
     grep -q '^  class other (Other) pass' "${WORK}/prov.txt";
     grep -q '^    provider vault/main .* pass$' "${WORK}/prov.txt";
     grep -q '^    pass registry  6 providers registered' "${WORK}/prov.txt";
-    ! grep -q 'snow-pw\|vault-tok\|graf-tok\|veeam-pw' "${WORK}/prov.txt" "${WORK}/once.txt" "${AO_DATA}/hlth/state.json";
+    ! grep -q 'snow-pw\|vault-tok\|graf-tok\|veeam-pw' "${WORK}/prov.txt" "${WORK}/once.txt" "${AO_DATA}/hlth/state.json" || exit 1;
     rc=0; aoex hlth status --scope ao --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> /dev/null || rc=$?; test "$rc" -eq 0;
-    grep -q '^estate pass' "${WORK}/ao.txt"; ! grep -q 'provider' "${WORK}/ao.txt";
+    grep -q '^estate pass' "${WORK}/ao.txt"; ! grep -q 'provider' "${WORK}/ao.txt" || exit 1;
     rc=0; aoex hlth status --url http://127.0.0.1:9 > "${WORK}/all.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
     head -2 "${WORK}/all.txt" | grep -q '^estate pass'; grep -q '^Provider health$' "${WORK}/all.txt"; grep -q '^AO health$' "${WORK}/all.txt";
     aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); t=v["provider"];

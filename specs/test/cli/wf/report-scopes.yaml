@@ -39,7 +39,7 @@ tasks:
     test "$(grep -c '"from":"fail","to":"pass"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
     aoex hlth report --scope ao --period 1d --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> "${WORK}/ao.err";
     grep -q '^HLTH1011W ' "${WORK}/ao.err";
-    grep -q '^AO health$' "${WORK}/ao.txt"; ! grep -q 'Provider health' "${WORK}/ao.txt";
+    grep -q '^AO health$' "${WORK}/ao.txt"; ! grep -q 'Provider health' "${WORK}/ao.txt" || exit 1;
     grep -qE '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s' "${WORK}/ao.txt";
     grep -qE '^  service other +[0-9.]+ %  failures 1' "${WORK}/ao.txt";
     grep -qE '^    fail .* svc:up \[other\] recovered after' "${WORK}/ao.txt";

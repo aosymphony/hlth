@@ -9,7 +9,7 @@ topic: configs
 
 ## hlth.yaml — what is checked
 
-- Without it: the node (disks `/`, `/home`, `/dat`, memory, load, failed units, time) and the secrets inventory.
+- Without it: the node (disks `/`, `/home`, `/dat` and the file system of every md array, the md arrays, memory, load, failed units, time) and the secrets inventory.
 - The full form, every block optional: [`specs/example/hlth.yaml`](../../specs/example/hlth.yaml).
 
 | Key | What it switches on |
@@ -17,7 +17,7 @@ topic: configs
 | `node` | this node's name (default: the short host name) |
 | `listen` | the agent's address (default `0.0.0.0:7899`) |
 | `peers` | the other nodes' agents (`name=host:port`) — each is asked every cheap interval |
-| `node_adapter` | `disks`, `failed_units`, `time_sync`; `enabled: false` leaves the node out |
+| `node_adapter` | `disks`, `failed_units`, `time_sync`, `md` (the software RAID arrays of `/proc/mdstat`; `mdstat`: where they are read, a recorded copy for a test); `enabled: false` leaves the node out |
 | `ceph` | `ceph health`, the monitor quorum, the OSDs (`command`: the prefix, e.g. `cephadm shell -- ceph`) |
 | `formations` | each pg_auto_failover formation (`default`, `apps`): monitor, primary, standbys, pooler |
 | `keycloak` | every node's `/health/ready` |
@@ -26,7 +26,7 @@ topic: configs
 | `wikijs` | a page read through each instance's pool |
 | `gui` | the GUI estate: running workers probed, sleeping ones never woken; `urls` for daemons outside the estate |
 | `engines` | the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`) |
-| `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`) and PEM files (`file`) |
+| `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`) and PEM files (`file`); an endpoint's chain is verified against the system's store, its `ca_file` and the estate's bundle (`hlth.tls.ca-bundle`), and the certificate must name `servername` |
 | `secrets` | the node-secrets inventory (`inventory`: default the installed ao family's) |
 | `backups` | each store's backup directory and schedule |
 | `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable |
@@ -52,9 +52,17 @@ topic: configs
 
 ## hlth.env — the thresholds
 
-- The settings `hlth.*` (groups resources and providers, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
+- The settings `hlth.*` (groups resources, integration and security, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
 - The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
+- Two settings are not thresholds:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `hlth.node.failed-units.ignore` (`AO_HLTH_FAILED_UNITS_IGNORE`) | `none` | failed units that are not AO's concern, separated by commas or blanks, `*` `?` glob: no check `failed-unit:<unit>`, only named in `failed-units`; `none` = every failed unit reported |
+| `hlth.tls.ca-bundle` (`AO_HLTH_TLS_CA_BUNDLE`) | empty | the estate's CA certificates (one PEM file, absolute path), trusted by every certificate check, provider tls check and provider login call beside the system's store and the entry's `ca_file` |
+
+- The ignore list and the allow-list differ: an accepted unit stays visible with its reason, owner and review date; an ignored one is dropped. The shipped allow-list already accepts `pmlogger_farm.service` and `yggdrasil.service`.
 
 ## allow.yaml — known and accepted
 

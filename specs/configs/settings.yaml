@@ -507,3 +507,45 @@ settings:
     examples:
       - { value: 48, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.node.failed-units.ignore
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_FAILED_UNITS_IGNORE
+    label: failed units ignored
+    type: string
+    default: none
+    help: >-
+      Failed systemd units that are not AO's concern, separated by commas or
+      blanks; `*` and `?` glob (`ao-lab-expose-*.socket`). An ignored unit
+      gets no check `failed-unit:<unit>` and is only named in the summary
+      check `failed-units`. `none` (the default): every failed unit is
+      reported, and the allow-list (config/hlth/allow.yaml) decides which
+      are known and accepted — the allow-list keeps a unit visible with its
+      reason, owner and review date, the ignore list drops it.
+    examples:
+      - { value: none, gives: "the default — every failed unit is reported" }
+      - { value: "yggdrasil.service", gives: "the Red Hat connector is not reported" }
+      - { value: "yggdrasil.service, ao-lab-expose-*.socket", gives: "the connector and every lab expose socket are not reported" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.tls.ca-bundle
+    group: security
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_TLS_CA_BUNDLE
+    label: estate CA bundle
+    type: path
+    default: ""
+    help: >-
+      The estate's CA certificates (one PEM file, an absolute path): every
+      certificate check and every provider's tls check and login call
+      trusts them beside the system's store and the entry's own `ca_file`.
+      A chain that none of them verifies is fail; the certificate must also
+      name the server (`-verify_hostname`). Empty (the default): the
+      system's store and the entry's `ca_file` only.
+    examples:
+      - { value: "", gives: "the default — the system's store and each entry's own CA" }
+      - { value: "/var/lib/kc-cluster/tls/ca.crt", gives: "the login cluster's node CA is trusted by every check" }
+    applies: [next-command, "restart:ao-hlth.service"]

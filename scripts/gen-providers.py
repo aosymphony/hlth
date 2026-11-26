@@ -46,9 +46,9 @@ def login(ctype, call):
 # (provider, title, vendor, class, subclass, also, what hlth does with it, supports, connections, [contributions])
 P = [
     ("linux", "Linux (the local POSIX shell)", "the Linux and GNU projects", "workload", "hosts", [],
-     "the node AO runs on — its disks, inodes, memory, load, failed units and time sync", [], [], [
+     "the node AO runs on — its disks, inodes, software RAID arrays, memory, load, failed units and time sync", [], [], [
         (ADAPTER, "node", L, ["check"], T, "partial",
-         "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), the parsers are unit-tested on recorded output"),
+         "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), md arrays (/proc/mdstat, mdadm --detail where readable), time sync (chronyc, else timedatectl); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), the md check on recorded /proc/mdstat (scenario md-mirror), the parsers are unit-tested on recorded output"),
     ]),
     ("ceph", "Ceph", "the Ceph project", "storage", "object", [],
      "the Ceph cluster under AO — its health, monitor quorum and OSDs", [], [],

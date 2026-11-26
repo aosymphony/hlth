@@ -94,6 +94,11 @@ pub struct Thresholds {
     pub fm_manifest_fail_days: f64,
     /// a capsule's last content sync is older than this many hours = warn
     pub fm_capsule_sync_warn_h: f64,
+    /// failed units that are not AO's concern: names or globs, never reported
+    pub failed_units_ignore: Vec<String>,
+    /// the estate's CA bundle (PEM): trusted by every certificate check
+    /// beside the system store and a connection's own `ca_file`
+    pub tls_ca_bundle: String,
 }
 
 impl Default for Thresholds {
@@ -130,6 +135,8 @@ impl Default for Thresholds {
             fm_manifest_warn_days: 30.0,
             fm_manifest_fail_days: 7.0,
             fm_capsule_sync_warn_h: 48.0,
+            failed_units_ignore: Vec::new(),
+            tls_ca_bundle: String::new(),
         }
     }
 }
@@ -169,7 +176,17 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_FM_MANIFEST_WARN_DAYS", "hlth.foreman.manifest-warn-days"),
     ("AO_HLTH_FM_MANIFEST_FAIL_DAYS", "hlth.foreman.manifest-fail-days"),
     ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "hlth.foreman.capsule-sync-warn-hours"),
+    ("AO_HLTH_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
+    ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
 ];
+
+/// The settings whose value is text, not a number.
+pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_FAILED_UNITS_IGNORE", "AO_HLTH_TLS_CA_BUNDLE"];
+
+/// A list setting's value: names separated by commas or blanks.
+pub fn split_list(raw: &str) -> Vec<String> {
+    raw.split(|c: char| c == ',' || c.is_whitespace()).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+}
 
 impl Thresholds {
     /// The thresholds from `NAME=value` pairs (the env file, then the
@@ -180,6 +197,21 @@ impl Thresholds {
         let mut t = Thresholds::default();
         for (name, _) in SETTINGS {
             let Some(raw) = pairs.get(*name).map(|v| v.trim()).filter(|v| !v.is_empty()) else { continue };
+            match *name {
+                "AO_HLTH_FAILED_UNITS_IGNORE" => {
+                    // `none` (the catalogue's default: a text setting is never empty) = no unit ignored
+                    t.failed_units_ignore = if raw.eq_ignore_ascii_case("none") { Vec::new() } else { split_list(raw) };
+                    continue;
+                }
+                "AO_HLTH_TLS_CA_BUNDLE" => {
+                    if !raw.starts_with('/') {
+                        return Err(format!("{name}={raw}: must be an absolute path"));
+                    }
+                    t.tls_ca_bundle = raw.to_string();
+                    continue;
+                }
+                _ => {}
+            }
             let num: f64 = raw.parse().map_err(|_| format!("{name}={raw}: not a number"))?;
             if !num.is_finite() || num < 0.0 {
                 return Err(format!("{name}={raw}: must be a number ≥ 0"));
@@ -370,17 +402,30 @@ pub struct NodeAdapter {
     pub failed_units: bool,
     #[serde(default = "yes")]
     pub time_sync: bool,
+    /// the software RAID arrays (/proc/mdstat): a missing or faulty member,
+    /// a resync; the file system on an array joins the disk checks
+    #[serde(default = "yes")]
+    pub md: bool,
+    /// where the arrays are read (default /proc/mdstat; a recorded copy
+    /// stands in for a test — `mdadm --detail` is then not asked)
+    #[serde(default = "default_mdstat")]
+    pub mdstat: String,
 }
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, md: true, mdstat: default_mdstat() }
     }
 }
 
 fn yes() -> bool {
     true
 }
+fn default_mdstat() -> String {
+    MDSTAT.into()
+}
+/// The kernel's list of the software RAID arrays.
+pub const MDSTAT: &str = "/proc/mdstat";
 fn default_disks() -> Vec<String> {
     vec!["/".into(), "/home".into(), "/dat".into()]
 }
@@ -679,6 +724,12 @@ mod tests {
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_FAIL_PCT", "-1")])).is_err());
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_HOLD_FAIL", "1.5")])).unwrap_err().contains("whole"));
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_FAIL_PCT", "30")])).unwrap_err().contains("disk"));
+        // the text settings: a list, an absolute path
+        let t = Thresholds::from_pairs(&pairs(&[("AO_HLTH_FAILED_UNITS_IGNORE", "yggdrasil.service, pmlogger_farm.service ao-lab-*"), ("AO_HLTH_TLS_CA_BUNDLE", "/etc/ao/ca.pem")])).unwrap();
+        assert_eq!(t.failed_units_ignore, ["yggdrasil.service", "pmlogger_farm.service", "ao-lab-*"]);
+        assert_eq!(t.tls_ca_bundle, "/etc/ao/ca.pem");
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_TLS_CA_BUNDLE", "ca.pem")])).unwrap_err().contains("absolute"));
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_FAILED_UNITS_IGNORE", "none")])).unwrap().failed_units_ignore.is_empty());
     }
 
     #[test]
@@ -716,7 +767,16 @@ mod tests {
         let ours: Vec<(String, String)> = SETTINGS.iter().map(|(e, k)| (e.to_string(), k.to_string())).collect();
         assert_eq!(declared, ours);
         // every declared default is the code's default
-        let pairs: BTreeMap<String, String> = cat["settings"].as_sequence().unwrap().iter().map(|s| (s["env"].as_str().unwrap().to_string(), format!("{}", s["default"].as_i64().unwrap()))).collect();
+        let pairs: BTreeMap<String, String> = cat["settings"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                let env = s["env"].as_str().unwrap().to_string();
+                let v = if TEXT_SETTINGS.contains(&env.as_str()) { s["default"].as_str().expect("a text setting's default is text").to_string() } else { format!("{}", s["default"].as_i64().unwrap()) };
+                (env, v)
+            })
+            .collect();
         assert_eq!(Thresholds::from_pairs(&pairs).unwrap(), Thresholds::default());
     }
 

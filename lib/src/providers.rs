@@ -851,9 +851,11 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
             Ok(v) if reached || ep.is_none() => {
                 let mut cfg = probes::token_header(&auth, &v, &user);
                 // a provider's own CA (a Katello CA, a private PKI): the login call
-                // verifies against it, as the tls check does (found live: without
-                // it a self-signed chain is no answer)
-                cfg.push_str(&curl_cacert(&i.ca_file));
+                // verifies against it beside the system's store, as the tls check
+                // does (found live: without it a self-signed chain is no answer;
+                // with it alone a public chain is none)
+                let trust = probes::Trust::new(&[&i.ca_file, &t.tls_ca_bundle]);
+                cfg.push_str(&curl_cacert(&trust.bundle()));
                 let h = exec::get(&url, limit, Some(&cfg));
                 out.push(login_check(i, &url, h.code, h.error.as_deref()));
             }

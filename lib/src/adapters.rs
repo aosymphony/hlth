@@ -60,13 +60,184 @@ pub fn parse_timedatectl(text: &str) -> Option<bool> {
     text.lines().find_map(|l| l.trim().strip_prefix("NTPSynchronized=")).map(|v| v.trim() == "yes")
 }
 
+/// ONE SOFTWARE RAID ARRAY of `/proc/mdstat`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MdArray {
+    /// the kernel name (`md127`)
+    pub name: String,
+    /// `active`, `inactive` (`active (read-only)` = active)
+    pub state: String,
+    /// `raid1`, `raid5` … (empty for an inactive array)
+    pub level: String,
+    /// the members with their flags: `nvme1n1[1]`, `sdb[2](F)`
+    pub members: Vec<String>,
+    /// `[n/m]`: the devices the array has, the ones working (None: no redundancy shown — raid0, linear)
+    pub devices: Option<(u32, u32)>,
+    /// `[UU]`, `[U_]`
+    pub map: String,
+    /// a sync running or waiting: (`resync` | `recovery` | `reshape` | `check` | `repair`, its progress — `12.6%`, `DELAYED`, `PENDING`)
+    pub sync: Option<(String, String)>,
+}
+
+impl MdArray {
+    /// The members marked faulty (`(F)`).
+    pub fn faulty(&self) -> Vec<String> {
+        self.members.iter().filter(|m| m.ends_with("(F)")).map(|m| m.split('[').next().unwrap_or(m).to_string()).collect()
+    }
+    /// Fewer members working than the array has (`[2/1]`, `[U_]`), or a faulty one.
+    pub fn degraded(&self) -> bool {
+        self.devices.is_some_and(|(n, m)| m < n) || self.map.contains('_') || !self.faulty().is_empty()
+    }
+}
+
+/// `/proc/mdstat` → its arrays.
+pub fn parse_mdstat(text: &str) -> Vec<MdArray> {
+    let mut out: Vec<MdArray> = Vec::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some((name, rest)) = l.split_once(" : ").filter(|(n, _)| n.starts_with("md") && !n.contains(' ')) {
+            let mut w = rest.split_whitespace().peekable();
+            let state = w.next().unwrap_or("").to_string();
+            // `active (read-only)`, `active (auto-read-only)`
+            while w.peek().is_some_and(|x| x.starts_with('(')) {
+                w.next();
+            }
+            let mut a = MdArray { name: name.trim().to_string(), state, ..Default::default() };
+            for x in w {
+                if a.level.is_empty() && a.state == "active" && !x.contains('[') {
+                    a.level = x.to_string();
+                } else {
+                    a.members.push(x.to_string());
+                }
+            }
+            out.push(a);
+            continue;
+        }
+        let Some(a) = out.last_mut() else { continue };
+        if !line.starts_with(char::is_whitespace) {
+            continue;
+        }
+        if l.contains(" blocks") {
+            for tok in l.split_whitespace() {
+                if let Some(inner) = tok.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+                    if let Some((n, m)) = inner.split_once('/') {
+                        if let (Ok(n), Ok(m)) = (n.parse(), m.parse()) {
+                            a.devices = Some((n, m));
+                        }
+                    } else if !inner.is_empty() && inner.chars().all(|c| c == 'U' || c == '_') {
+                        a.map = tok.to_string();
+                    }
+                }
+            }
+        }
+        for kind in ["resync", "recovery", "reshape", "check", "repair"] {
+            // `[==>....]  recovery = 12.6% (…)` · `resync=DELAYED` · `resync=PENDING`
+            if let Some(pos) = l.find(kind) {
+                let after = l[pos + kind.len()..].trim_start();
+                if let Some(v) = after.strip_prefix('=') {
+                    let v = v.split_whitespace().next().unwrap_or("").to_string();
+                    a.sync = Some((kind.to_string(), v));
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `mdadm --detail <dev>` (root only; read when the agent may) → (State, Failed Devices).
+pub fn parse_mdadm_detail(text: &str) -> Option<(String, u32)> {
+    let get = |k: &str| text.lines().find_map(|l| l.trim().strip_prefix(k).map(|r| r.trim_start_matches([' ', ':']).trim().to_string()));
+    let state = get("State")?;
+    let failed = get("Failed Devices").and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some((state, failed))
+}
+
+/// One check per array (`md:<name>`): degraded (a member missing or faulty)
+/// or inactive = fail; a resync, a reshape or a rebuild waiting = warn; the
+/// weekly scrub (`check`, `repair`) = pass, said; else pass. `detail`: what
+/// `mdadm --detail` said, when it was readable.
+pub fn md_check(a: &MdArray, detail: Option<&(String, u32)>) -> Check {
+    let mut s = Status::Pass;
+    let mut o = format!("{}: {} {}", a.name, a.state, if a.level.is_empty() { "-" } else { &a.level });
+    if let Some((n, m)) = a.devices {
+        o.push_str(&format!(", {m} of {n} members working"));
+    }
+    if !a.map.is_empty() {
+        o.push_str(&format!(" {}", a.map));
+    }
+    if a.state != "active" {
+        s = Status::Fail;
+        o.push_str(" — the array is not active");
+    }
+    let faulty = a.faulty();
+    if !faulty.is_empty() {
+        o.push_str(&format!(" — faulty: {}", faulty.join(", ")));
+    }
+    if a.degraded() {
+        s = Status::Fail;
+        o.push_str(" — DEGRADED: one more disk failure loses data (docs: local-mirror.md §5)");
+    }
+    match &a.sync {
+        Some((k, p)) if k == "check" || k == "repair" => o.push_str(&format!(" — scrub ({k}) {p}")),
+        Some((k, p)) => {
+            s = s.max(Status::Warn);
+            o.push_str(&format!(" — {k} {p}"));
+        }
+        None => {}
+    }
+    if let Some((state, failed)) = detail {
+        o.push_str(&format!("; mdadm: state {state}, {failed} failed device(s)"));
+        if *failed > 0 || state.contains("degraded") || state.contains("FAILED") {
+            s = Status::Fail;
+        } else if state.contains("resyncing") || state.contains("recovering") || state.contains("reshaping") {
+            s = s.max(Status::Warn);
+        }
+    }
+    let v = a.devices.map(|(_, m)| m as u64).unwrap_or(a.members.len() as u64);
+    Check::new("node", &format!("md:{}", a.name), s, "command", "/proc/mdstat").value(v, "members").output(o)
+}
+
+/// `/proc/self/mountinfo` → the mount points of a file system on an md
+/// array (the array's root mounted; bind mounts of a subtree left out).
+pub fn md_mounts(mountinfo: &str, arrays: &[MdArray]) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in mountinfo.lines() {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let Some(sep) = f.iter().position(|x| *x == "-") else { continue };
+        let (Some(root), Some(target), Some(source)) = (f.get(3), f.get(4), f.get(sep + 2)) else { continue };
+        let dev = source.trim_start_matches("/dev/").trim_start_matches("md/");
+        if *root == "/" && arrays.iter().any(|a| a.name == dev) && !out.iter().any(|t| t == target) {
+            out.push(target.to_string());
+        }
+    }
+    out
+}
+
 pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
     if !a.enabled {
         return Vec::new();
     }
     let mut out = Vec::new();
-    for d in &a.disks {
+    let arrays = if a.md { std::fs::read_to_string(&a.mdstat).map(|x| parse_mdstat(&x)).unwrap_or_default() } else { Vec::new() };
+    let mut disks = a.disks.clone();
+    for m in md_mounts(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default(), &arrays) {
+        if !disks.contains(&m) {
+            disks.push(m);
+        }
+    }
+    for d in &disks {
         out.extend(probes::disk("node", d, t));
+    }
+    for arr in &arrays {
+        // mdadm --detail answers root only; the agent tries, and goes by /proc/mdstat without it
+        let detail = if a.mdstat == config::MDSTAT {
+            let o = exec::run(&exec::argv(&["mdadm", "--detail", &format!("/dev/{}", arr.name)]), None, limit(t));
+            if o.ok() { parse_mdadm_detail(&o.stdout) } else { None }
+        } else {
+            None
+        };
+        out.push(md_check(arr, detail.as_ref()));
     }
     out.push(memory_check(std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(parse_meminfo), t));
     let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
@@ -74,7 +245,7 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
     if a.failed_units {
         let o = exec::run(&exec::argv(&["systemctl", "--failed", "--plain", "--no-legend", "--no-pager"]), None, limit(t));
         if o.ok() {
-            out.extend(failed_unit_checks(&parse_failed_units(&o.stdout)));
+            out.extend(failed_unit_checks(&parse_failed_units(&o.stdout), &t.failed_units_ignore));
         } else {
             out.push(Check::new("node", "failed-units", Status::Warn, "unit", "systemctl --failed").output(format!("not readable: {}", o.why())));
         }
@@ -112,13 +283,17 @@ pub fn load_check(load5: Option<f64>, cpus: usize, t: &Thresholds) -> Check {
 }
 
 /// One fail per failed unit (`failed-unit:<name>`), else one pass. The
-/// allow-list decides which of them are known and accepted.
-pub fn failed_unit_checks(units: &[String]) -> Vec<Check> {
+/// allow-list decides which of them are known and accepted; `ignore`
+/// (setting hlth.node.failed-units.ignore: names or globs) are units that
+/// are not AO's concern — named in the summary, no check of their own.
+pub fn failed_unit_checks(all: &[String], ignore: &[String]) -> Vec<Check> {
+    let (ignored, units): (Vec<String>, Vec<String>) = all.iter().cloned().partition(|u| ignore.iter().any(|p| crate::allow::glob(p, u)));
+    let also = if ignored.is_empty() { String::new() } else { format!(" (ignored by hlth.node.failed-units.ignore: {})", ignored.join(", ")) };
     if units.is_empty() {
-        return vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(0, "units").output("no failed unit")];
+        return vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(0, "units").output(format!("no failed unit{also}"))];
     }
-    let mut out = vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(units.len() as u64, "units").output(format!("{} failed unit(s): {}", units.len(), units.join(", ")))];
-    for u in units {
+    let mut out = vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(units.len() as u64, "units").output(format!("{} failed unit(s): {}{also}", units.len(), units.join(", ")))];
+    for u in &units {
         out.push(Check::new("node", &format!("failed-unit:{u}"), Status::Fail, "unit", u).output(format!("{u} is failed")));
     }
     out
@@ -533,6 +708,77 @@ mod tests {
         exec::Output { code: Some(1), stderr: "timed out".into(), ..Default::default() }
     }
 
+    const MD: &str = "../specs/test/cli/fixtures/md";
+    fn md(name: &str) -> String {
+        std::fs::read_to_string(format!("{}/{MD}/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    #[test]
+    fn mdstat_clean_degraded_resync() {
+        let clean = parse_mdstat(&md("clean.mdstat"));
+        assert_eq!(clean.len(), 1);
+        assert_eq!((clean[0].name.as_str(), clean[0].state.as_str(), clean[0].level.as_str()), ("md127", "active", "raid1"));
+        assert_eq!((clean[0].devices, clean[0].map.as_str(), clean[0].sync.clone()), (Some((2, 2)), "[UU]", None));
+        let c = md_check(&clean[0], None);
+        assert_eq!((c.check.as_str(), c.status), ("md:md127", Status::Pass));
+        assert!(c.output.contains("2 of 2 members working [UU]"), "{}", c.output);
+
+        let deg = parse_mdstat(&md("degraded.mdstat"));
+        assert!(deg[0].degraded());
+        assert_eq!(deg[0].faulty(), ["nvme1n1"]);
+        let c = md_check(&deg[0], None);
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.output.contains("DEGRADED") && c.output.contains("faulty: nvme1n1"), "{}", c.output);
+
+        let rs = parse_mdstat(&md("resync.mdstat"));
+        assert_eq!(rs[0].sync, Some(("resync".into(), "9.4%".into())));
+        let c = md_check(&rs[0], None);
+        assert_eq!(c.status, Status::Warn, "{}", c.output);
+        assert!(c.output.contains("resync 9.4%"));
+
+        // a rebuild onto a new member: the array is still degraded
+        let rc = parse_mdstat(&md("recovery.mdstat"));
+        assert_eq!(rc[0].sync, Some(("recovery".into(), "17.3%".into())));
+        assert_eq!(md_check(&rc[0], None).status, Status::Fail);
+
+        // the weekly scrub is no finding; an inactive array is
+        let ck = parse_mdstat(&md("check.mdstat"));
+        assert_eq!(ck.len(), 2);
+        let c = md_check(&ck[0], None);
+        assert_eq!(c.status, Status::Pass, "{}", c.output);
+        assert!(c.output.contains("scrub (check) 52.0%"));
+        assert_eq!((ck[1].state.as_str(), md_check(&ck[1], None).status), ("inactive", Status::Fail));
+
+        // resync=DELAYED, no arrays, garbage
+        let d = parse_mdstat("md1 : active raid1 sda1[0] sdb1[1]\n      1000 blocks [2/2] [UU]\n        resync=DELAYED\n");
+        assert_eq!(d[0].sync, Some(("resync".into(), "DELAYED".into())));
+        assert!(parse_mdstat("Personalities : \nunused devices: <none>\n").is_empty());
+        assert!(parse_mdstat("garbage").is_empty());
+    }
+
+    #[test]
+    fn mdadm_detail_escalates() {
+        let d = parse_mdadm_detail(&md("mdadm-detail-degraded.txt")).unwrap();
+        assert_eq!(d, ("clean, degraded".to_string(), 1));
+        // mdstat looks clean, mdadm knows better
+        let clean = parse_mdstat(&md("clean.mdstat"));
+        assert_eq!(md_check(&clean[0], Some(&d)).status, Status::Fail);
+        assert_eq!(md_check(&clean[0], Some(&("clean".into(), 0))).status, Status::Pass);
+        assert_eq!(md_check(&clean[0], Some(&("active, resyncing".into(), 0))).status, Status::Warn);
+        assert!(parse_mdadm_detail("mdadm: must be super-user to perform this action").is_none());
+    }
+
+    #[test]
+    fn md_mounts_find_the_array_root_not_its_binds() {
+        let arrays = parse_mdstat(&md("clean.mdstat"));
+        let mi = "29 1 253:0 / / rw,relatime shared:1 - xfs /dev/mapper/rhel-root rw\n\
+                  97 29 9:127 / /srv/local rw,noatime shared:50 - xfs /dev/md127 rw\n\
+                  98 29 9:127 /ceph/f/mon.ao02 /var/lib/ceph/f/mon.ao02 rw,noatime shared:50 - xfs /dev/md127 rw\n\
+                  99 29 9:126 / /other rw - xfs /dev/md126 rw\n";
+        assert_eq!(md_mounts(mi, &arrays), ["/srv/local"]);
+        assert!(md_mounts(mi, &[]).is_empty());
+    }
+
     #[test]
     fn node_parsers() {
         assert_eq!(parse_meminfo("MemTotal: 1000 kB\nMemFree: 10 kB\nMemAvailable: 250 kB\n"), Some(25.0));
@@ -560,10 +806,20 @@ mod tests {
         assert_eq!(load_check(Some(24.0), 8, &t()).status, Status::Warn);
         assert_eq!(load_check(Some(40.0), 8, &t()).status, Status::Fail);
         assert_eq!(load_check(None, 8, &t()).status, Status::Fail);
-        let f = failed_unit_checks(&["pmlogger_farm.service".into()]);
+        let f = failed_unit_checks(&["pmlogger_farm.service".into()], &[]);
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].status, Status::Fail);
-        assert_eq!(failed_unit_checks(&[])[0].status, Status::Pass);
+        assert_eq!(failed_unit_checks(&[], &[])[0].status, Status::Pass);
+        // hlth.node.failed-units.ignore: names or globs, named in the summary, no check of their own
+        let units: Vec<String> = ["yggdrasil.service", "pmlogger_farm.service", "ao-lab-expose-18006.socket"].iter().map(|u| u.to_string()).collect();
+        let f = failed_unit_checks(&units, &["yggdrasil.service".into(), "ao-lab-*".into()]);
+        assert_eq!(f.len(), 2, "{f:?}");
+        assert_eq!(f[1].check, "failed-unit:pmlogger_farm.service");
+        assert!(f[0].output.contains("ignored by hlth.node.failed-units.ignore: yggdrasil.service, ao-lab-expose-18006.socket"), "{}", f[0].output);
+        let all = failed_unit_checks(&units, &["*".into()]);
+        assert_eq!((all.len(), all[0].status), (1, Status::Pass));
+        // a pattern that names nothing hides nothing
+        assert_eq!(failed_unit_checks(&units, &["nginx.service".into()]).len(), 4);
         assert_eq!(clock_check(Some((3.0, true)), &t()).status, Status::Pass);
         assert_eq!(clock_check(Some((3000.0, true)), &t()).status, Status::Fail);
         assert_eq!(clock_check(None, &t()).status, Status::Warn);

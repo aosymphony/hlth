@@ -1,0 +1,70 @@
+# AO workflow — scenario: disk-health
+#
+# THE NODE'S DRIVES, THROUGH THE KIT'S HELPER: `aoex hlth check --class
+# request` runs the check disk-health — the real helper
+# specs/deploy/host/ao-blk-health-read in its test mode (an ordinary
+# account: AO_BLK_HEALTH_READ_PATH puts the stand-ins first) through a
+# stand-in `sudo -n`; the stand-in smartctl answers a worn NVMe drive (SMART
+# FAILED, critical warning 4, 87 % used) and a SATA disk (2 offline
+# uncorrectable, 3 pending sectors), the stand-in multipath a map with a
+# failed path and a map with one active path — written from smartmontools'
+# and device-mapper-multipath's documented formats (no such drive in the
+# lab). The first run records the baseline ($AO_DATA/hlth/disk-health.json)
+# and fails on the NVMe drive and the failed path; a baseline below today's
+# media errors (an operator's older record) is a GROWTH: fail, and the run
+# does not raise it. A helper that is not installed is warn (exit 1), a
+# refused sudo is warn.
+name: disk-health
+description: |-
+  Scenario: hlth check --class request — check disk-health through the kit's read-only helper (test mode, stand-in smartctl, multipath and sudo): SMART FAILED, an NVMe critical warning and a failed multipath path fail (exit 2), a map with one active path warn; the baseline is recorded at the first reading and a media-error growth beyond it fails and stays; a helper not installed and a refused sudo are warn (exit 1).
+runner: shell
+variables:
+  WORK: ''      # the scratch for the captures. Required.
+  FIXTURES: ''  # the committed fixtures (blk/: the stand-ins and their answers). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single-fake
+audience: quick
+tasks:
+- name: drives-judged
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false, disk_health_helper: %s}\nsecrets: {enabled: false}\n' "$_repo/specs/deploy/host/ao-blk-health-read" > "${AO_HOME}/config/hlth/hlth.yaml";
+    export AO_BLK_HEALTH_READ_PATH="${FIXTURES}/blk" AO_BLK_HEALTH_READ_MPCONF="${FIXTURES}/blk/scan.txt";
+    rc=0; env PATH="${FIXTURES}/blk:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/c1.json" || rc=$?; test "$rc" -eq 2 || { echo "exit $rc"; cat "${WORK}/c1.json"; exit 1; };
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["checks"];
+    assert v["status"]=="fail", v["status"];
+    s=c["node:disk-health"][0]; assert s["status"]=="fail" and s["observedValue"]==2 and "2 multipath map(s)" in s["output"], s;
+    n=c["node:disk-health:/dev/nvme0"][0]; assert n["status"]=="fail" and "FAILED" in n["output"] and "critical warning 4" in n["output"] and "87 % used" in n["output"], n;
+    a=c["node:disk-health:/dev/sda [SAT]"][0]; assert a["status"]=="warn" and "3 pending" in a["output"], a;
+    assert c["node:disk-health:mp:mpatha"][0]["status"]=="fail", c["node:disk-health:mp:mpatha"];
+    assert c["node:disk-health:mp:mpathb"][0]["status"]=="warn"' "${WORK}/c1.json";
+    python3 -c 'import json,sys; b=json.load(open(sys.argv[1]))["drives"]; assert b["SIN0002"]["media_errors"]==2 and b["SIN0001"]["media_errors"]==12, b' "${AO_DATA}/hlth/disk-health.json"
+- name: growth-stays
+  depends_on: [drives-judged]
+  command: >-
+    set -e; export AO_BLK_HEALTH_READ_PATH="${FIXTURES}/blk" AO_BLK_HEALTH_READ_MPCONF="${FIXTURES}/blk/scan.txt";
+    python3 -c 'import json,sys; p=sys.argv[1]; b=json.load(open(p)); b["drives"]["SIN0002"]["media_errors"]=0; json.dump(b,open(p,"w"))' "${AO_DATA}/hlth/disk-health.json";
+    for run in 1 2; do rc=0; env PATH="${FIXTURES}/blk:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/g$run.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["checks"]["node:disk-health:/dev/sda [SAT]"][0]; assert a["status"]=="fail" and "media errors grew from 0 to 2" in a["output"], a' "${WORK}/g$run.json"; done;
+    python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["drives"]["SIN0002"]["media_errors"]==0' "${AO_DATA}/hlth/disk-health.json"
+- name: helper-missing-or-refused
+  depends_on: [growth-stays]
+  command: >-
+    set -e;
+    printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false, disk_health_helper: /nonexistent/ao-blk-health-read}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/m.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:disk-health"][0]; assert s["status"]=="warn" and "not installed" in s["output"], s' "${WORK}/m.json";
+    mkdir -p "${WORK}/nosudo"; printf '#!/bin/sh\necho "sudo: a password is required" >&2; exit 1\n' > "${WORK}/nosudo/sudo"; chmod +x "${WORK}/nosudo/sudo";
+    printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false, disk_health_helper: %s}\nsecrets: {enabled: false}\n' "$_repo/specs/deploy/host/ao-blk-health-read" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; env PATH="${WORK}/nosudo:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/r.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:disk-health"][0]; assert s["status"]=="warn" and "password is required" in s["output"], s' "${WORK}/r.json"
+edges:
+- from: drives-judged
+  to: growth-stays
+- from: growth-stays
+  to: helper-missing-or-refused

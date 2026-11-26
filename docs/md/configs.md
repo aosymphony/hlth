@@ -17,7 +17,7 @@ topic: configs
 | `node` | this node's name (default: the short host name) |
 | `listen` | the agent's address (default `0.0.0.0:7899`) |
 | `peers` | the other nodes' agents (`name=host:port`) — each is asked every cheap interval |
-| `node_adapter` | `disks`, `failed_units`, `time_sync`; `enabled: false` leaves the node out |
+| `node_adapter` | `disks`, `failed_units`, `time_sync`, `disk_health` (default on: the drives' SMART / NVMe health and multipath paths, check `disk-health`) and `disk_health_helper` (default `/usr/local/libexec/ao-blk-health-read`, installed with its sudoers drop-in by the node kit's `fleet/nodes/install/blk-health-ro.sh`); `enabled: false` leaves the node out |
 | `ceph` | `ceph health`, the monitor quorum, the OSDs (`command`: the prefix, e.g. `cephadm shell -- ceph`) |
 | `formations` | each pg_auto_failover formation (`default`, `apps`): monitor, primary, standbys, pooler |
 | `keycloak` | every node's `/health/ready` |
@@ -55,6 +55,7 @@ topic: configs
 - The settings `hlth.*` (groups resources and providers, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
 - The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
+- `$AO_DATA/hlth/disk-health.json` is the drives' baseline (media errors and reallocated sectors per serial number, recorded at a drive's first reading, never raised by a run): deleting a drive's entry acknowledges a growth — the next run records the drive anew.
 
 ## allow.yaml — known and accepted
 

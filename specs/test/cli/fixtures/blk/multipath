@@ -1,0 +1,6 @@
+#!/bin/sh
+# STAND-IN for multipath (device-mapper-multipath) in the scenario
+# disk-health: `multipath -ll` answers multipath-ll.txt (the format Red Hat's
+# "Configuring device mapper multipath", RHEL 9, shows); nothing else.
+[ "$*" = "-ll" ] || { echo "multipath stand-in: refused: $*" >&2; exit 1; }
+cat "$(dirname "$0")/multipath-ll.txt"

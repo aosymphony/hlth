@@ -8,6 +8,7 @@
 # against a stand-in rather than the real component.
 alerts-to-notifier  single-fake  wf/alerts-to-notifier.yaml
 check-probes        single       wf/check-probes.yaml
+disk-health         single-fake  wf/disk-health.yaml
 explain-fail        single       wf/explain-fail.yaml
 orcharhino-health   single-fake  wf/orcharhino-health.yaml
 provider-health     single-fake  wf/provider-health.yaml

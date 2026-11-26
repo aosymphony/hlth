@@ -507,3 +507,35 @@ settings:
     examples:
       - { value: 48, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.disk-health.wear-warn-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_BLK_WEAR_WARN_PCT
+    label: drive wear warn above %
+    type: int
+    min: 0
+    max: 255
+    default: 80
+    help: >-
+      A drive's percentage used (the NVMe health log's estimate of its life consumed) above which the disk-health check is warn.
+    examples:
+      - { value: 80, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.disk-health.wear-fail-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_BLK_WEAR_FAIL_PCT
+    label: drive wear fail above %
+    type: int
+    min: 0
+    max: 255
+    default: 100
+    help: >-
+      A drive's percentage used above which the disk-health check is fail (the drive has reached its rated endurance); at least the warn level.
+    examples:
+      - { value: 100, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]

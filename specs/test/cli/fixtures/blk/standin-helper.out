@@ -1,0 +1,42 @@
+ao-blk-health-read 1
+@@hostname
+db1
+@@dev /dev/nvme0 nvme
+{"json_format_version":[1,0],"smartctl":{"version":[7,4],"argv":["smartctl","-n","standby","-j","-a","-d","nvme","/dev/nvme0"],"exit_status":8},
+ "device":{"name":"/dev/nvme0","info_name":"/dev/nvme0","type":"nvme","protocol":"NVMe"},
+ "model_name":"STANDIN NVME 3.84TB","serial_number":"SIN0001","firmware_version":"1.0",
+ "smart_support":{"available":true,"enabled":true},
+ "smart_status":{"passed":false,"nvme":{"value":4}},
+ "nvme_smart_health_information_log":{"critical_warning":4,"temperature":52,"available_spare":5,"available_spare_threshold":10,"percentage_used":87,"power_on_hours":41000,"media_errors":12,"num_err_log_entries":40},
+ "temperature":{"current":52},"power_on_time":{"hours":41000}}
+@@dev /dev/sda sat
+{"json_format_version":[1,0],"smartctl":{"version":[7,4],"argv":["smartctl","-n","standby","-j","-a","-d","sat","/dev/sda"],"exit_status":0},
+ "device":{"name":"/dev/sda","info_name":"/dev/sda [SAT]","type":"sat","protocol":"ATA"},
+ "model_name":"STANDIN SATA SSD 960GB","serial_number":"SIN0002",
+ "smart_support":{"available":true,"enabled":true},
+ "smart_status":{"passed":true},
+ "ata_smart_attributes":{"revision":1,"table":[
+  {"id":5,"name":"Reallocated_Sector_Ct","value":100,"worst":100,"thresh":10,"raw":{"value":8,"string":"8"}},
+  {"id":9,"name":"Power_On_Hours","value":95,"worst":95,"thresh":0,"raw":{"value":22000,"string":"22000"}},
+  {"id":194,"name":"Temperature_Celsius","value":67,"worst":55,"thresh":0,"raw":{"value":33,"string":"33"}},
+  {"id":197,"name":"Current_Pending_Sector","value":100,"worst":100,"thresh":0,"raw":{"value":3,"string":"3"}},
+  {"id":198,"name":"Offline_Uncorrectable","value":100,"worst":100,"thresh":0,"raw":{"value":2,"string":"2"}}]},
+ "temperature":{"current":33},"power_on_time":{"hours":22000}}
+@@nvme /dev/nvme1
+{"critical_warning":0,"temperature":314,"avail_spare":100,"spare_thresh":10,"percent_used":20,"power_on_hours":9000,"media_errors":0,"num_err_log_entries":0}
+@@multipath
+mpatha (3600a098038303634762b4d4f2f6c6d41) dm-2 NETAPP,LUN C-Mode
+size=500G features='3 queue_if_no_path pg_init_retries 50' hwhandler='1 alua' wp=rw
+|-+- policy='service-time 0' prio=50 status=active
+| |- 1:0:0:1 sdc 8:32  active ready running
+| `- 2:0:0:1 sde 8:64  active ready running
+`-+- policy='service-time 0' prio=10 status=enabled
+  |- 1:0:1:1 sdd 8:48  active ready running
+  `- 2:0:1:1 sdf 8:80  failed faulty running
+mpathb (3600a098038303634762b4d4f2f6c6d42) dm-3 NETAPP,LUN C-Mode
+size=1.0T features='3 queue_if_no_path pg_init_retries 50' hwhandler='1 alua' wp=rw
+|-+- policy='service-time 0' prio=50 status=active
+| `- 1:0:0:2 sdg 8:96  active ready running
+`-+- policy='service-time 0' prio=10 status=enabled
+  `- 2:0:0:2 sdh 8:112 active ghost running
+@@end

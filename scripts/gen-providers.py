@@ -46,9 +46,9 @@ def login(ctype, call):
 # (provider, title, vendor, class, subclass, also, what hlth does with it, supports, connections, [contributions])
 P = [
     ("linux", "Linux (the local POSIX shell)", "the Linux and GNU projects", "workload", "hosts", [],
-     "the node AO runs on — its disks, inodes, memory, load, failed units and time sync", [], [], [
+     "the node AO runs on — its disks, inodes, memory, load, failed units, time sync and its drives' health", [], [], [
         (ADAPTER, "node", L, ["check"], T, "partial",
-         "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), the parsers are unit-tested on recorded output"),
+         "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl), the drives' SMART / NVMe health and multipath paths through the node kit's read-only helper ao-blk-health-read (`sudo -n`; check disk-health, a baseline per drive); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), disk-health runs the real helper in its test mode over stand-in smartctl, multipath and sudo (scenario disk-health) and its parser is unit-tested on the helper's output recorded on a lab node"),
     ]),
     ("ceph", "Ceph", "the Ceph project", "storage", "object", [],
      "the Ceph cluster under AO — its health, monitor quorum and OSDs", [], [],

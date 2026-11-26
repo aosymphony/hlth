@@ -180,6 +180,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             }
         }
         Cost::Request => {
+            if cfg.node_adapter.enabled && cfg.node_adapter.disk_health {
+                out.extend(crate::blk::disk_health(&cfg.node_adapter.disk_health_helper, &roots.state_dir(), t));
+            }
             if let Some(k) = &cfg.keycloak {
                 out.extend(adapters::keycloak(k, t));
             }

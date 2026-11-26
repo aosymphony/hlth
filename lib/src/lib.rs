@@ -10,6 +10,7 @@
 //! - [`adapters`] — native signals translated: node, Ceph, pg_auto_failover, Keycloak,
 //!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
 //! - [`blk`] — the node's drives: SMART / NVMe health and multipath paths through the kit's read-only helper
+//! - [`ibsm`] — the InfiniBand subnet manager the node's active InfiniBand ports see, through the kit's read-only helper
 //! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
 //! - [`allow`] — known and accepted (the allow-list per estate)
 //! - [`events`] — a published change as an event through ntfr to Alertmanager
@@ -23,6 +24,7 @@ pub mod adapters;
 pub mod agent;
 pub mod allow;
 pub mod blk;
+pub mod ibsm;
 pub mod check;
 pub mod config;
 pub mod events;

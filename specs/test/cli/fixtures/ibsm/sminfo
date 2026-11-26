@@ -1,0 +1,17 @@
+#!/bin/sh
+# STAND-IN for sminfo (infiniband-diags) in the scenario ib-sm: the helper
+# ao-ib-sm-read in its test mode finds it first in PATH. It answers the query
+# `-C <ca> -P <port>` with the line infiniband-diags prints (the form of
+# Oracle's published sminfo sample; the state numbers are sminfo(8)'s) — the
+# state is AO_TEST_SM_STATE (default 3, master); AO_TEST_SM_STATE=none: no SM
+# answers. It refuses anything else — above all -s, -p, -a (they SET the SM).
+# Only the master's label is of the published sample; the readers read the
+# state's number, never the label.
+case "$*" in
+  "-C "*" -P "*) ;;
+  *) echo "sminfo stand-in: refused: $*" >&2; exit 1 ;;
+esac
+st=${AO_TEST_SM_STATE:-3}
+[ "$st" = none ] && { echo "ibwarn: [1] mad_rpc: _do_madrpc failed; dport (Lid 1)" >&2; exit 1; }
+case "$st" in 0) l=SMINFO_NOTACT ;; 1) l=SMINFO_DISCOVER ;; 2) l=SMINFO_STANDBY ;; *) l=SMINFO_MASTER ;; esac
+echo "sminfo: sm lid 25 sm guid 0x21283a8620b0f0, activity count 25950 priority 13 state $st $l"

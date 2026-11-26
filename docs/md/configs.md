@@ -17,7 +17,7 @@ topic: configs
 | `node` | this node's name (default: the short host name) |
 | `listen` | the agent's address (default `0.0.0.0:7899`) |
 | `peers` | the other nodes' agents (`name=host:port`) — each is asked every cheap interval |
-| `node_adapter` | `disks`, `failed_units`, `time_sync`, `disk_health` (default on: the drives' SMART / NVMe health and multipath paths, check `disk-health`) and `disk_health_helper` (default `/usr/local/libexec/ao-blk-health-read`, installed with its sudoers drop-in by the node kit's `fleet/nodes/install/blk-health-ro.sh`); `enabled: false` leaves the node out |
+| `node_adapter` | `disks`, `failed_units`, `time_sync`, `disk_health` (default on: the drives' SMART / NVMe health and multipath paths, check `disk-health`) and `disk_health_helper` (default `/usr/local/libexec/ao-blk-health-read`, installed with its sudoers drop-in by the node kit's `fleet/nodes/install/blk-health-ro.sh`), `ib_sm` (default on: the InfiniBand subnet manager the node's active InfiniBand ports see, check `ib-sm`; no such port, no check), `ib_sm_helper` (default `/usr/local/libexec/ao-ib-sm-read`, installed with its drop-in by the kit's `fleet/nodes/install/ib-sm-ro.sh`) and `ib_sm_sysfs` (default `/sys/class/infiniband`); `enabled: false` leaves the node out |
 | `ceph` | `ceph health`, the monitor quorum, the OSDs (`command`: the prefix, e.g. `cephadm shell -- ceph`) |
 | `formations` | each pg_auto_failover formation (`default`, `apps`): monitor, primary, standbys, pooler |
 | `keycloak` | every node's `/health/ready` |

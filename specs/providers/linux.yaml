@@ -7,7 +7,7 @@
 provider: linux
 title: "Linux (the local POSIX shell)"
 vendor: "the Linux and GNU projects"
-what: "the node AO runs on — its disks, inodes, memory, load, failed units, time sync and its drives' health"
+what: "the node AO runs on — its disks, inodes, memory, load, failed units, time sync, its drives' health and its InfiniBand subnet manager"
 class: workload
 subclass: hosts
 version: 0.1.0
@@ -21,4 +21,4 @@ contributes:
     operations: [check]
     edition: tiny
     state: partial
-    note: "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl), the drives' SMART / NVMe health and multipath paths through the node kit's read-only helper ao-blk-health-read (`sudo -n`; check disk-health, a baseline per drive); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), disk-health runs the real helper in its test mode over stand-in smartctl, multipath and sudo (scenario disk-health) and its parser is unit-tested on the helper's output recorded on a lab node"
+    note: "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl), the drives' SMART / NVMe health and multipath paths through the node kit's read-only helper ao-blk-health-read (`sudo -n`; check disk-health, a baseline per drive), the InfiniBand subnet manager each active InfiniBand port sees through the kit's read-only helper ao-ib-sm-read (`sudo -n`, sminfo; check ib-sm); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), disk-health runs the real helper in its test mode over stand-in smartctl, multipath and sudo (scenario disk-health) and its parser is unit-tested on the helper's output recorded on a lab node, ib-sm runs the real helper in its test mode over stand-in sminfo, sysfs and sudo (scenario ib-sm; no InfiniBand in the lab)"

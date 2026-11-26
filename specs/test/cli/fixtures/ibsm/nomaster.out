@@ -1,0 +1,7 @@
+ao-ib-sm-read 1
+@@hostname
+hpc02
+@@port mlx5_0 1
+sminfo: sm lid 7 sm guid 0x0002c9030021f970, activity count 120 priority 5 state 2 SMINFO_STANDBY
+@@port mlx5_1 1
+@@end

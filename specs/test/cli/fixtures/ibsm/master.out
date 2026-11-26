@@ -1,0 +1,8 @@
+ao-ib-sm-read 1
+@@hostname
+hpc01
+@@port mlx5_0 1
+sminfo: sm lid 25 sm guid 0x21283a8620b0f0, activity count 25950 priority 13 state 3 SMINFO_MASTER
+@@port mlx5_1 1
+sminfo: sm lid 25 sm guid 0x21283a8620b0f0, activity count 25951 priority 13 state 3 SMINFO_MASTER
+@@end

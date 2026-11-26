@@ -387,11 +387,23 @@ pub struct NodeAdapter {
     /// the helper (default /usr/local/libexec/ao-blk-health-read)
     #[serde(default = "default_blk_helper")]
     pub disk_health_helper: String,
+    /// check ib-sm: the InfiniBand subnet manager every active InfiniBand
+    /// port of the node sees, through the node kit's read-only helper
+    /// (crate::ibsm); no InfiniBand port, no check
+    #[serde(default = "yes")]
+    pub ib_sm: bool,
+    /// the helper (default /usr/local/libexec/ao-ib-sm-read)
+    #[serde(default = "default_ib_sm_helper")]
+    pub ib_sm_helper: String,
+    /// where the node's InfiniBand devices are listed (default
+    /// /sys/class/infiniband): no active InfiniBand port there, no check
+    #[serde(default = "default_ib_sysfs")]
+    pub ib_sm_sysfs: String,
 }
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper() }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs() }
     }
 }
 
@@ -400,6 +412,12 @@ fn yes() -> bool {
 }
 fn default_blk_helper() -> String {
     crate::blk::HELPER.to_string()
+}
+fn default_ib_sm_helper() -> String {
+    crate::ibsm::HELPER.to_string()
+}
+fn default_ib_sysfs() -> String {
+    crate::ibsm::SYSFS.to_string()
 }
 fn default_disks() -> Vec<String> {
     vec!["/".into(), "/home".into(), "/dat".into()]

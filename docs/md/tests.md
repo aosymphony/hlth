@@ -13,10 +13,10 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 9 cases in 9 scenario files |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 10 cases in 10 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 5 |
-| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 4 |
-| unit tests | `#[test]` in the crates' `src/` | 123 |
+| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
+| unit tests | `#[test]` in the crates' `src/` | 128 |
 | integration tests | `#[test]` in the crates' `tests/` | 0 |
 
 ### Rust tests per crate
@@ -24,7 +24,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 8 | 0 | 0 |
-| `hlth-lib` | 115 | 0 | 0 |
+| `hlth-lib` | 120 | 0 | 0 |
 
 ## 2. The commands and their tests
 
@@ -38,13 +38,14 @@ A scenario with cases names them; `exit` in the check column means only the exit
 |---|---|---|---|---|
 | `check` | cli | `check-probes` | asserted | hlth check — the node, secrets and port probes run once: a dead port fails the answer (exit 2) and is its reason, a loose secret is warn, an absent optional one pass, no secret content in the answer |
 | `check` | cli | `disk-health` | asserted | hlth check --class request — check disk-health through the kit's read-only helper (test mode, stand-in smartctl, multipath and sudo): SMART FAILED, an NVMe critical warning and a failed multipath path fail (exit 2), a m… |
+| `check` | cli | `ib-sm` | asserted | hlth check --class request — check ib-sm through the kit's read-only helper (test mode, stand-in sminfo, sysfs and sudo): a master SM passes, a standby SM or no SM answering fails (exit 2), no active InfiniBand port no… |
 | `check` | unit | `aoex-hlth` `status_tree_shows_estate_node_component_check` | test | status tree shows estate node component check |
 | `check` | unit | `aoex-hlth` `explain_per_scope` | test | explain per scope |
 | `check` | unit | `hlth-lib` `node_checks` | test | node checks |
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
 | `check` | unit | `hlth-lib` `rollup_takes_the_worst_and_names_it` | test | rollup takes the worst and names it |
 | `check` | unit | `hlth-lib` `rollup_ignores_accepted_failures` | test | rollup ignores accepted failures |
-| `check` | unit | 7 more in `hlth-lib` | test | |
+| `check` | unit | 8 more in `hlth-lib` | test | |
 | `explain` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
 | `explain` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `explain` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |

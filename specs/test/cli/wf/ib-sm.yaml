@@ -1,0 +1,70 @@
+# AO workflow — scenario: ib-sm
+#
+# THE INFINIBAND SUBNET MANAGER, THROUGH THE KIT'S HELPER: `aoex hlth check
+# --class request` runs the check ib-sm — the real helper
+# specs/deploy/host/ao-ib-sm-read in its test mode (an ordinary account:
+# AO_IB_SM_READ_PATH puts the stand-in sminfo first, AO_IB_SM_READ_SYSFS
+# names a stand-in /sys/class/infiniband) through a stand-in `sudo -n`. The
+# stand-in sysfs holds an ACTIVE InfiniBand port, a DOWN one and a RoCE port
+# (only the first is asked); the stand-in sminfo answers in the form
+# infiniband-diags prints (Oracle's published sample; states of sminfo(8)).
+# A master SM passes; a standby SM and a port no SM answers fail (exit 2); a
+# node without an active InfiniBand port has no ib-sm check; a helper not
+# installed and a refused sudo are warn (exit 1).
+name: ib-sm
+description: |-
+  Scenario: hlth check --class request — check ib-sm through the kit's read-only helper (test mode, stand-in sminfo, sysfs and sudo): a master SM passes, a standby SM or no SM answering fails (exit 2), no active InfiniBand port no check, a helper not installed or a refused sudo warn (exit 1).
+runner: shell
+variables:
+  WORK: ''      # the scratch for the captures. Required.
+  FIXTURES: ''  # the committed fixtures (ibsm/: the stand-ins and the stand-in sysfs). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single-fake
+audience: quick
+tasks:
+- name: master-passes
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, disk_health: false, ib_sm_helper: %s, ib_sm_sysfs: %s}\nsecrets: {enabled: false}\n' "$_repo/specs/deploy/host/ao-ib-sm-read" "${FIXTURES}/ibsm/sysfs" > "${AO_HOME}/config/hlth/hlth.yaml";
+    export AO_IB_SM_READ_PATH="${FIXTURES}/ibsm" AO_IB_SM_READ_SYSFS="${FIXTURES}/ibsm/sysfs";
+    rc=0; env PATH="${FIXTURES}/ibsm:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/m.json" || rc=$?; test "$rc" -eq 0 || { echo "exit $rc"; cat "${WORK}/m.json"; exit 1; };
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:ib-sm"][0];
+    assert s["status"]=="pass" and "lid 25 guid 0x21283a8620b0f0 priority 13" in s["output"] and "1 active InfiniBand port" in s["output"], s' "${WORK}/m.json"
+- name: standby-or-none-fails
+  depends_on: [master-passes]
+  command: >-
+    set -e; export AO_IB_SM_READ_PATH="${FIXTURES}/ibsm" AO_IB_SM_READ_SYSFS="${FIXTURES}/ibsm/sysfs";
+    rc=0; env AO_TEST_SM_STATE=2 PATH="${FIXTURES}/ibsm:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/s.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:ib-sm"][0]; assert s["status"]=="fail" and "is standby (state 2)" in s["output"], s' "${WORK}/s.json";
+    rc=0; env AO_TEST_SM_STATE=none PATH="${FIXTURES}/ibsm:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/n.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:ib-sm"][0]; assert s["status"]=="fail" and "mlx5_0/1: no subnet manager answers" in s["output"], s' "${WORK}/n.json"
+- name: no-infiniband-no-check
+  depends_on: [standby-or-none-fails]
+  command: >-
+    set -e; mkdir -p "${WORK}/roce/mlx5_bond_0/ports/1"; printf 'Ethernet\n' > "${WORK}/roce/mlx5_bond_0/ports/1/link_layer"; printf '4: ACTIVE\n' > "${WORK}/roce/mlx5_bond_0/ports/1/state";
+    printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false, disk_health: false, ib_sm_helper: /nonexistent/ao-ib-sm-read, ib_sm_sysfs: %s}\nsecrets: {enabled: false}\n' "${WORK}/roce" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class all --component node --json > "${WORK}/r.json" || rc=$?; test "$rc" -le 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]; assert "node:ib-sm" not in c, list(c)' "${WORK}/r.json"
+- name: helper-missing-or-refused
+  depends_on: [no-infiniband-no-check]
+  command: >-
+    set -e;
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, disk_health: false, ib_sm_helper: /nonexistent/ao-ib-sm-read, ib_sm_sysfs: %s}\nsecrets: {enabled: false}\n' "${FIXTURES}/ibsm/sysfs" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/x.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:ib-sm"][0]; assert s["status"]=="warn" and "not installed" in s["output"], s' "${WORK}/x.json";
+    mkdir -p "${WORK}/nosudo"; printf '#!/bin/sh\necho "sudo: a password is required" >&2; exit 1\n' > "${WORK}/nosudo/sudo"; chmod +x "${WORK}/nosudo/sudo";
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, disk_health: false, ib_sm_helper: %s, ib_sm_sysfs: %s}\nsecrets: {enabled: false}\n' "$_repo/specs/deploy/host/ao-ib-sm-read" "${FIXTURES}/ibsm/sysfs" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; env PATH="${WORK}/nosudo:${PATH}" aoex hlth check --class request --component node --json > "${WORK}/f.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:ib-sm"][0]; assert s["status"]=="warn" and "password is required" in s["output"], s' "${WORK}/f.json"
+edges:
+- from: master-passes
+  to: standby-or-none-fails
+- from: standby-or-none-fails
+  to: no-infiniband-no-check
+- from: no-infiniband-no-check
+  to: helper-missing-or-refused

@@ -46,9 +46,9 @@ def login(ctype, call):
 # (provider, title, vendor, class, subclass, also, what hlth does with it, supports, connections, [contributions])
 P = [
     ("linux", "Linux (the local POSIX shell)", "the Linux and GNU projects", "workload", "hosts", [],
-     "the node AO runs on — its disks, inodes, memory, load, failed units, time sync and its drives' health", [], [], [
+     "the node AO runs on — its disks, inodes, memory, load, failed units, time sync, its drives' health and its InfiniBand subnet manager", [], [], [
         (ADAPTER, "node", L, ["check"], T, "partial",
-         "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl), the drives' SMART / NVMe health and multipath paths through the node kit's read-only helper ao-blk-health-read (`sudo -n`; check disk-health, a baseline per drive); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), disk-health runs the real helper in its test mode over stand-in smartctl, multipath and sudo (scenario disk-health) and its parser is unit-tested on the helper's output recorded on a lab node"),
+         "the adapter `node` of hlth.yaml — disk and inodes per path (statvfs), memory and load (/proc), failed units (systemctl), time sync (chronyc, else timedatectl), the drives' SMART / NVMe health and multipath paths through the node kit's read-only helper ao-blk-health-read (`sudo -n`; check disk-health, a baseline per drive), the InfiniBand subnet manager each active InfiniBand port sees through the kit's read-only helper ao-ib-sm-read (`sudo -n`, sminfo; check ib-sm); the disk and failed-unit checks run on the gate host itself (scenario check-probes, the clock switched off there), disk-health runs the real helper in its test mode over stand-in smartctl, multipath and sudo (scenario disk-health) and its parser is unit-tested on the helper's output recorded on a lab node, ib-sm runs the real helper in its test mode over stand-in sminfo, sysfs and sudo (scenario ib-sm; no InfiniBand in the lab)"),
     ]),
     ("ceph", "Ceph", "the Ceph project", "storage", "object", [],
      "the Ceph cluster under AO — its health, monitor quorum and OSDs", [], [],

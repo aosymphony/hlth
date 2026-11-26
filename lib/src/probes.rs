@@ -377,12 +377,30 @@ pub fn token_header(auth: &str, token: &str, user: &str) -> String {
 pub fn token(tk: &config::Token, home: &Path, t: &Thresholds, today: chrono::NaiveDate) -> Check {
     let name = format!("token:{}", tk.name);
     let env = config::read_env_file(&home.join(&tk.env_file));
-    let Some(secret) = env.get(&tk.token_var).filter(|v| !v.is_empty()) else {
-        return Check::new("tokens", &name, Status::Fail, "token", &tk.url).output(format!("{}: {} not set in $AO_HOME/{}", tk.name, tk.token_var, tk.env_file));
+    let secret = match token_secret(&env, &tk.token_var, &|r: &str| {
+        command_spec::safe_ref::resolve(r, "hlth", &format!("the token probe {}", tk.name)).and_then(|v| v.text().map(str::to_string).ok_or_else(|| format!("{r}: the token is no text")))
+    }) {
+        Ok(s) => s,
+        Err(why) => return Check::new("tokens", &name, Status::Fail, "token", &tk.url).output(format!("{}: {why} in $AO_HOME/{}", tk.name, tk.env_file)),
     };
     let user = env.get(&tk.user_var).cloned().unwrap_or_default();
-    let h = exec::get(&tk.url, Duration::from_secs(t.probe_timeout_s), Some(&token_header(&tk.auth, secret, &user)));
+    let h = exec::get(&tk.url, Duration::from_secs(t.probe_timeout_s), Some(&token_header(&tk.auth, &secret, &user)));
     token_check(tk, h.code, h.error.as_deref(), t, today)
+}
+
+/// THE TOKEN OF AN ENV FILE: `<VAR>=value`, or `<VAR>_ref=safe://…` (what
+/// `aoex safe move secrets` writes) read through safe's resolver — for the
+/// probe only, kept in memory. Both given, or neither: no token (the why).
+pub fn token_secret(env: &std::collections::BTreeMap<String, String>, var: &str, resolver: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
+    let plain = env.get(var).filter(|v| !v.is_empty());
+    let by_ref = env.get(&format!("{var}_ref")).filter(|v| !v.trim().is_empty());
+    match (plain, by_ref) {
+        (Some(_), Some(_)) => Err(format!("{var} is given by value and by reference ({var}_ref) — neither is used")),
+        (Some(v), None) => Ok(v.clone()),
+        (None, Some(r)) if r.trim().starts_with("safe://") => resolver(r.trim()).map_err(|e| format!("{var}_ref: {e}")),
+        (None, Some(_)) => Err(format!("{var}_ref is no safe:// reference")),
+        (None, None) => Err(format!("{var} not set")),
+    }
 }
 
 pub fn token_check(tk: &config::Token, code: Option<u16>, error: Option<&str>, t: &Thresholds, today: chrono::NaiveDate) -> Check {
@@ -548,6 +566,21 @@ mod tests {
         let c = token(&tk, d.path(), &t(), today);
         assert_eq!(c.status, Status::Fail);
         assert!(c.output.contains("CONFLUENCE_TOKEN not set"));
+    }
+
+    #[test]
+    fn a_token_by_reference_is_read_through_the_resolver() {
+        let store = |r: &str| if r == "safe://bao/kv/ao/docs/confluence#CONFLUENCE_TOKEN" { Ok("tok-from-store".to_string()) } else { Err(format!("{r}: not found")) };
+        let env = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::BTreeMap<_, _>>();
+        let e = env(&[("CONFLUENCE_USER", "bot@x"), ("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/docs/confluence#CONFLUENCE_TOKEN")]);
+        assert_eq!(token_secret(&e, "CONFLUENCE_TOKEN", &store).unwrap(), "tok-from-store");
+        assert_eq!(token_secret(&env(&[("CONFLUENCE_TOKEN", "plain")]), "CONFLUENCE_TOKEN", &store).unwrap(), "plain");
+        // negative: both, a reference of another form, one the store cannot answer, none
+        let both = env(&[("CONFLUENCE_TOKEN", "plain"), ("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/docs/confluence#CONFLUENCE_TOKEN")]);
+        assert!(token_secret(&both, "CONFLUENCE_TOKEN", &store).unwrap_err().contains("by value and by reference"));
+        assert!(token_secret(&env(&[("CONFLUENCE_TOKEN_ref", "file:/x")]), "CONFLUENCE_TOKEN", &store).unwrap_err().contains("no safe:// reference"));
+        assert!(token_secret(&env(&[("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/gone#x")]), "CONFLUENCE_TOKEN", &store).unwrap_err().contains("not found"));
+        assert!(token_secret(&env(&[]), "CONFLUENCE_TOKEN", &store).unwrap_err().contains("not set"));
     }
 
     #[test]

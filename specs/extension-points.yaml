@@ -10,7 +10,7 @@ points:
     what: reads the native health signal of a platform service AO runs on and turns it into checks with warn and fail thresholds
     rust: hlth_lib::adapters
     protocol: {operations: [check]}
-    selection: "the adapter switched on in the estate's hlth.yaml (node, ceph, daos, formations, keycloak, pomerium, haproxy, wikijs)"
+    selection: "the adapter switched on in the estate's hlth.yaml (node, ceph, formations, keycloak, pomerium, haproxy, wikijs)"
     external: false
   - id: hlth.provider-probe
     contract: 1

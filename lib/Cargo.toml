@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 readme.workspace = true
-description = "AO Platform — health: status functions, the application/health+json contract, probes, adapters (Ceph, DAOS, pg_auto_failover, Keycloak, Pomerium, HAProxy, Wiki.js, GUI daemons), hold against flapping, the allow-list, events, the node agent"
+description = "AO Platform — health: status functions, the application/health+json contract, probes, adapters (Ceph, pg_auto_failover, Keycloak, Pomerium, HAProxy, Wiki.js, GUI daemons), hold against flapping, the allow-list, events, the node agent"
 
 [lib]
 name = "hlth_lib"

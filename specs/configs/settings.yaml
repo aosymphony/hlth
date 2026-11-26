@@ -251,38 +251,6 @@ settings:
     examples:
       - { value: 48, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
-  - key: hlth.daos.pool-warn-pct
-    group: resources
-    scope: estate
-    store: env-file
-    file: config/hlth/hlth.env
-    env: AO_HLTH_DAOS_POOL_WARN_PCT
-    label: DAOS pool warn above %
-    type: int
-    min: 0
-    max: 100
-    default: 80
-    help: >-
-      A DAOS pool's usage in percent above which its check is warn.
-    examples:
-      - { value: 80, gives: "the default" }
-    applies: [next-command, "restart:ao-hlth.service"]
-  - key: hlth.daos.pool-fail-pct
-    group: resources
-    scope: estate
-    store: env-file
-    file: config/hlth/hlth.env
-    env: AO_HLTH_DAOS_POOL_FAIL_PCT
-    label: DAOS pool fail above %
-    type: int
-    min: 0
-    max: 100
-    default: 95
-    help: >-
-      A DAOS pool's usage in percent above which its check is fail.
-    examples:
-      - { value: 95, gives: "the default" }
-    applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.certsync.warn-minutes
     group: resources
     scope: estate

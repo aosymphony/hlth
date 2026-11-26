@@ -91,9 +91,6 @@ pub fn platform_services(cfg: &Config) -> Vec<Service> {
     if cfg.ceph.is_some() {
         s.push(svc("ceph", "Ceph (health, monitors, OSDs)", &["ceph:*"], Rule::Worst));
     }
-    if cfg.daos.is_some() {
-        s.push(svc("daos", "DAOS (server, agent, pools, dfuse)", &["daos:*"], Rule::Worst));
-    }
     for f in &cfg.formations {
         let title = if f.name == "default" { "the login database (formation default)".to_string() } else { format!("the database formation {}", f.name) };
         s.push(Service { name: format!("pg-{}", f.name), title, checks: vec![format!("pg-{}:*", f.name)], rule: Rule::Worst });
@@ -395,7 +392,6 @@ mod tests {
         for s in ["nodes", "ceph", "pg-default", "keycloak", "family:moni", "family:ntfr", "family:docs", "other"] {
             assert!(names.contains(&s), "{s} in {names:?}");
         }
-        assert!(!names.contains(&"daos"), "an adapter not switched on is no service");
         let obs = m.offers.iter().find(|o| o.id == "observability").unwrap();
         assert!(obs.services.contains(&"family:moni".to_string()) && obs.services.contains(&"keycloak".to_string()));
         assert!(!m.offers.iter().any(|o| o.id == "nothing-here"), "an offer with no installed family is left out");

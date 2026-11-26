@@ -7,7 +7,7 @@
 //! - [`config`] — the estate's `hlth.yaml` (what is checked) and the thresholds (`hlth.env`, cfgs settings)
 //! - [`exec`] — how a probe reaches the world (a command with a limit, a connect, a GET)
 //! - [`probes`] — the probe kinds: port, unit, request, disk, certificate, secret, backup, token
-//! - [`adapters`] — native signals translated: node, Ceph, DAOS, pg_auto_failover, Keycloak,
+//! - [`adapters`] — native signals translated: node, Ceph, pg_auto_failover, Keycloak,
 //!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
 //! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
 //! - [`allow`] — known and accepted (the allow-list per estate)

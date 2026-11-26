@@ -2,7 +2,7 @@
 # health check architecture"): a health agent on every node runs independent
 # probes (port, unit, request, quorum, disk, certificate, secret present,
 # backup age, token valid) and adapters that translate the native signals of
-# Ceph, DAOS, PostgreSQL / pg_auto_failover, Keycloak, Pomerium + HAProxy,
+# Ceph, PostgreSQL / pg_auto_failover, Keycloak, Pomerium + HAProxy,
 # Wiki.js and the AO GUI daemons into one contract (application/health+json);
 # it holds against flapping, checks the other nodes, keeps the state now and
 # raises every change through ntfr to Alertmanager.

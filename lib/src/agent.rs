@@ -160,9 +160,6 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             if let Some(c) = &cfg.ceph {
                 out.extend(adapters::ceph(c, t));
             }
-            if let Some(d) = &cfg.daos {
-                out.extend(adapters::daos(d, t));
-            }
             for f in &cfg.formations {
                 out.extend(adapters::formation(f, t));
             }

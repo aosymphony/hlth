@@ -11,7 +11,7 @@ what: "can AO reach a Vault and is its token accepted"
 class: secrets
 version: 0.1.0
 state: partial
-licence: Proprietary
+licence: MPL-2.0
 connections: [vault]
 contributes:
   - point: hlth.provider-probe@1

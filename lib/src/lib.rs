@@ -16,6 +16,7 @@
 //! - [`providers`] — provider health: the providers registered with prvd, by class › subclass › provider
 //! - [`report`] — the transition ledger and the reporting per scope (availability, failures, MTTR)
 //! - [`journey`] — the synthetic login journey (HAProxy → Pomerium → Keycloak → GUI)
+//! - [`estate`] — the estate-wide files: this node's digests against its peers' (drift = warn)
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
 pub mod adapters;
@@ -23,6 +24,7 @@ pub mod agent;
 pub mod allow;
 pub mod check;
 pub mod config;
+pub mod estate;
 pub mod events;
 pub mod exec;
 pub mod hold;

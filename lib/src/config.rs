@@ -308,6 +308,9 @@ pub struct Config {
     pub certificates: Vec<Certificate>,
     #[serde(default)]
     pub secrets: Secrets,
+    /// the estate-wide files: this node's digests, compared with the peers' (crate::estate)
+    #[serde(default)]
+    pub estate: EstateFiles,
     #[serde(default)]
     pub backups: Vec<Backup>,
     #[serde(default)]
@@ -489,6 +492,25 @@ pub struct Secrets {
 impl Default for Secrets {
     fn default() -> Self {
         Secrets { enabled: true, inventory: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EstateFiles {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// the declaration (default: the installed ao/specs/install/estate-sync.yaml)
+    #[serde(default)]
+    pub inventory: String,
+    /// the estate store (default: $AO_DATA/cephfs/estate)
+    #[serde(default)]
+    pub plane: String,
+}
+
+impl Default for EstateFiles {
+    fn default() -> Self {
+        EstateFiles { enabled: true, inventory: String::new(), plane: String::new() }
     }
 }
 

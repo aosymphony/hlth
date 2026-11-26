@@ -28,6 +28,7 @@ topic: configs
 | `engines` | the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`) |
 | `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`) and PEM files (`file`) |
 | `secrets` | the node-secrets inventory (`inventory`: default the installed ao family's) |
+| `estate` | the estate-wide files compared with the peers (`enabled`, default on; `inventory`: default the installed ao family's `specs/install/estate-sync.yaml`; `plane`: the estate store, default `$AO_DATA/cephfs/estate`) — a drift is a warn ([checks](checks.md)) |
 | `backups` | each store's backup directory and schedule |
 | `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable |
 | `probes` | plain probes: `port`, `unit`, `request`; `remote: true` runs them against every peer (`{node}` in the target) |

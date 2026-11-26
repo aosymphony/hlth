@@ -87,6 +87,7 @@ pub fn platform_services(cfg: &Config) -> Vec<Service> {
         svc("nodes", "the nodes (disks, memory, load, units, time)", &["node:*"], Rule::Worst),
         svc("health-agents", "the health agents of the nodes", &["hlth:*"], Rule::Worst),
         svc("secrets", "the node secrets inventory", &["secrets:inventory"], Rule::Worst),
+        svc("estate-files", "the estate-wide files, the same on every node", &["estate:*"], Rule::Worst),
     ];
     if cfg.ceph.is_some() {
         s.push(svc("ceph", "Ceph (health, monitors, OSDs)", &["ceph:*"], Rule::Worst));

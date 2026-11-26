@@ -142,7 +142,7 @@ def part(p, title, vendor, cls, sub, also, what, sup, conns, contribs):
     y += "version: 0.1.0\n"
     if sup:
         y += "supports:\n" + "".join(f"  - {q(s)}\n" for s in sup)
-    y += f"state: {state}\nlicence: MPL-2.0\n"
+    y += f"state: {state}\nlicence: Proprietary\n"
     if conns:
         y += f"connections: [{', '.join(conns)}]\n"
     y += "contributes:\n"

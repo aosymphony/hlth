@@ -12,7 +12,7 @@ class: network
 subclass: load-balancers
 version: 0.1.0
 state: partial
-licence: MPL-2.0
+licence: Proprietary
 contributes:
   - point: hlth.adapter@1
     name: haproxy

@@ -11,7 +11,7 @@ what: "the Keycloak members of AO's login path — is each ready"
 class: identity
 version: 0.1.0
 state: partial
-licence: MPL-2.0
+licence: Proprietary
 contributes:
   - point: hlth.adapter@1
     name: keycloak

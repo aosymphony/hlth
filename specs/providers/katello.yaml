@@ -15,7 +15,7 @@ supports:
   - "orcharhino 6.x / 7.x"
   - "Red Hat Satellite 6.13–6.17"
 state: live
-licence: MPL-2.0
+licence: Proprietary
 connections: [katello]
 contributes:
   - point: hlth.provider-probe@1

@@ -11,7 +11,7 @@ what: "can AO reach a ServiceNow instance and log in to it"
 class: itsm
 version: 0.1.0
 state: partial
-licence: MPL-2.0
+licence: Proprietary
 connections: [servicenow]
 contributes:
   - point: hlth.provider-probe@1

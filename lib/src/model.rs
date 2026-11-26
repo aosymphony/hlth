@@ -208,7 +208,12 @@ pub fn derive(cfg: &Config, families: &[String], offers_yaml: Option<&str>, usag
             }
             let mut services = login.clone();
             for f in &present {
-                services.push(format!("family:{f}"));
+                // a family once in its offer: present itself and a substrate
+                // of another (ntfr under moni) was listed twice
+                let own = format!("family:{f}");
+                if !services.contains(&own) {
+                    services.push(own);
+                }
                 offered.insert(f.to_string());
                 // the platform substrates the family stands on, where installed
                 for sub in usage.get(*f).cloned().unwrap_or_default() {
@@ -224,6 +229,18 @@ pub fn derive(cfg: &Config, families: &[String], offers_yaml: Option<&str>, usag
     // the platform: every platform service and the families no offer names
     let mut platform: Vec<String> = m.services.iter().filter(|s| !s.name.starts_with("family:")).map(|s| s.name.clone()).collect();
     platform.extend(families.iter().filter(|f| !offered.contains(*f)).map(|f| format!("family:{f}")));
+    // …AND THE CATALOG'S OWN `platform` OFFER IS THIS ONE (user 2026-11-26,
+    // "some windows are in a loop"): capabilities.yaml lists the platform as
+    // an offer too, and the model named `platform` twice — the GUI's Health
+    // window refused the duplicate and failed to open. Its families join the
+    // one platform offer.
+    if let Some(i) = m.offers.iter().position(|o| o.id == "platform") {
+        for s in m.offers.remove(i).services {
+            if !platform.contains(&s) {
+                platform.push(s);
+            }
+        }
+    }
     platform.push("other".into());
     m.services.push(svc("other", "checks no service names", &[], Rule::Worst));
     m.offers.insert(0, Offer { id: "platform".into(), name: "AO platform".into(), services: platform });
@@ -401,6 +418,25 @@ mod tests {
         let docs = m.services.iter().find(|s| s.name == "family:docs").unwrap();
         assert!(docs.checks.contains(&"secrets:secret:docs-confluence".to_string()), "the family's node secrets are its own");
         assert_eq!(parse_usage(USAGE)["moni"], vec!["ntfr"]);
+    }
+
+    // the catalog names the platform as an offer, and a family is present and
+    // a substrate of another in one offer: each once (the GUI's keyed rows)
+    #[test]
+    fn an_offer_and_its_services_once() {
+        let offers = format!("{OFFERS}- id: platform\n  name: AO Platform\n  families: [ntfr, docs]\n");
+        let m = derive(&cfg(), &["moni".into(), "ntfr".into(), "docs".into()], Some(&offers), Some(USAGE), &[]);
+        let ids: Vec<&str> = m.offers.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(ids.iter().filter(|i| **i == "platform").count(), 1, "{ids:?}");
+        for o in &m.offers {
+            let mut seen = BTreeSet::new();
+            for s in &o.services {
+                assert!(seen.insert(s), "{} twice in {}: {:?}", s, o.id, o.services);
+            }
+        }
+        let platform = &m.offers[0];
+        assert!(platform.services.contains(&"family:ntfr".to_string()) && platform.services.contains(&"family:docs".to_string()));
+        assert_eq!(platform.services.last().map(String::as_str), Some("other"));
     }
 
     #[test]

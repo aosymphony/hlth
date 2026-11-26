@@ -19,7 +19,6 @@ topic: configs
 | `peers` | the other nodes' agents (`name=host:port`) — each is asked every cheap interval |
 | `node_adapter` | `disks`, `failed_units`, `time_sync`; `enabled: false` leaves the node out |
 | `ceph` | `ceph health`, the monitor quorum, the OSDs (`command`: the prefix, e.g. `cephadm shell -- ceph`) |
-| `daos` | the server and agent units, the pools' usage (`dmg pool query`), the dfuse mounts |
 | `formations` | each pg_auto_failover formation (`default`, `apps`): monitor, primary, standbys, pooler |
 | `keycloak` | every node's `/health/ready` |
 | `pomerium` | every node's entry |

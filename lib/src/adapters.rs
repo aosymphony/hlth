@@ -1,6 +1,6 @@
 //! THE ADAPTERS — services AO does not write, their native signals
 //! translated into checks of the same contract: the node itself, Ceph,
-//! DAOS, PostgreSQL / pg_auto_failover formations, Keycloak, Pomerium +
+//! PostgreSQL / pg_auto_failover formations, Keycloak, Pomerium +
 //! HAProxy, Wiki.js, the AO GUI daemons. Each adapter is a parser of the
 //! native answer (pure, tested with recorded answers) and a runner that
 //! fetches it (a status command, a GET).
@@ -205,67 +205,6 @@ pub fn ceph_checks(h: &exec::Output, q: &exec::Output, o: &exec::Output) -> Vec<
         None => Check::new("ceph", "osds", Status::Fail, "command", "ceph osd stat").output(format!("no OSD answer — {}", o.why())),
     });
     out
-}
-
-// ── DAOS ─────────────────────────────────────────────────────────────
-
-/// `dmg pool query <pool> --json` → used % (over every tier).
-pub fn parse_daos_pool(text: &str) -> Option<f64> {
-    let v: Value = serde_json::from_str(text.trim()).ok()?;
-    let r = v.get("response").unwrap_or(&v);
-    let tiers = r.get("tier_stats").and_then(Value::as_array)?;
-    let (mut total, mut free) = (0f64, 0f64);
-    for t in tiers {
-        total += t.get("total").and_then(Value::as_f64).unwrap_or(0.0);
-        free += t.get("free").and_then(Value::as_f64).unwrap_or(0.0);
-    }
-    (total > 0.0).then(|| (total - free) * 100.0 / total)
-}
-
-/// `/proc/mounts` → is `path` a dfuse mount?
-pub fn is_dfuse_mount(mounts: &str, path: &str) -> bool {
-    let p = path.trim_end_matches('/');
-    mounts.lines().any(|l| {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        f.len() > 2 && f[1].trim_end_matches('/') == p && (f[2].contains("daos") || f[0].contains("dfuse"))
-    })
-}
-
-pub fn daos(d: &config::Daos, t: &Thresholds) -> Vec<Check> {
-    let mut out = Vec::new();
-    let server = if d.server_unit.is_empty() { "daos_server.service" } else { &d.server_unit };
-    let agent = if d.agent_unit.is_empty() { "daos_agent.service" } else { &d.agent_unit };
-    out.push(probes::unit("daos", "server", server, t));
-    out.push(probes::unit("daos", "agent", agent, t));
-    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-    for m in &d.mounts {
-        out.push(dfuse_check(m, is_dfuse_mount(&mounts, m)));
-    }
-    let dmg: Vec<String> = if d.dmg.is_empty() { vec!["dmg".into()] } else { d.dmg.clone() };
-    for p in &d.pools {
-        let mut a = dmg.clone();
-        a.extend(exec::argv(&["pool", "query", p, "--json"]));
-        let o = exec::run(&a, None, limit(t));
-        out.push(daos_pool_check(p, o.ok().then(|| parse_daos_pool(&o.stdout)).flatten(), &o.why(), t));
-    }
-    out
-}
-
-pub fn dfuse_check(path: &str, mounted: bool) -> Check {
-    if mounted {
-        Check::new("daos", &format!("mount:{path}"), Status::Pass, "command", path).output(format!("{path}: dfuse mounted"))
-    } else {
-        Check::new("daos", &format!("mount:{path}"), Status::Fail, "command", path).output(format!("{path}: the dfuse mount is gone"))
-    }
-}
-
-pub fn daos_pool_check(pool: &str, used: Option<f64>, why: &str, t: &Thresholds) -> Check {
-    match used {
-        Some(u) => Check::new("daos", &format!("pool:{pool}"), status::above(u, t.daos_pool_warn_pct, t.daos_pool_fail_pct), "command", pool)
-            .value((u * 10.0).round() / 10.0, "% used")
-            .output(format!("pool {pool}: {u:.1} % used (warn above {} %)", t.daos_pool_warn_pct)),
-        None => Check::new("daos", &format!("pool:{pool}"), Status::Fail, "command", pool).output(format!("pool {pool}: no answer — {why}")),
-    }
 }
 
 // ── PostgreSQL / pg_auto_failover ────────────────────────────────────
@@ -650,20 +589,6 @@ mod tests {
         assert_eq!(parse_ceph_osd(r#"{"osdmap":{"num_osds":3,"num_up_osds":2,"num_in_osds":3}}"#), Some((3, 2, 3)));
         let osd_down = ceph_checks(&ok(HEALTH_WARN), &ok(QUORUM_2), &ok(r#"{"num_osds":3,"num_up_osds":2,"num_in_osds":3}"#));
         assert_eq!(osd_down[2].status, Status::Warn);
-    }
-
-    #[test]
-    fn daos_parsers() {
-        let q = r#"{"response":{"tier_stats":[{"total":1000,"free":100},{"total":1000,"free":900}]},"error":null,"status":0}"#;
-        assert_eq!(parse_daos_pool(q), Some(50.0));
-        assert_eq!(parse_daos_pool("{}"), None);
-        assert_eq!(daos_pool_check("p", Some(85.0), "", &t()).status, Status::Warn);
-        assert_eq!(daos_pool_check("p", Some(97.0), "", &t()).status, Status::Fail);
-        assert_eq!(daos_pool_check("p", None, "no dmg", &t()).status, Status::Fail);
-        let mounts = "dfuse /mnt/daos fuse.daos rw 0 0\n/dev/sda1 / xfs rw 0 0\n";
-        assert!(is_dfuse_mount(mounts, "/mnt/daos/"));
-        assert!(!is_dfuse_mount(mounts, "/"));
-        assert_eq!(dfuse_check("/mnt/daos", false).status, Status::Fail);
     }
 
     const PGAF_OK: &str = r#"[{"nodename":"ao01","current_group_state":"primary","assigned_group_state":"primary","health":1},{"nodename":"ao02","current_group_state":"secondary","assigned_group_state":"secondary","health":1},{"nodename":"ao03","current_group_state":"secondary","assigned_group_state":"secondary","health":1}]"#;

@@ -4,7 +4,7 @@
 //!
 //! - `hlth.yaml` — WHAT is checked on this estate: the node's name, the
 //!   peers (the other nodes' agents), and the adapters switched on with
-//!   their endpoints (Ceph, DAOS, the PostgreSQL formations, Keycloak,
+//!   their endpoints (Ceph, the PostgreSQL formations, Keycloak,
 //!   Pomerium + HAProxy, Wiki.js, the GUI daemons, certificates, backups,
 //!   tokens) plus plain probes. Absent: the node adapter and the secrets
 //!   inventory only — a node checks itself out of the box.
@@ -72,8 +72,6 @@ pub struct Thresholds {
     pub token_warn_days: f64,
     pub backup_grace_h: f64,
     pub backup_fail_h: f64,
-    pub daos_pool_warn_pct: f64,
-    pub daos_pool_fail_pct: f64,
     pub certsync_warn_min: f64,
     pub unit_restart_warn: u64,
     pub hold_fail: u32,
@@ -116,8 +114,6 @@ impl Default for Thresholds {
             token_warn_days: 21.0,
             backup_grace_h: 2.0,
             backup_fail_h: 48.0,
-            daos_pool_warn_pct: 80.0,
-            daos_pool_fail_pct: 95.0,
             certsync_warn_min: 30.0,
             unit_restart_warn: 5,
             hold_fail: 2,
@@ -157,8 +153,6 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_TOKEN_WARN_DAYS", "hlth.token.warn-days"),
     ("AO_HLTH_BACKUP_GRACE_H", "hlth.backup.grace-hours"),
     ("AO_HLTH_BACKUP_FAIL_H", "hlth.backup.fail-hours"),
-    ("AO_HLTH_DAOS_POOL_WARN_PCT", "hlth.daos.pool-warn-pct"),
-    ("AO_HLTH_DAOS_POOL_FAIL_PCT", "hlth.daos.pool-fail-pct"),
     ("AO_HLTH_CERTSYNC_WARN_MIN", "hlth.certsync.warn-minutes"),
     ("AO_HLTH_UNIT_RESTART_WARN", "hlth.unit.restart-warn"),
     ("AO_HLTH_HOLD_FAIL", "hlth.hold.fail"),
@@ -207,8 +201,6 @@ impl Thresholds {
                 "AO_HLTH_TOKEN_WARN_DAYS" => t.token_warn_days = num,
                 "AO_HLTH_BACKUP_GRACE_H" => t.backup_grace_h = num,
                 "AO_HLTH_BACKUP_FAIL_H" => t.backup_fail_h = num,
-                "AO_HLTH_DAOS_POOL_WARN_PCT" => t.daos_pool_warn_pct = num,
-                "AO_HLTH_DAOS_POOL_FAIL_PCT" => t.daos_pool_fail_pct = num,
                 "AO_HLTH_CERTSYNC_WARN_MIN" => t.certsync_warn_min = num,
                 "AO_HLTH_UNIT_RESTART_WARN" => t.unit_restart_warn = int()?,
                 "AO_HLTH_HOLD_FAIL" => t.hold_fail = int()?.max(1) as u32,
@@ -235,7 +227,6 @@ impl Thresholds {
             ("certificate", t.cert_fail_days <= t.cert_warn_days),
             ("load", t.load_fail >= t.load_warn),
             ("clock", t.clock_fail_ms >= t.clock_warn_ms),
-            ("daos pool", t.daos_pool_fail_pct >= t.daos_pool_warn_pct),
             ("foreman task errors", t.fm_task_errors_fail >= t.fm_task_errors_warn),
             ("subscription manifest", t.fm_manifest_fail_days <= t.fm_manifest_warn_days),
         ];
@@ -294,8 +285,10 @@ pub struct Config {
     pub node_adapter: NodeAdapter,
     #[serde(default)]
     pub ceph: Option<Ceph>,
-    #[serde(default)]
-    pub daos: Option<Daos>,
+    /// a block of a storage system AO no longer supports, left in older
+    /// node files: read and ignored, so such a file still loads
+    #[serde(default, rename = "daos", skip_serializing)]
+    pub retired_storage: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     pub formations: Vec<Formation>,
     #[serde(default)]
@@ -398,23 +391,6 @@ pub struct Ceph {
     /// the command prefix (default `ceph`; e.g. `cephadm shell -- ceph`)
     #[serde(default)]
     pub command: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Daos {
-    #[serde(default)]
-    pub server_unit: String,
-    #[serde(default)]
-    pub agent_unit: String,
-    #[serde(default)]
-    pub pools: Vec<String>,
-    /// dfuse mount points
-    #[serde(default)]
-    pub mounts: Vec<String>,
-    /// the dmg command prefix (default `dmg`)
-    #[serde(default)]
-    pub dmg: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -721,7 +697,8 @@ mod tests {
         let c = Config::parse("node: ao01\npeers: [ao02, ao03=10.0.0.3:7900]\nceph: {}\nformations: [{name: default}, {name: apps, pooler: '127.0.0.1:6433'}]\nkeycloak: {urls: ['ao01=http://ao01:9000']}\n").unwrap();
         assert_eq!(c.node_name(), "ao01");
         assert_eq!(c.peer_list(), vec![("ao02".to_string(), "ao02:7899".to_string()), ("ao03".to_string(), "10.0.0.3:7900".to_string())]);
-        assert!(c.ceph.is_some() && c.daos.is_none());
+        assert!(c.ceph.is_some());
+        assert!(Config::parse("daos: {pools: [p]}\n").is_ok(), "a retired storage block in an older node file is ignored");
         assert_eq!(c.formations.len(), 2);
         assert!(c.node_adapter.enabled && c.node_adapter.disks == ["/", "/home", "/dat"]);
         // negatives

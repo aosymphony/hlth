@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 const MESSAGES: &str = include_str!("../../specs/msgs/messages.yaml");
 
 /// The health of the AO platform: an agent on every node runs independent
-/// probes and adapters (node, Ceph, DAOS, the PostgreSQL formations,
+/// probes and adapters (node, Ceph, the PostgreSQL formations,
 /// Keycloak, Pomerium + HAProxy, Wiki.js, the GUI daemons, certificates,
 /// secrets, backups, tokens), holds every check against flapping, checks
 /// the other nodes and raises each change through ntfr to Alertmanager.

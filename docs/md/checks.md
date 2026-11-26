@@ -11,7 +11,7 @@ topic: checks
 
 | Scope | What it answers for | Tree | Verdict |
 |---|---|---|---|
-| `ao` — AO health | AO's own platform: the families, their daemons, the services AO runs for itself (Ceph, DAOS, the PostgreSQL formations, Keycloak, Pomerium, HAProxy, Wiki.js), the nodes, the secrets, the certificates | estate → offer → service → node → check | the estate's |
+| `ao` — AO health | AO's own platform: the families, their daemons, the services AO runs for itself (Ceph, the PostgreSQL formations, Keycloak, Pomerium, HAProxy, Wiki.js), the nodes, the secrets, the certificates | estate → offer → service → node → check | the estate's |
 | `provider` — provider health | every provider registered with prvd on the estate: databases, hypervisors, network devices, storage arrays, SAP, ServiceNow, cloud accounts, backup products … | providers → class → subclass → provider → check | the worst class's |
 
 - A check belongs to the provider scope when its component is `provider` (a provider's check) or `providers` (the sources); every other check is AO's.
@@ -47,7 +47,6 @@ topic: checks
 |---|---|---|---|
 | node | `disk:<path>`, `inodes:<path>`, `memory`, `load`, `failed-units`, `failed-unit:<unit>`, `time-sync` | disk < 20 %, memory < 10 %, load > 2 per CPU, clock > 0.5 s or unsynchronised | disk < 10 %, memory < 5 %, load > 4 per CPU, clock > 2 s, a failed unit not accepted |
 | ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
-| daos | `server`, `agent`, `pool:<pool>`, `mount:<path>` | pool > 80 % | server down, mount gone, pool > 95 % |
 | pg-`<formation>` | `monitor`, `primary`, `standbys`, `pooler` | a standby lagging or down, wait_primary, the monitor not answering | no primary, the pooler down |
 | keycloak | `ready:<node>`, `ready` | one of three down | none ready |
 | pomerium | `entry:<node>`, `entry` | one node down | none answers |

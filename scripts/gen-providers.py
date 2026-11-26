@@ -8,7 +8,7 @@ part per product in specs/providers/<provider>.yaml (ao/docs/md/
 provider-concept.md §2.3). Two purposes:
 
 - hlth.adapter@1 — the native health signal of a platform service AO runs
-  on (Ceph, DAOS, the PostgreSQL formations, Keycloak, Pomerium, HAProxy,
+  on (Ceph, the PostgreSQL formations, Keycloak, Pomerium, HAProxy,
   Wiki.js, the node itself), switched on in the estate's hlth.yaml.
 - hlth.provider-probe@1 — provider health: reach, TLS and login of a prvd
   connection, and for Foreman / Katello the product's own health.
@@ -53,9 +53,6 @@ P = [
     ("ceph", "Ceph", "the Ceph project", "storage", "object", [],
      "the Ceph cluster under AO — its health, monitor quorum and OSDs", [], [],
      [adapter("ceph", "`health`, `quorum`, `osds`", "`ceph health`, `ceph quorum_status`, `ceph osd stat`")]),
-    ("daos", "DAOS", "the DAOS Foundation (Linux Foundation)", "storage", "object", [],
-     "the DAOS system under AO — server, agent, pool fill and the dfuse mount", [], [],
-     [adapter("daos", "`server`, `agent`, `pool:<pool>`, `mount:<path>`", "the units' state, the pool query command of hlth.yaml and the mount table")]),
     ("postgresql", "PostgreSQL", "PostgreSQL Global Development Group", "database", "relational", [],
      "the PostgreSQL formations AO keeps its state in (pg_auto_failover) — monitor, primary, standbys, pooler", [], [],
      [adapter("formations", "`monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`", "the formation's pg_auto_failover state and the pooler's state")]),
@@ -111,7 +108,7 @@ points:
     what: reads the native health signal of a platform service AO runs on and turns it into checks with warn and fail thresholds
     rust: hlth_lib::adapters
     protocol: {operations: [check]}
-    selection: "the adapter switched on in the estate's hlth.yaml (node, ceph, daos, formations, keycloak, pomerium, haproxy, wikijs)"
+    selection: "the adapter switched on in the estate's hlth.yaml (node, ceph, formations, keycloak, pomerium, haproxy, wikijs)"
     external: false
   - id: hlth.provider-probe
     contract: 1

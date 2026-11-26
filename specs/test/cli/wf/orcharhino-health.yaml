@@ -65,7 +65,8 @@ tasks:
     grep -q '^            probe: request /katello/api/capsules/2/content/sync' "${WORK}/explain.txt";
     aoex hlth explain --check katello/prod --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert [p["level"] for p in e["path"]][-2:]==["server","proxy"], e["path"]'
 - name: refused-login
-  depends_on: [orcharhino-tree]
+  # after explain: this step rewrites the connection and the state explain reads
+  depends_on: [explain-orcharhino]
   command: >-
     set -e; printf 'wrong' > "${WORK}/secrets/fm.pw";
     STANDIN_LOG="${WORK}/asked.txt" python3 "${FIXTURES}/foreman/standin.py" "${WORK}/port2" fm-ro-pw "${FIXTURES}/foreman" & s=$!;
@@ -79,5 +80,5 @@ tasks:
 edges:
 - from: orcharhino-tree
   to: explain-orcharhino
-- from: orcharhino-tree
+- from: explain-orcharhino
   to: refused-login

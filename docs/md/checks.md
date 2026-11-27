@@ -36,10 +36,12 @@ topic: checks
 | disk | free space and inodes of a file system | warn below 20 %, fail below 10 %; not measurable = warn |
 | certificate | expiry, the chain and the name of an endpoint | warn at 21 days, fail at 7 or expired; not verified (chain or name) = warn against the system's store alone, fail when a CA is named (the entry's `ca_file`, the estate's bundle) |
 | secret | the node-secrets inventory, stat only | present = pass; loose mode = warn; required absent = fail; present at the last pass and absent now = warn |
+| digest | an estate-wide file of the declaration (op/ao `specs/install/estate-sync.yaml`, class `estate`, kind `config`): its digest on this node, then the same check of every peer | `digest:<id>` always pass (the digest is its value); `drift:<id>`: the same on every peer = pass, a peer with another digest = warn |
 | backup | the newest backup of a store | older than its schedule + 2 h = warn; none in 48 h = fail |
 | token | a read-only call with the credential | 2xx = pass; 401/403 = fail; no answer = warn; expiring within 21 days = warn |
 
 - Probes never read a secret's content into a result: the secret probe stats; the token probe hands the credential to curl on stdin and keeps the HTTP code.
+- The digest probe reads configuration files only; a secret of the declaration is never digested here — the operator compares secrets with `fleet/nodes/estate-sync.py check` (hashes, over ssh). Comment and blank lines of a configuration file are no drift; a generated block (`part: strip:<block>`) is each node's own. The configuration `estate: {enabled, inventory, plane}` of `hlth.yaml` switches it (on by default; no declaration installed = no check).
 
 ## The adapters
 
@@ -66,7 +68,7 @@ topic: checks
 
 ## Intervals by cost
 
-- cheap — units, disks, ports, quorum, secrets, the peers: every 60 s.
+- cheap — units, disks, ports, quorum, secrets, the estate-wide files' digests, the peers and the drift against them: every 60 s.
 - request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the journeys: every 5 min.
 - hourly — certificates, backups, tokens: every hour.
 

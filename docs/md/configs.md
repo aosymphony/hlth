@@ -28,8 +28,9 @@ topic: configs
 | `engines` | the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`) |
 | `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`) and PEM files (`file`); an endpoint's chain is verified against the system's store, its `ca_file` and the estate's bundle (`hlth.tls.ca-bundle`), and the certificate must name `servername` |
 | `secrets` | the node-secrets inventory (`inventory`: default the installed ao family's) |
+| `estate` | the estate-wide files compared with the peers (`enabled`, default on; `inventory`: default the installed ao family's `specs/install/estate-sync.yaml`; `plane`: the estate store, default `$AO_DATA/cephfs/estate`) — a drift is a warn ([checks](checks.md)) |
 | `backups` | each store's backup directory and schedule |
-| `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable |
+| `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable — `<VAR>=value`, or `<VAR>_ref=safe://…` (what `aoex safe move secrets` writes) read through safe's resolver for the probe only; both, or a reference that cannot be read, fail the probe with the why |
 | `probes` | plain probes: `port`, `unit`, `request`; `remote: true` runs them against every peer (`{node}` in the target) |
 | `journeys.login` | the login journey (off by default): `url`, `account` (default `probe`), `password_file` (default `config/hlth/probe.password`) |
 | `providers` | provider health (on by default; nothing registered = nothing reported) — see below |

@@ -175,6 +175,18 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
                     None => out.push(Check::new("secrets", "inventory", Status::Warn, "secret", "node-secrets.yaml").output("no secrets inventory installed (ao/specs/install/node-secrets.yaml) — the secrets go unchecked")),
                 }
             }
+            if cfg.estate.enabled {
+                // no declaration installed: nothing to compare, no finding (a single node)
+                if let Some(p) = crate::estate::inventory_path(&cfg.estate.inventory, &roots.home) {
+                    match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| crate::estate::parse(&s)) {
+                        Ok(inv) => {
+                            let plane = if cfg.estate.plane.trim().is_empty() { roots.data.join("cephfs/estate") } else { PathBuf::from(cfg.estate.plane.trim()) };
+                            out.extend(crate::estate::digests(&inv, &roots.home, &roots.data, &plane));
+                        }
+                        Err(e) => out.push(Check::new(crate::estate::COMPONENT, "declaration", Status::Warn, "digest", &p.display().to_string()).output(format!("the estate-wide files' declaration does not read: {e}"))),
+                    }
+                }
+            }
             for p in cfg.probes.iter().filter(|p| p.kind != "request") {
                 out.push(plain(p, &p.target, t));
             }
@@ -335,8 +347,10 @@ impl Agent {
                 (st.peers.clone(), st.started.unwrap_or(now))
             };
             let checks = poll_peers(&self.cfg, &self.t, &mut peers, started, now);
+            let drift = crate::estate::drift(&fresh, &peers);
             self.state.lock().unwrap().peers = peers;
             fresh.extend(checks);
+            fresh.extend(drift);
         }
         let node = self.cfg.node_name();
         for c in fresh.iter_mut() {

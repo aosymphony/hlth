@@ -7,6 +7,7 @@
 # TIER ∈ single | journey | subcommand, + `-fake` when the scenario runs
 # against a stand-in rather than the real component.
 alerts-to-notifier  single-fake  wf/alerts-to-notifier.yaml
+ceph-mon-fs         single       wf/ceph-mon-fs.yaml
 check-probes        single       wf/check-probes.yaml
 disk-health         single-fake  wf/disk-health.yaml
 explain-fail        single       wf/explain-fail.yaml

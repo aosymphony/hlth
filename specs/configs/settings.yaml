@@ -539,6 +539,22 @@ settings:
     examples:
       - { value: 100, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.ceph-mon.fs-warn-pct
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_CEPH_MON_FS_WARN_PCT
+    label: Ceph mon file system warn below %
+    type: int
+    min: 0
+    max: 100
+    default: 35
+    help: >-
+      Free space in percent of the file system of a Ceph mon store below which the check ceph-mon-fs is warn — ahead of Ceph's own MON_DISK_LOW at 30 % and the mon's stop at 5 %. A build cache on that file system is warn at any free space.
+    examples:
+      - { value: 35, gives: "the default" }
+    applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.node.failed-units.ignore
     group: resources
     scope: estate

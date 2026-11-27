@@ -97,6 +97,9 @@ pub struct Thresholds {
     /// a drive's percentage used (NVMe wear) above this = warn, above the fail level = fail
     pub blk_wear_warn_pct: f64,
     pub blk_wear_fail_pct: f64,
+    /// a Ceph mon store's file system below this free = warn (Ceph's own
+    /// MON_DISK_LOW comes at 30 %); a build cache on it is warn as well
+    pub ceph_mon_fs_warn_pct: f64,
     /// failed units that are not AO's concern: names or globs, never reported
     pub failed_units_ignore: Vec<String>,
     /// the estate's CA bundle (PEM): trusted by every certificate check
@@ -140,6 +143,7 @@ impl Default for Thresholds {
             fm_capsule_sync_warn_h: 48.0,
             blk_wear_warn_pct: 80.0,
             blk_wear_fail_pct: 100.0,
+            ceph_mon_fs_warn_pct: 35.0,
             failed_units_ignore: Vec::new(),
             tls_ca_bundle: String::new(),
         }
@@ -183,6 +187,7 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "hlth.foreman.capsule-sync-warn-hours"),
     ("AO_HLTH_BLK_WEAR_WARN_PCT", "hlth.disk-health.wear-warn-pct"),
     ("AO_HLTH_BLK_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
+    ("AO_HLTH_CEPH_MON_FS_WARN_PCT", "hlth.ceph-mon.fs-warn-pct"),
     ("AO_HLTH_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
     ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
 ];
@@ -258,6 +263,7 @@ impl Thresholds {
                 "AO_HLTH_FM_CAPSULE_SYNC_WARN_H" => t.fm_capsule_sync_warn_h = num,
                 "AO_HLTH_BLK_WEAR_WARN_PCT" => t.blk_wear_warn_pct = num,
                 "AO_HLTH_BLK_WEAR_FAIL_PCT" => t.blk_wear_fail_pct = num,
+                "AO_HLTH_CEPH_MON_FS_WARN_PCT" => t.ceph_mon_fs_warn_pct = num,
                 _ => {}
             }
         }
@@ -447,11 +453,29 @@ pub struct NodeAdapter {
     /// stands in for a test — `mdadm --detail` is then not asked)
     #[serde(default = "default_mdstat")]
     pub mdstat: String,
+    /// check ceph-mon-fs:<mon>: the free space of every Ceph mon store's
+    /// file system (warn below hlth.ceph-mon.fs-warn-pct) and no build cache
+    /// on it; no mon store on the node, no check
+    #[serde(default = "yes")]
+    pub ceph_mon: bool,
+    /// the mon stores (default: every mount point /var/lib/ceph/<fsid>/mon.<name>
+    /// of the mount table — the directory itself is the ceph account's, the
+    /// agent reads only the mount table)
+    #[serde(default)]
+    pub ceph_mon_dirs: Vec<String>,
+    /// the build caches that must not share a file system with a mon store
+    /// (default: aoadm's build directory and the gate trees' target and home)
+    #[serde(default = "default_build_caches")]
+    pub build_caches: Vec<String>,
+    /// where the mount table is read (default /proc/self/mountinfo; a
+    /// recorded copy stands in for a test)
+    #[serde(default = "default_mountinfo")]
+    pub mountinfo: String,
 }
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, mdstat: default_mdstat() }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), mountinfo: default_mountinfo() }
     }
 }
 
@@ -475,6 +499,16 @@ fn default_mdstat() -> String {
 }
 /// The kernel's list of the software RAID arrays.
 pub const MDSTAT: &str = "/proc/mdstat";
+/// The mount table of the agent's own mount namespace.
+pub const MOUNTINFO: &str = "/proc/self/mountinfo";
+fn default_mountinfo() -> String {
+    MOUNTINFO.into()
+}
+/// The build caches of an AO node (op/ao fleet/nodes/install/build-cache-place.sh
+/// keeps them off a mon's file system): aoadm's build directory, the gate trees.
+fn default_build_caches() -> Vec<String> {
+    ["/home/ao-build", "/srv/aogate/target", "/srv/aogate/home", "/home/aoops/aogate/target", "/home/aoops/aogate/home"].iter().map(|s| s.to_string()).collect()
+}
 fn default_disks() -> Vec<String> {
     vec!["/".into(), "/home".into(), "/dat".into()]
 }

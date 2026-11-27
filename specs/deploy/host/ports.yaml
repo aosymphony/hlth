@@ -1,0 +1,22 @@
+# THE PORTS THIS FAMILY LISTENS ON — the source of the "Firewall configuration"
+# section of docs/md/configs.md and of the fleet overview ao docs/md/firewall.md,
+# both written by ao/scripts/build/gen-firewall-docs.py (edit this file, rerun
+# the generator; never edit the generated section).
+# The GUI port (P in $AO_DATA/ao/fgui-ports.map) and the REST API port (P + 100)
+# follow the fleet rule and are not listed here.
+# Fields: name · port (N or "N-M") · proto · binds (default address) · who
+# (connects) · enabled_by (always | the command or setting that starts it) ·
+# firewalld (the service that opens it, when one ships) · opened_by (free text,
+# when neither a service nor a plain --add-port says it) · evidence (file:line).
+family: hlth
+ports:
+  - name: the node's health agent (ao-hlth.service, aoex hlth serve) — /health, /health/live, /health/ready, /health/merged, /health/model
+    port: 7899
+    proto: tcp
+    binds: "0.0.0.0 (the setting `listen` of `$AO_HOME/config/hlth/hlth.yaml`)"
+    who: the other nodes' health agents, probes and command lines on the node
+    enabled_by: "ao-hlth.service (aoex hlth serve)"
+    opened_by: "service `ao-gui` (its range ends at 7899); on an AO node `fleet/nodes/install/hlth-node.sh` adds a rich rule for the node network only"
+    evidence: lib/src/config.rs:23 (DEFAULT_PORT) · specs/deploy/systemd/ao-hlth.service:6
+notes:
+  - "7899 is the port the GUI never assigns: it is the health agent's."

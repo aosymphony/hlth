@@ -434,6 +434,11 @@ pub struct NodeAdapter {
     /// /sys/class/infiniband): no active InfiniBand port there, no check
     #[serde(default = "default_ib_sysfs")]
     pub ib_sm_sysfs: String,
+    /// where the node publishes its root-only readings (default
+    /// /run/ao-read; crate::reading): the helpers' answers, written by the
+    /// kit's root units — the agent itself gets no privilege
+    #[serde(default = "default_readings")]
+    pub readings: String,
     /// the software RAID arrays (/proc/mdstat): a missing or faulty member,
     /// a resync; the file system on an array joins the disk checks
     #[serde(default = "yes")]
@@ -446,12 +451,15 @@ pub struct NodeAdapter {
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), md: true, mdstat: default_mdstat() }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, mdstat: default_mdstat() }
     }
 }
 
 fn yes() -> bool {
     true
+}
+fn default_readings() -> String {
+    crate::reading::DIR.to_string()
 }
 fn default_blk_helper() -> String {
     crate::blk::HELPER.to_string()

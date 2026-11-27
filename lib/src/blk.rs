@@ -1,9 +1,9 @@
 //! THE NODE'S DRIVES — check `disk-health` of the node adapter: the drives'
 //! own health (SMART, the NVMe health log) and the paths of the node's
 //! multipath maps, read through the node kit's root-owned read-only helper
-//! `ao-blk-health-read` (`sudo -n <helper>`, no arguments; the kit's
-//! fleet/nodes/install/blk-health-ro.sh installs it and the sudoers
-//! drop-in). The helper's format is documented in the helper itself
+//! `ao-blk-health-read` (no arguments; the kit's
+//! fleet/nodes/install/blk-health-ro.sh installs it and the root unit +
+//! timer publishing its answer, which the agent reads: crate::reading). The helper's format is documented in the helper itself
 //! (specs/deploy/host/ao-blk-health-read).
 //!
 //! THE RULES per drive: SMART overall assessment FAILED = fail; an NVMe
@@ -281,17 +281,20 @@ pub fn save_baseline(state: &Path, b: &Baseline) -> std::io::Result<()> {
     std::fs::rename(tmp, state.join(BASELINE_FILE))
 }
 
-/// The check: run the helper (`sudo -n`, as root directly), judge, keep the baseline.
-pub fn disk_health(helper: &str, state: &Path, t: &Thresholds) -> Vec<Check> {
-    if !Path::new(helper).exists() {
+/// The published reading older than this is not the drives' state now (the kit's timer writes it every 5 minutes).
+pub const MAX_AGE_S: u64 = 1200;
+
+/// The check: the helper's answer (crate::reading: the node's published
+/// reading, as root the helper itself, else `sudo -n`), judged; keeps the baseline.
+pub fn disk_health(helper: &str, readings: &Path, state: &Path, t: &Thresholds) -> Vec<Check> {
+    if !Path::new(helper).exists() && !crate::reading::published(readings, helper).exists() {
         return vec![Check::new("node", "disk-health", Status::Warn, "command", helper).output(format!("the helper {helper} is not installed — the drives go unchecked (fleet/nodes/install/blk-health-ro.sh --apply)"))];
     }
-    let argv = if crate::exec::run(&crate::exec::argv(&["id", "-u"]), None, std::time::Duration::from_secs(5)).stdout.trim() == "0" { vec![helper.to_string()] } else { crate::exec::argv(&["sudo", "-n", helper]) };
-    let o = crate::exec::run(&argv, None, std::time::Duration::from_secs(t.probe_timeout_s.max(60)));
-    if !o.ok() {
-        return vec![Check::new("node", "disk-health", Status::Warn, "command", helper).output(format!("{} refused or failed: {}", argv.join(" "), o.why()))];
-    }
-    match parse(&o.stdout) {
+    let out = match crate::reading::read(helper, readings, std::time::Duration::from_secs(MAX_AGE_S), std::time::Duration::from_secs(t.probe_timeout_s.max(60))) {
+        Ok((out, _)) => out,
+        Err(why) => return vec![Check::new("node", "disk-health", Status::Warn, "command", helper).output(format!("{why} (fleet/nodes/install/blk-health-ro.sh --apply)"))],
+    };
+    match parse(&out) {
         Ok(r) => {
             let mut base = load_baseline(state);
             let (c, changed) = checks(&r, &mut base, t, &chrono::Utc::now().to_rfc3339());
@@ -368,7 +371,7 @@ mod tests {
         b.drives.insert("S1".into(), Counters { device: "/dev/nvme0".into(), media_errors: 3.0, ..Default::default() });
         save_baseline(&d.path().join("hlth"), &b).unwrap();
         assert_eq!(load_baseline(&d.path().join("hlth")), b);
-        let c = disk_health("/nonexistent/ao-blk-health-read", d.path(), &Thresholds::default());
+        let c = disk_health("/nonexistent/ao-blk-health-read", d.path(), d.path(), &Thresholds::default());
         assert_eq!(c[0].status, Status::Warn);
         assert!(c[0].output.contains("not installed"));
     }

@@ -62,12 +62,27 @@ pub fn unit(helper: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+
+    /// MAKE A FILE THIS TEST WROTE RUNNABLE, without "Text file busy": a file
+    /// written by this process is, for a moment, open for writing in every child
+    /// another test's thread forks just then (the descriptor is closed at that
+    /// child's exec, not at its fork) — and running a file someone holds open for
+    /// writing is ETXTBSY. So the file that is run is a fresh copy a child process
+    /// (`install`) writes and this process only renames into place: no process of
+    /// this test ever holds the executable open for writing.
+    fn make_executable(path: impl AsRef<std::path::Path>) {
+        let path = path.as_ref();
+        let mut fresh = path.as_os_str().to_owned();
+        fresh.push(".fresh");
+        let st = std::process::Command::new("install").args(["-m", "755"]).arg(path).arg(&fresh).status().expect("run install");
+        assert!(st.success(), "install {} failed", path.display());
+        std::fs::rename(&fresh, path).unwrap();
+    }
 
     fn script(dir: &Path, name: &str, body: &str) -> String {
         let p = dir.join(name);
         std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        make_executable(&p);
         p.to_string_lossy().into_owned()
     }
 

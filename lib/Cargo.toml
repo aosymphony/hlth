@@ -19,7 +19,7 @@ serde_yaml = "0.9"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 libc = "0.2"
 # a token by reference (`<VAR>_ref=safe://…`): read through safe's resolver (command-spec's safe_ref)
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.22" }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.23" }
 
 [dev-dependencies]
 tempfile = "3"

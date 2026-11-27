@@ -579,7 +579,13 @@ fn reason(code: u16) -> &'static str {
 fn handle(mut s: TcpStream, state: &Arc<Mutex<State>>, t: &Thresholds, release: &str) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let mut buf = [0u8; 4096];
-    let n = s.read(&mut buf).unwrap_or(0);
+    // an interrupted read (a signal reached this thread) is read again
+    let n = loop {
+        match s.read(&mut buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            r => break r.unwrap_or(0),
+        }
+    };
     let req = String::from_utf8_lossy(&buf[..n]);
     let mut first = req.lines().next().unwrap_or("").split_whitespace();
     let (method, path) = (first.next().unwrap_or(""), first.next().unwrap_or("/"));
@@ -624,12 +630,15 @@ mod tests {
     #[test]
     fn a_pass_holds_raises_and_keeps() {
         let d = tempfile::tempdir().unwrap();
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (l, _port) = crate::testnet::listener_on_a_held_port();
         let addr = l.local_addr().unwrap().to_string();
         let a = agent(d.path(), &format!("probes: [{{kind: port, component: pg, target: '{addr}', check: port}}]\n"));
         assert!(a.pass(Cost::Cheap).is_empty(), "the first pass observation raises nothing");
         assert_eq!(a.state.lock().unwrap().checks["pg:port"].1.status, Status::Pass);
-        drop(l);
+        // the port stops answering and stays this test's (`_port` holds it: a
+        // dropped listener's port alone is free for a test beside this one —
+        // and would pass again)
+        crate::testnet::stop_listening(l);
         // one failure is held …
         assert!(a.pass(Cost::Cheap).is_empty());
         let st = a.state.lock().unwrap().clone();
@@ -698,7 +707,7 @@ mod tests {
         let a = agent(d.path(), &format!("peers: ['ao02={addr}', 'ao03=127.0.0.1:9']\n"));
         a.pass(Cost::Cheap);
         let st = a.state.lock().unwrap().clone();
-        assert!(st.peers["ao02"].last_ok.is_some());
+        assert!(st.peers["ao02"].last_ok.is_some(), "the peer did not answer: {}", st.peers["ao02"].error);
         assert!(st.peers["ao03"].last_ok.is_none());
         let m = st.merged();
         let q = m.checks.iter().find(|c| c.component == "ceph").unwrap();
@@ -745,9 +754,7 @@ mod tests {
     #[test]
     fn providers_are_probed_held_kept_in_the_ledger_and_answered_per_scope() {
         let d = tempfile::tempdir().unwrap();
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead = l.local_addr().unwrap().to_string();
-        drop(l);
+        let dead = crate::testnet::dead_port();
         let a = agent(d.path(), &format!("providers: {{catalogue: /nonexistent/c.yaml, moni: {{off: true}}, list: [{{id: sap/PRD, class: erp, url: 'http://{dead}'}}]}}\nprobes: [{{kind: port, component: pg, target: '{dead}', check: port}}]\n"));
         let n = a.pass(Cost::Request);
         assert!(n.iter().any(|x| x.event == "hlth.provider.check.fail"), "the first observation of a fail raises: {n:?}");

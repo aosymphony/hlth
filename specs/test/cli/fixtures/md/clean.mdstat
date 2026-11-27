@@ -1,0 +1,6 @@
+Personalities : [raid1] 
+md127 : active raid1 nvme1n1[1] nvme0n1[0]
+      937560384 blocks super 1.2 [2/2] [UU]
+      bitmap: 2/7 pages [8KB], 65536KB chunk
+
+unused devices: <none>

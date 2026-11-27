@@ -1,0 +1,58 @@
+# AO workflow — scenario: md-mirror
+#
+# THE SOFTWARE RAID PROBE on recorded /proc/mdstat answers (fixtures/md): a
+# clean mirror [UU] is pass, a degraded one (a member faulty, [2/1] [U_]) is
+# fail and makes the answer fail (exit 2), a resync is warn, a rebuild onto
+# a new member is fail (still degraded), the weekly scrub is pass and an
+# inactive array fail. The node adapter's other checks are switched off or
+# left alone (only md:<array> is asserted). The setting
+# hlth.node.failed-units.ignore is read; hlth.tls.ca-bundle must be an
+# absolute path (HLTH1002E, exit 3).
+name: md-mirror
+description: |-
+  Scenario: hlth check — the md probe on recorded /proc/mdstat: clean = pass, degraded = fail (exit 2), resync = warn, rebuild = fail, scrub = pass, inactive = fail; hlth.node.failed-units.ignore is read and a relative hlth.tls.ca-bundle is refused with HLTH1002E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch for the captures. Required.
+  FIXTURES: ''  # the committed fixtures (md/*.mdstat). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: mdstat-states
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    for s in clean degraded resync recovery check; do
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, mdstat: %s}\nsecrets: {enabled: false}\n' "${FIXTURES}/md/$s.mdstat" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/$s.json" || rc=$?; echo "$rc" > "${WORK}/$s.rc";
+    done;
+    test "$(cat "${WORK}/degraded.rc")" -eq 2;
+    python3 -c 'import json,sys; w=sys.argv[1];
+    st=lambda s,a="md:md127": json.load(open(w+"/"+s+".json"))["checks"]["node:"+a][0];
+    assert st("clean")["status"]=="pass" and "[UU]" in st("clean")["output"], st("clean");
+    assert st("clean")["observedValue"]==2 and st("clean")["observedUnit"]=="members";
+    d=st("degraded"); assert d["status"]=="fail" and "DEGRADED" in d["output"] and "faulty: nvme1n1" in d["output"], d;
+    r=st("resync"); assert r["status"]=="warn" and "resync 9.4%" in r["output"], r;
+    assert st("recovery")["status"]=="fail";
+    c=st("check"); assert c["status"]=="pass" and "scrub (check) 52.0%" in c["output"], c;
+    assert st("check","md:md0")["status"]=="fail"' "${WORK}"
+- name: settings
+  depends_on: [mdstat-states]
+  command: >-
+    set -e;
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: true, time_sync: false, md: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    echo 'AO_HLTH_FAILED_UNITS_IGNORE=*' > "${AO_HOME}/config/hlth/hlth.env";
+    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/ignore.json" || rc=$?; test "$rc" -le 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
+    assert not [k for k in c if k.startswith("node:failed-unit:")], c.keys();
+    assert c["node:failed-units"][0]["status"]=="pass"' "${WORK}/ignore.json";
+    echo 'AO_HLTH_TLS_CA_BUNDLE=ca.pem' > "${AO_HOME}/config/hlth/hlth.env";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1002E .*AO_HLTH_TLS_CA_BUNDLE=ca.pem: must be an absolute path' "${WORK}/e1"
+edges:
+- from: mdstat-states
+  to: settings

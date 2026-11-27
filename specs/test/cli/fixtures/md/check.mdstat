@@ -1,0 +1,10 @@
+Personalities : [raid1] [raid6] [raid5] [raid4] 
+md127 : active raid1 nvme1n1[1] nvme0n1[0]
+      937560384 blocks super 1.2 [2/2] [UU]
+      [==========>..........]  check = 52.0% (487531520/937560384) finish=37.5min speed=200000K/sec
+      bitmap: 0/7 pages [0KB], 65536KB chunk
+
+md0 : inactive sdb[1](S)
+      1953382488 blocks super 1.2
+       
+unused devices: <none>

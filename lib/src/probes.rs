@@ -163,9 +163,122 @@ pub fn parse_verify(text: &str) -> Option<i64> {
     text.lines().find_map(|l| l.trim().strip_prefix("Verify return code:")).and_then(|r| r.split_whitespace().next()).and_then(|c| c.parse().ok())
 }
 
-/// Expiry (and, for an endpoint, the chain) of a certificate.
+/// THE TRUST of a certificate check and of a call to a provider: the
+/// system's store, plus the CA files named — a connection's own `ca_file`
+/// and the estate's bundle (setting hlth.tls.ca-bundle). `openssl s_client
+/// -CAfile` and curl's `cacert` REPLACE the system's store, so a named CA
+/// is handed over as one bundle of both (a file of this process, removed
+/// when the trust is dropped): an endpoint under a public CA still verifies
+/// when the estate's CA is named beside it, and a chain neither trusts
+/// still does not.
+#[derive(Debug, Default)]
+pub struct Trust {
+    /// the CA files named (empty: the system's store alone)
+    pub named: Vec<String>,
+    /// a named CA file that could not be read
+    pub problem: Option<String>,
+    bundle: Option<PathBuf>,
+}
+
+/// The system's CA bundle: `SSL_CERT_FILE`, else the distributions' places.
+pub fn system_bundle() -> Option<PathBuf> {
+    let env = std::env::var_os("SSL_CERT_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
+    env.into_iter()
+        .chain(["/etc/pki/tls/cert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt"].iter().map(PathBuf::from))
+        .find(|p| p.is_file())
+}
+
+impl Trust {
+    /// The trust of the CA files named (empty names left out, each once).
+    pub fn new(named: &[&str]) -> Trust {
+        let mut t = Trust::default();
+        for n in named.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+            if !t.named.iter().any(|x| x == n) {
+                t.named.push(n.to_string());
+            }
+        }
+        if t.named.is_empty() {
+            return t;
+        }
+        let mut pem = system_bundle().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+        for n in &t.named {
+            match std::fs::read(n) {
+                Ok(b) => {
+                    pem.push(b'\n');
+                    pem.extend(b);
+                }
+                Err(e) => t.problem = Some(format!("the CA file {n} is not readable — {e}")),
+            }
+        }
+        t.bundle = write_private(&pem);
+        if t.bundle.is_none() && t.problem.is_none() {
+            t.problem = Some("the CA bundle could not be written to the temporary directory".into());
+        }
+        t
+    }
+    /// A named CA: an unverified chain is wrong (fail), not unproven (warn).
+    pub fn strict(&self) -> bool {
+        !self.named.is_empty()
+    }
+    /// `-CAfile <bundle>` for openssl, nothing for the system's store.
+    pub fn openssl_args(&self) -> Vec<String> {
+        self.bundle.as_ref().map(|b| vec!["-CAfile".to_string(), b.display().to_string()]).unwrap_or_default()
+    }
+    /// The bundle for curl (empty: the system's store).
+    pub fn bundle(&self) -> String {
+        self.bundle.as_ref().map(|b| b.display().to_string()).unwrap_or_default()
+    }
+}
+
+impl Drop for Trust {
+    fn drop(&mut self) {
+        if let Some(b) = &self.bundle {
+            let _ = std::fs::remove_file(b);
+        }
+    }
+}
+
+/// A new 0600 file in the temporary directory holding `bytes`.
+fn write_private(bytes: &[u8]) -> Option<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let p = std::env::temp_dir().join(format!("hlth-trust-{}-{}-{nanos}.pem", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&p).ok()?;
+    f.write_all(bytes).ok()?;
+    Some(p)
+}
+
+/// The name check of a handshake: `-verify_ip` for an address, else `-verify_hostname`.
+pub fn verify_name_args(sni: &str) -> Vec<String> {
+    let bare = sni.trim_start_matches('[').trim_end_matches(']');
+    if bare.parse::<std::net::IpAddr>().is_ok() {
+        exec::argv(&["-verify_ip", bare])
+    } else {
+        exec::argv(&["-verify_hostname", sni])
+    }
+}
+
+/// The `openssl s_client` argv of an endpoint's handshake under a trust: the
+/// server name sent and verified, the trust's bundle.
+pub fn s_client_argv(endpoint: &str, sni: &str, trust: &Trust, starttls: &str) -> Vec<String> {
+    let mut a = exec::argv(&["openssl", "s_client", "-connect", endpoint, "-servername", sni.trim_start_matches('[').trim_end_matches(']')]);
+    a.extend(verify_name_args(sni));
+    a.extend(trust.openssl_args());
+    if !starttls.is_empty() {
+        a.extend(exec::argv(&["-starttls", starttls]));
+    }
+    a
+}
+
+/// Expiry (and, for an endpoint, the chain and the name) of a certificate.
+/// The chain is verified against the system's store, the entry's `ca_file`
+/// and the estate's bundle (hlth.tls.ca-bundle).
 pub fn certificate(c: &config::Certificate, t: &Thresholds, now: DateTime<Utc>) -> Check {
     let limit = Duration::from_secs(t.probe_timeout_s);
+    let mut strict = !c.ca_file.is_empty();
     let (target, pem, verify) = if !c.file.is_empty() {
         let o = exec::run(&exec::argv(&["openssl", "x509", "-in", &c.file, "-noout", "-enddate"]), None, limit);
         if !o.ok() {
@@ -175,14 +288,12 @@ pub fn certificate(c: &config::Certificate, t: &Thresholds, now: DateTime<Utc>) 
     } else {
         let host = c.endpoint.rsplit_once(':').map(|(h, _)| h).unwrap_or(&c.endpoint);
         let sni = if c.servername.is_empty() { host.to_string() } else { c.servername.clone() };
-        let mut a = exec::argv(&["openssl", "s_client", "-connect", &c.endpoint, "-servername", &sni]);
-        if !c.ca_file.is_empty() {
-            a.extend(exec::argv(&["-CAfile", &c.ca_file]));
+        let trust = Trust::new(&[&c.ca_file, &t.tls_ca_bundle]);
+        if let Some(p) = &trust.problem {
+            return Check::new("certificates", &format!("cert:{}", c.endpoint), Status::Fail, "certificate", &c.endpoint).output(format!("{}: not verifiable — {p}", c.endpoint));
         }
-        if !c.starttls.is_empty() {
-            a.extend(exec::argv(&["-starttls", &c.starttls]));
-        }
-        let o = exec::run(&a, Some(b""), limit);
+        strict = trust.strict();
+        let o = exec::run(&s_client_argv(&c.endpoint, &sni, &trust, &c.starttls), Some(b""), limit);
         let verify = parse_verify(&o.stdout);
         let x = exec::run(&exec::argv(&["openssl", "x509", "-noout", "-enddate"]), Some(o.stdout.as_bytes()), limit);
         if !x.ok() {
@@ -190,7 +301,23 @@ pub fn certificate(c: &config::Certificate, t: &Thresholds, now: DateTime<Utc>) 
         }
         (c.endpoint.clone(), x.stdout, verify)
     };
-    certificate_check(&target, &pem, verify, !c.ca_file.is_empty(), t, now)
+    certificate_check(&target, &pem, verify, strict, t, now)
+}
+
+/// What an `openssl verify` code means (the ones a probe meets).
+pub fn verify_reason(code: i64) -> &'static str {
+    match code {
+        2 => "unable to get the issuer certificate",
+        9 => "certificate is not yet valid",
+        10 => "certificate has expired",
+        18 => "self-signed certificate",
+        19 => "self-signed certificate in the chain",
+        20 => "unable to get local issuer certificate — no trusted CA issued it",
+        21 => "unable to verify the first certificate",
+        62 => "hostname mismatch — the certificate does not name the server",
+        64 => "IP address mismatch",
+        _ => "see openssl verify(1)",
+    }
 }
 
 pub fn certificate_check(target: &str, enddate: &str, verify: Option<i64>, strict: bool, t: &Thresholds, now: DateTime<Utc>) -> Check {
@@ -204,10 +331,11 @@ pub fn certificate_check(target: &str, enddate: &str, verify: Option<i64>, stric
     match verify {
         Some(0) | None => {}
         Some(code) => {
-            // an unverified chain: invalid against a named CA (fail), not
-            // proven against the system's (warn)
+            // not verified: wrong against a named CA (fail), not proven
+            // against the system's store alone (warn)
             s = s.max(if strict { Status::Fail } else { Status::Warn });
-            out.push_str(&format!(", chain not verified (code {code})"));
+            let what = if code == 62 || code == 64 { "name" } else { "chain" };
+            out.push_str(&format!(", {what} not verified (code {code}: {})", verify_reason(code)));
         }
     }
     Check::new("certificates", &name, s, "certificate", target).value(days.floor() as i64, "days").output(out)
@@ -281,6 +409,23 @@ pub fn expand(root: &Path, pattern: &str) -> Vec<PathBuf> {
     cur.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect()
 }
 
+/// The loosest mode allowed for a match of an entry of mode `mode`: the
+/// mode itself for a file; for a directory (`config/secrets/<name>` matches
+/// `config/secrets/keycloak/`) also the search bit of every class that may
+/// read or write — 0600 allows a 0700 directory, 0644 a 0755 one.
+pub fn allowed_mode(mode: u32, dir: bool) -> u32 {
+    if !dir {
+        return mode;
+    }
+    let mut m = mode;
+    for shift in [6, 3, 0] {
+        if (mode >> shift) & 0o6 != 0 {
+            m |= 0o1 << shift;
+        }
+    }
+    m
+}
+
 /// The inventory's entries against the estate: stat only. `before`: the
 /// entries present at the last run (configured before, absent now = warn).
 pub fn secrets(entries: &[SecretEntry], home: &Path, data: &Path, before: &[String]) -> Vec<Check> {
@@ -293,9 +438,9 @@ pub fn secrets(entries: &[SecretEntry], home: &Path, data: &Path, before: &[Stri
         let present = !files.is_empty();
         let loose: Vec<String> = files
             .iter()
-            .filter_map(|f| std::fs::metadata(f).ok().map(|m| (f, m.permissions().mode() & 0o777)))
-            .filter(|(_, m)| m & !e.mode != 0)
-            .map(|(f, m)| format!("{} {:04o}", f.strip_prefix(root).unwrap_or(f).display(), m))
+            .filter_map(|f| std::fs::metadata(f).ok().map(|m| (f, m.permissions().mode() & 0o777, m.is_dir())))
+            .filter(|(_, m, dir)| m & !allowed_mode(e.mode, *dir) != 0)
+            .map(|(f, m, dir)| format!("{}{} {:04o}", f.strip_prefix(root).unwrap_or(f).display(), if dir { "/" } else { "" }, m))
             .collect();
         let was = before.iter().any(|b| b == &e.id);
         let s = status::secret(present, !loose.is_empty(), e.required, was);
@@ -491,6 +636,57 @@ mod tests {
         assert_eq!(certificate_check("x", "garbage", None, false, &t(), now).status, Status::Fail);
         assert_eq!(parse_verify("    Verify return code: 21 (unable to verify)"), Some(21));
         assert_eq!(parse_verify("nothing"), None);
+        // the reason is said; a name mismatch is not a chain problem
+        let unverified = certificate_check("auth.example.org:443", "notAfter=Nov 25 12:00:00 2027 GMT", Some(20), true, &t(), now);
+        assert!(unverified.output.contains("chain not verified (code 20: unable to get local issuer certificate"), "{}", unverified.output);
+        let name = certificate_check("auth3.example.org:443", "notAfter=Nov 25 12:00:00 2027 GMT", Some(62), true, &t(), now);
+        assert_eq!(name.status, Status::Fail);
+        assert!(name.output.contains("name not verified (code 62: hostname mismatch"), "{}", name.output);
+    }
+
+    #[test]
+    fn trust_is_the_system_store_plus_the_named() {
+        let d = tempfile::tempdir().unwrap();
+        let ca = d.path().join("estate-ca.pem");
+        std::fs::write(&ca, "-----BEGIN CERTIFICATE-----\nESTATE\n-----END CERTIFICATE-----\n").unwrap();
+        // nothing named: the system's store as it is, no file, not strict
+        let none = Trust::new(&["", "  "]);
+        assert!(none.openssl_args().is_empty() && none.bundle().is_empty() && !none.strict() && none.problem.is_none());
+        // named (twice: once): one bundle of the system's store and the CA, 0600, gone when dropped
+        let ca_s = ca.display().to_string();
+        let tr = Trust::new(&[&ca_s, &ca_s]);
+        assert!(tr.strict() && tr.problem.is_none());
+        assert_eq!(tr.named.len(), 1);
+        let b = PathBuf::from(tr.bundle());
+        let text = std::fs::read_to_string(&b).unwrap();
+        assert!(text.contains("ESTATE"));
+        if let Some(sys) = system_bundle() {
+            assert!(text.len() > std::fs::read(sys).unwrap().len(), "the system's store is in the bundle");
+        }
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&b).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(tr.openssl_args(), vec!["-CAfile".to_string(), b.display().to_string()]);
+        drop(tr);
+        assert!(!b.exists(), "the bundle is removed with the trust");
+        // a named CA that is not there is a problem, never a silent system-only trust
+        let bad = Trust::new(&["/nonexistent/ca.pem"]);
+        assert!(bad.problem.as_deref().unwrap().contains("/nonexistent/ca.pem"));
+        assert!(bad.strict());
+        // the name is verified: a host by name, an address by address
+        assert_eq!(verify_name_args("auth.example.org"), vec!["-verify_hostname", "auth.example.org"]);
+        assert_eq!(verify_name_args("192.168.201.18"), vec!["-verify_ip", "192.168.201.18"]);
+        assert_eq!(verify_name_args("[::1]"), vec!["-verify_ip", "::1"]);
+        let a = s_client_argv("auth.example.org:443", "auth.example.org", &Trust::default(), "");
+        assert!(a.contains(&"-verify_hostname".to_string()) && !a.contains(&"-CAfile".to_string()));
+    }
+
+    #[test]
+    fn a_directory_may_be_searchable() {
+        assert_eq!(allowed_mode(0o600, false), 0o600);
+        assert_eq!(allowed_mode(0o600, true), 0o700);
+        assert_eq!(allowed_mode(0o640, true), 0o750);
+        assert_eq!(allowed_mode(0o644, true), 0o755);
+        assert_eq!(allowed_mode(0o400, true), 0o500);
     }
 
     #[test]
@@ -521,6 +717,16 @@ mod tests {
         assert_eq!(by("docs-confluence").status, Status::Warn, "gone since the last run");
         assert_eq!(by("disc-pass").status, Status::Pass);
         assert_eq!(by("never").status, Status::Pass);
+        // a directory a pattern matches (config/secrets/<name> → config/secrets/keycloak/): 0700 is right, 0755 LOOSE
+        std::fs::create_dir_all(home.join("config/secrets/keycloak")).unwrap();
+        std::fs::set_permissions(home.join("config/secrets/keycloak"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let idp = parse_inventory("entries:\n- {id: idp-secrets, family: user, path: config/secrets/<name>, kind: secret, mode: '0600', required: false, breaks: 'sso'}\n").unwrap();
+        let c1 = secrets(&idp, &home, &data, &[]);
+        assert_eq!(c1[0].status, Status::Pass, "{}", c1[0].output);
+        std::fs::set_permissions(home.join("config/secrets/keycloak"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let c2 = secrets(&idp, &home, &data, &[]);
+        assert_eq!(c2[0].status, Status::Warn);
+        assert!(c2[0].output.contains("config/secrets/keycloak/ 0755"), "{}", c2[0].output);
         // never the content
         assert!(c.iter().all(|x| !x.output.contains("sk-secret-value") && !x.detail.contains("sk-secret-value")));
         // negatives of the inventory

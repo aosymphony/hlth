@@ -16,7 +16,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 12 cases in 12 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 7 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
-| unit tests | `#[test]` in the crates' `src/` | 133 |
+| unit tests | `#[test]` in the crates' `src/` | 138 |
 | integration tests | `#[test]` in the crates' `tests/` | 0 |
 
 ### Rust tests per crate
@@ -24,7 +24,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 8 | 0 | 0 |
-| `hlth-lib` | 125 | 0 | 0 |
+| `hlth-lib` | 130 | 0 | 0 |
 
 ## 2. The commands and their tests
 

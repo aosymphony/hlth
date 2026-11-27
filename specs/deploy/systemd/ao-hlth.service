@@ -27,6 +27,8 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ExecStart=/usr/local/bin/aoex-hlth serve
 Restart=on-failure
 RestartSec=10
+# no privilege for the agent: the root-only readings (drives, subnet manager)
+# are published for it by the node kit's root units (/run/ao-read, lib reading)
 NoNewPrivileges=yes
 ProtectSystem=full
 PrivateTmp=yes

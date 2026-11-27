@@ -2,13 +2,14 @@
 # ao-ib-sm-read — THE INFINIBAND SUBNET MANAGER AS THE NODE'S PORTS SEE IT, READ ONLY.
 #
 # Installed root-owned (0755) as /usr/local/libexec/ao-ib-sm-read by the
-# node kit (op/ao fleet/nodes/install/ib-sm-ro.sh), together with the
-# sudoers drop-in /etc/sudoers.d/ao-ib-sm-ro that allows the application
-# owner exactly this program, WITHOUT ARGUMENTS (`""` in the rule),
-# NOPASSWD. `sminfo` sends a SubnGet(SMInfo) MAD through the port's umad
-# device, which needs root. Readers: hlth's node adapter (check ib-sm),
-# obsv's collector `poll system --kind fabric/rdma` and disc's InfiniBand
-# discovery (`fabric ib-ports`), all as `sudo -n <this>`.
+# node kit (op/ao fleet/nodes/install/ib-sm-ro.sh), together with the root
+# unit ao-ib-sm-read.service and its timer, which PUBLISH this program's
+# answer as /run/ao-read/ao-ib-sm-read.out (0640 root:<the owner's group>).
+# `sminfo` sends a SubnGet(SMInfo) MAD through the port's umad device, which
+# needs root. Readers: hlth's node adapter (check ib-sm), obsv's collector
+# `poll system --kind fabric/rdma` and disc's InfiniBand discovery (`fabric
+# ib-ports`) — they read the published answer and get no privilege (their
+# units run with NoNewPrivileges, where sudo cannot work).
 #
 # It changes nothing and takes no arguments: `sminfo` is run only as a
 # query (never -s, -p, -a, which SET the SM's state, priority, activity).
@@ -31,7 +32,7 @@
 # TEST MODE: run by an account other than root, AO_IB_SM_READ_PATH is put
 # in front of PATH (a test's stand-in sminfo) and AO_IB_SM_READ_SYSFS names
 # the directory standing for /sys/class/infiniband. Root ignores both:
-# under sudo nothing of the caller's environment chooses what root runs.
+# nothing of a caller's environment chooses what root runs.
 set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 sysfs=/sys/class/infiniband

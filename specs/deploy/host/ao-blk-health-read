@@ -3,10 +3,12 @@
 #
 # Installed root-owned (0755) as /usr/local/libexec/ao-blk-health-read by
 # the node kit (op/ao fleet/nodes/install/blk-health-ro.sh), together with
-# the sudoers drop-in /etc/sudoers.d/ao-blk-health-ro that allows the
-# application owner exactly this program, WITHOUT ARGUMENTS (`""` in the
-# rule), NOPASSWD. Readers: hlth's node adapter (check disk-health) and
-# obsv's collector `poll system --kind blk/disk`, both as `sudo -n <this>`.
+# the root unit ao-blk-health-read.service and its timer, which PUBLISH this
+# program's answer as /run/ao-read/ao-blk-health-read.out (0640
+# root:<the owner's group>). Readers: hlth's node adapter (check
+# disk-health) and obsv's collector `poll system --kind blk/disk` — they
+# read the published answer and get no privilege (their units run with
+# NoNewPrivileges, where sudo cannot work); root runs this program itself.
 #
 # It changes nothing, takes no arguments and starts no self-test. It prints:
 #   ao-blk-health-read 1          the format's version
@@ -24,7 +26,7 @@
 # TEST MODE: run by an account other than root, AO_BLK_HEALTH_READ_PATH is
 # put in front of PATH (a test's stand-in smartctl, nvme, multipath) and
 # AO_BLK_HEALTH_READ_MPCONF names the multipath configuration file. Root
-# ignores both: under sudo nothing of the caller's environment chooses
+# ignores both: nothing of a caller's environment chooses
 # what root runs.
 set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin

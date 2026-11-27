@@ -1,8 +1,9 @@
 //! THE INFINIBAND SUBNET MANAGER — check `ib-sm` of the node adapter: the
 //! subnet manager every ACTIVE InfiniBand port of the node sees, read
 //! through the node kit's root-owned read-only helper `ao-ib-sm-read`
-//! (`sudo -n <helper>`, no arguments; the kit's
-//! fleet/nodes/install/ib-sm-ro.sh installs it and the sudoers drop-in).
+//! (no arguments; the kit's fleet/nodes/install/ib-sm-ro.sh installs it
+//! and the root unit + timer publishing its answer, which the agent
+//! reads: crate::reading).
 //! The helper runs `sminfo -C <ca> -P <port>` per port (a SubnGet(SMInfo)
 //! query, which needs root); its format is documented in the helper itself
 //! (specs/deploy/host/ao-ib-sm-read). The `sminfo` line — `sminfo: sm lid
@@ -161,20 +162,22 @@ pub fn checks(r: &Reading, helper: &str) -> Vec<Check> {
     vec![Check::new("node", "ib-sm", status, "command", helper).output(out)]
 }
 
+/// The published reading older than this is not the fabric's state now (the kit's timer writes it every minute).
+pub const MAX_AGE_S: u64 = 300;
+
 /// Check `ib-sm`: none where the node has no active InfiniBand port.
-pub fn ib_sm(helper: &str, sysfs: &Path, t: &Thresholds) -> Vec<Check> {
+pub fn ib_sm(helper: &str, readings: &Path, sysfs: &Path, t: &Thresholds) -> Vec<Check> {
     if active_ib_ports(sysfs).is_empty() {
         return vec![];
     }
-    if !Path::new(helper).exists() {
+    if !Path::new(helper).exists() && !crate::reading::published(readings, helper).exists() {
         return vec![Check::new("node", "ib-sm", Status::Warn, "command", helper).output(format!("the helper {helper} is not installed — the subnet manager goes unchecked (fleet/nodes/install/ib-sm-ro.sh --apply)"))];
     }
-    let argv = if crate::exec::run(&crate::exec::argv(&["id", "-u"]), None, std::time::Duration::from_secs(5)).stdout.trim() == "0" { vec![helper.to_string()] } else { crate::exec::argv(&["sudo", "-n", helper]) };
-    let o = crate::exec::run(&argv, None, std::time::Duration::from_secs(t.probe_timeout_s.max(30)));
-    if !o.ok() {
-        return vec![Check::new("node", "ib-sm", Status::Warn, "command", helper).output(format!("{} refused or failed: {}", argv.join(" "), o.why()))];
-    }
-    match parse(&o.stdout) {
+    let out = match crate::reading::read(helper, readings, std::time::Duration::from_secs(MAX_AGE_S), std::time::Duration::from_secs(t.probe_timeout_s.max(30))) {
+        Ok((out, _)) => out,
+        Err(why) => return vec![Check::new("node", "ib-sm", Status::Warn, "command", helper).output(format!("{why} (fleet/nodes/install/ib-sm-ro.sh --apply)"))],
+    };
+    match parse(&out) {
         Ok(r) => checks(&r, helper),
         Err(e) => vec![Check::new("node", "ib-sm", Status::Warn, "command", helper).output(format!("the helper's answer does not read: {e}"))],
     }
@@ -233,11 +236,11 @@ mod tests {
             std::fs::write(p.join("state"), format!("{st}\n")).unwrap();
         }
         assert!(active_ib_ports(d.path()).is_empty());
-        assert!(ib_sm("/nonexistent/ao-ib-sm-read", d.path(), &Thresholds::default()).is_empty());
+        assert!(ib_sm("/nonexistent/ao-ib-sm-read", d.path(), d.path(), &Thresholds::default()).is_empty());
         let p = d.path().join("mlx5_1/ports/1");
         std::fs::write(p.join("state"), "4: ACTIVE\n").unwrap();
         assert_eq!(active_ib_ports(d.path()), ["mlx5_1/1"]);
-        let c = ib_sm("/nonexistent/ao-ib-sm-read", d.path(), &Thresholds::default());
+        let c = ib_sm("/nonexistent/ao-ib-sm-read", d.path(), d.path(), &Thresholds::default());
         assert_eq!(c[0].status, Status::Warn, "an active InfiniBand port and no helper: warn");
     }
 }

@@ -11,6 +11,7 @@
 //!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
 //! - [`blk`] — the node's drives: SMART / NVMe health and multipath paths through the kit's read-only helper
 //! - [`ibsm`] — the InfiniBand subnet manager the node's active InfiniBand ports see, through the kit's read-only helper
+//! - [`reading`] — a root-only reading without privilege for the reader: the node's published readings (/run/ao-read), else root, else `sudo -n`
 //! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
 //! - [`allow`] — known and accepted (the allow-list per estate)
 //! - [`events`] — a published change as an event through ntfr to Alertmanager
@@ -35,6 +36,7 @@ pub mod hold;
 pub mod journey;
 pub mod model;
 pub mod probes;
+pub mod reading;
 pub mod providers;
 pub mod report;
 pub mod status;

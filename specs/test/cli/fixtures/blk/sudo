@@ -1,0 +1,6 @@
+#!/bin/sh
+# STAND-IN for sudo in the scenario disk-health: `sudo -n <helper>` runs the
+# helper as the caller (its test mode), anything else is refused.
+[ "$1" = "-n" ] || { echo "sudo stand-in: only -n" >&2; exit 1; }
+shift; [ $# -eq 1 ] || { echo "sudo stand-in: the helper takes no arguments" >&2; exit 1; }
+exec "$1"

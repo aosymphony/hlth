@@ -94,6 +94,9 @@ pub struct Thresholds {
     pub fm_manifest_fail_days: f64,
     /// a capsule's last content sync is older than this many hours = warn
     pub fm_capsule_sync_warn_h: f64,
+    /// a drive's percentage used (NVMe wear) above this = warn, above the fail level = fail
+    pub blk_wear_warn_pct: f64,
+    pub blk_wear_fail_pct: f64,
 }
 
 impl Default for Thresholds {
@@ -130,6 +133,8 @@ impl Default for Thresholds {
             fm_manifest_warn_days: 30.0,
             fm_manifest_fail_days: 7.0,
             fm_capsule_sync_warn_h: 48.0,
+            blk_wear_warn_pct: 80.0,
+            blk_wear_fail_pct: 100.0,
         }
     }
 }
@@ -169,6 +174,8 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_FM_MANIFEST_WARN_DAYS", "hlth.foreman.manifest-warn-days"),
     ("AO_HLTH_FM_MANIFEST_FAIL_DAYS", "hlth.foreman.manifest-fail-days"),
     ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "hlth.foreman.capsule-sync-warn-hours"),
+    ("AO_HLTH_BLK_WEAR_WARN_PCT", "hlth.disk-health.wear-warn-pct"),
+    ("AO_HLTH_BLK_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
 ];
 
 impl Thresholds {
@@ -217,6 +224,8 @@ impl Thresholds {
                 "AO_HLTH_FM_MANIFEST_WARN_DAYS" => t.fm_manifest_warn_days = num,
                 "AO_HLTH_FM_MANIFEST_FAIL_DAYS" => t.fm_manifest_fail_days = num,
                 "AO_HLTH_FM_CAPSULE_SYNC_WARN_H" => t.fm_capsule_sync_warn_h = num,
+                "AO_HLTH_BLK_WEAR_WARN_PCT" => t.blk_wear_warn_pct = num,
+                "AO_HLTH_BLK_WEAR_FAIL_PCT" => t.blk_wear_fail_pct = num,
                 _ => {}
             }
         }
@@ -229,6 +238,7 @@ impl Thresholds {
             ("clock", t.clock_fail_ms >= t.clock_warn_ms),
             ("foreman task errors", t.fm_task_errors_fail >= t.fm_task_errors_warn),
             ("subscription manifest", t.fm_manifest_fail_days <= t.fm_manifest_warn_days),
+            ("drive wear", t.blk_wear_fail_pct >= t.blk_wear_warn_pct),
         ];
         if let Some((what, _)) = pairs_ok.iter().find(|(_, ok)| !ok) {
             return Err(format!("the {what} fail level is looser than its warn level"));
@@ -373,16 +383,26 @@ pub struct NodeAdapter {
     pub failed_units: bool,
     #[serde(default = "yes")]
     pub time_sync: bool,
+    /// check disk-health: the drives' SMART / NVMe health and the multipath
+    /// paths through the node kit's read-only helper (crate::blk)
+    #[serde(default = "yes")]
+    pub disk_health: bool,
+    /// the helper (default /usr/local/libexec/ao-blk-health-read)
+    #[serde(default = "default_blk_helper")]
+    pub disk_health_helper: String,
 }
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper() }
     }
 }
 
 fn yes() -> bool {
     true
+}
+fn default_blk_helper() -> String {
+    crate::blk::HELPER.to_string()
 }
 fn default_disks() -> Vec<String> {
     vec!["/".into(), "/home".into(), "/dat".into()]

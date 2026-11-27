@@ -1,0 +1,64 @@
+#!/bin/bash
+# ao-blk-health-read — THE NODE'S BLOCK DEVICE HEALTH, READ ONLY.
+#
+# Installed root-owned (0755) as /usr/local/libexec/ao-blk-health-read by
+# the node kit (op/ao fleet/nodes/install/blk-health-ro.sh), together with
+# the sudoers drop-in /etc/sudoers.d/ao-blk-health-ro that allows the
+# application owner exactly this program, WITHOUT ARGUMENTS (`""` in the
+# rule), NOPASSWD. Readers: hlth's node adapter (check disk-health) and
+# obsv's collector `poll system --kind blk/disk`, both as `sudo -n <this>`.
+#
+# It changes nothing, takes no arguments and starts no self-test. It prints:
+#   ao-blk-health-read 1          the format's version
+#   @@hostname                    the node's name
+#   @@dev <device> <type>         `smartctl -n standby -j -a -d <type> <device>`
+#                                 for every device `smartctl --scan-open` finds
+#                                 (a sleeping disk is not spun up)
+#   @@nvme <controller>           `nvme smart-log -o json` of every NVMe
+#                                 controller — only when smartctl is missing
+#   @@multipath                   `multipath -ll` — only when multipath is
+#                                 configured (/etc/multipath.conf)
+#   @@end
+# Exit 0; 2 an argument given.
+#
+# TEST MODE: run by an account other than root, AO_BLK_HEALTH_READ_PATH is
+# put in front of PATH (a test's stand-in smartctl, nvme, multipath) and
+# AO_BLK_HEALTH_READ_MPCONF names the multipath configuration file. Root
+# ignores both: under sudo nothing of the caller's environment chooses
+# what root runs.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mpconf=/etc/multipath.conf
+if [ "$(id -u)" != 0 ]; then
+    [ -n "${AO_BLK_HEALTH_READ_PATH:-}" ] && PATH="$AO_BLK_HEALTH_READ_PATH:$PATH"
+    [ -n "${AO_BLK_HEALTH_READ_MPCONF:-}" ] && mpconf="$AO_BLK_HEALTH_READ_MPCONF"
+fi
+export PATH
+[ "$#" -eq 0 ] || { echo "ao-blk-health-read takes no arguments" >&2; exit 2; }
+
+echo "ao-blk-health-read 1"
+echo "@@hostname"
+cat /proc/sys/kernel/hostname 2>/dev/null || hostname
+if command -v smartctl >/dev/null 2>&1; then
+    # `/dev/sda -d scsi # /dev/sda, SCSI device` · `/dev/bus/0 -d megaraid,35 # …`
+    timeout 30 smartctl --scan-open 2>/dev/null | while read -r dev opt type _; do
+        [ "$opt" = "-d" ] || continue
+        case "$dev" in /dev/*) ;; *) continue ;; esac
+        case "$dev$type" in *[!A-Za-z0-9/_,+.-]*) continue ;; esac
+        echo "@@dev $dev $type"
+        timeout 30 smartctl -n standby -j -a -d "$type" "$dev" 2>/dev/null
+    done
+elif command -v nvme >/dev/null 2>&1; then
+    for c in /dev/nvme[0-9]*; do
+        case "$c" in *n[0-9]*) continue ;; esac
+        [ -c "$c" ] || continue
+        echo "@@nvme $c"
+        timeout 30 nvme smart-log "$c" -o json 2>/dev/null
+    done
+fi
+if [ -f "$mpconf" ] && command -v multipath >/dev/null 2>&1; then
+    echo "@@multipath"
+    timeout 30 multipath -ll 2>/dev/null
+fi
+echo "@@end"
+exit 0

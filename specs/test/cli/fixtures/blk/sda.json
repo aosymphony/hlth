@@ -1,0 +1,104 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   4
+  ],
+  "argv": [
+   "smartctl",
+   "-n",
+   "standby",
+   "-j",
+   "-a",
+   "-d",
+   "sat",
+   "/dev/sda"
+  ],
+  "exit_status": 0
+ },
+ "device": {
+  "name": "/dev/sda",
+  "info_name": "/dev/sda [SAT]",
+  "type": "sat",
+  "protocol": "ATA"
+ },
+ "model_name": "STANDIN SATA SSD 960GB",
+ "serial_number": "SIN0002",
+ "smart_support": {
+  "available": true,
+  "enabled": true
+ },
+ "smart_status": {
+  "passed": true
+ },
+ "ata_smart_attributes": {
+  "revision": 1,
+  "table": [
+   {
+    "id": 5,
+    "name": "Reallocated_Sector_Ct",
+    "value": 100,
+    "worst": 100,
+    "thresh": 10,
+    "raw": {
+     "value": 8,
+     "string": "8"
+    }
+   },
+   {
+    "id": 9,
+    "name": "Power_On_Hours",
+    "value": 95,
+    "worst": 95,
+    "thresh": 0,
+    "raw": {
+     "value": 22000,
+     "string": "22000"
+    }
+   },
+   {
+    "id": 194,
+    "name": "Temperature_Celsius",
+    "value": 67,
+    "worst": 55,
+    "thresh": 0,
+    "raw": {
+     "value": 33,
+     "string": "33"
+    }
+   },
+   {
+    "id": 197,
+    "name": "Current_Pending_Sector",
+    "value": 100,
+    "worst": 100,
+    "thresh": 0,
+    "raw": {
+     "value": 3,
+     "string": "3"
+    }
+   },
+   {
+    "id": 198,
+    "name": "Offline_Uncorrectable",
+    "value": 100,
+    "worst": 100,
+    "thresh": 0,
+    "raw": {
+     "value": 2,
+     "string": "2"
+    }
+   }
+  ]
+ },
+ "temperature": {
+  "current": 33
+ },
+ "power_on_time": {
+  "hours": 22000
+ }
+}

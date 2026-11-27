@@ -48,6 +48,7 @@ topic: checks
 | Component | Checks | Warn | Fail |
 |---|---|---|---|
 | node | `disk:<path>`, `inodes:<path>`, `memory`, `load`, `failed-units`, `failed-unit:<unit>`, `time-sync` | disk < 20 %, memory < 10 %, load > 2 per CPU, clock > 0.5 s or unsynchronised | disk < 10 %, memory < 5 %, load > 4 per CPU, clock > 2 s, a failed unit not accepted |
+| node (drives) | `disk-health`, `disk-health:<device>`, `disk-health:mp:<map>` — through the node kit's read-only helper (`sudo -n`), class request | a drive above 80 % used (NVMe wear), pending sectors, reallocated sectors grown beyond the baseline, a multipath map with fewer than two active paths; the helper not installed or refused | SMART overall assessment FAILED, an NVMe critical warning, media errors grown beyond the drive's baseline, above 100 % used, a multipath path failed |
 | ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
 | pg-`<formation>` | `monitor`, `primary`, `standbys`, `pooler` | a standby lagging or down, wait_primary, the monitor not answering | no primary, the pooler down |
 | keycloak | `ready:<node>`, `ready` | one of three down | none ready |

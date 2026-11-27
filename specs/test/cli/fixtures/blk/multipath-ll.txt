@@ -1,0 +1,14 @@
+mpatha (3600a098038303634762b4d4f2f6c6d41) dm-2 NETAPP,LUN C-Mode
+size=500G features='3 queue_if_no_path pg_init_retries 50' hwhandler='1 alua' wp=rw
+|-+- policy='service-time 0' prio=50 status=active
+| |- 1:0:0:1 sdc 8:32  active ready running
+| `- 2:0:0:1 sde 8:64  active ready running
+`-+- policy='service-time 0' prio=10 status=enabled
+  |- 1:0:1:1 sdd 8:48  active ready running
+  `- 2:0:1:1 sdf 8:80  failed faulty running
+mpathb (3600a098038303634762b4d4f2f6c6d42) dm-3 NETAPP,LUN C-Mode
+size=1.0T features='3 queue_if_no_path pg_init_retries 50' hwhandler='1 alua' wp=rw
+|-+- policy='service-time 0' prio=50 status=active
+| `- 1:0:0:2 sdg 8:96  active ready running
+`-+- policy='service-time 0' prio=10 status=enabled
+  `- 2:0:0:2 sdh 8:112 active ghost running

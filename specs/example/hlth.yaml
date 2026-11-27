@@ -7,7 +7,7 @@
 node: ao01
 listen: 0.0.0.0:7899
 peers: [ao02=192.168.201.12:7899, ao03=192.168.201.13:7899]
-node_adapter: {disks: [/, /home, /dat], failed_units: true, time_sync: true}
+node_adapter: {disks: [/, /home, /dat, /srv/local], failed_units: true, time_sync: true, md: true}
 ceph: {command: [cephadm, shell, --, ceph]}
 formations:
 - {name: default, pooler: '127.0.0.1:6432'}

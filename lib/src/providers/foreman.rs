@@ -451,7 +451,8 @@ pub trait Api {
 pub struct Live {
     pub base: String,
     pub curl_config: String,
-    pub ca_file: String,
+    /// the system's store, the connection's CA, the estate's bundle
+    pub trust: probes::Trust,
     pub limit: Duration,
 }
 
@@ -465,11 +466,7 @@ impl Api for Live {
     }
     fn cert(&self, hostport: &str) -> Result<(String, Option<i64>), String> {
         let host = hostport.rsplit_once(':').map(|(h, _)| h).unwrap_or(hostport);
-        let mut a = exec::argv(&["openssl", "s_client", "-connect", hostport, "-servername", host]);
-        if !self.ca_file.is_empty() {
-            a.extend(exec::argv(&["-CAfile", &self.ca_file]));
-        }
-        let o = exec::run(&a, Some(b""), self.limit);
+        let o = exec::run(&probes::s_client_argv(hostport, host, &self.trust, ""), Some(b""), self.limit);
         let verify = probes::parse_verify(&o.stdout);
         let x = exec::run(&exec::argv(&["openssl", "x509", "-noout", "-enddate"]), Some(o.stdout.as_bytes()), self.limit);
         if x.ok() {
@@ -595,7 +592,7 @@ pub fn proxy_checks(i: &Instance, p: &Proxy, api: &dyn Api, t: &Thresholds, now:
     }
     if let (Some((hp, true)), Some(Ok(_))) = (&ep, &reach) {
         let mut c = match api.cert(hp) {
-            Ok((end, verify)) => probes::certificate_check(hp, &end, verify, !i.ca_file.is_empty(), t, now),
+            Ok((end, verify)) => probes::certificate_check(hp, &end, verify, !i.ca_file.is_empty() || !t.tls_ca_bundle.is_empty(), t, now),
             Err(e) => Check::new(COMPONENT, "tls", Status::Fail, "certificate", hp).output(format!("{hp}: no certificate — {e}")),
         };
         c.component = COMPONENT.into();
@@ -623,8 +620,9 @@ pub fn probe(i: &Instance, t: &Thresholds, now: DateTime<Utc>) -> Vec<Check> {
         Err(e) => return vec![ck(i, "status", Status::Fail, "secret", "").output(format!("{}: the credential does not resolve — {e}", i.id))],
     };
     let mut cfg = probes::token_header(&auth, &secret, &user);
-    cfg.push_str(&super::curl_cacert(&i.ca_file));
-    let api = Live { base, curl_config: cfg, ca_file: i.ca_file.clone(), limit };
+    let trust = probes::Trust::new(&[&i.ca_file, &t.tls_ca_bundle]);
+    cfg.push_str(&super::curl_cacert(&trust.bundle()));
+    let api = Live { base, curl_config: cfg, trust, limit };
     checks(i, &api, t, now)
 }
 

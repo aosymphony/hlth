@@ -34,7 +34,7 @@ topic: checks
 | request | a real request answers correctly within the time | 2xx and the body's status word; an expected text missing = fail |
 | quorum | the members voting, the margin to losing the majority | all = pass; a majority one loss closer to none = warn; no majority = fail |
 | disk | free space and inodes of a file system | warn below 20 %, fail below 10 %; not measurable = warn |
-| certificate | expiry, and the chain of an endpoint | warn at 21 days, fail at 7 or expired; a chain not verified = warn (fail against a named CA) |
+| certificate | expiry, the chain and the name of an endpoint | warn at 21 days, fail at 7 or expired; not verified (chain or name) = warn against the system's store alone, fail when a CA is named (the entry's `ca_file`, the estate's bundle) |
 | secret | the node-secrets inventory, stat only | present = pass; loose mode = warn; required absent = fail; present at the last pass and absent now = warn |
 | backup | the newest backup of a store | older than its schedule + 2 h = warn; none in 48 h = fail |
 | token | a read-only call with the credential | 2xx = pass; 401/403 = fail; no answer = warn; expiring within 21 days = warn |
@@ -45,7 +45,7 @@ topic: checks
 
 | Component | Checks | Warn | Fail |
 |---|---|---|---|
-| node | `disk:<path>`, `inodes:<path>`, `memory`, `load`, `failed-units`, `failed-unit:<unit>`, `time-sync` | disk < 20 %, memory < 10 %, load > 2 per CPU, clock > 0.5 s or unsynchronised | disk < 10 %, memory < 5 %, load > 4 per CPU, clock > 2 s, a failed unit not accepted |
+| node | `disk:<path>`, `inodes:<path>`, `memory`, `load`, `failed-units`, `failed-unit:<unit>`, `md:<array>`, `time-sync` | disk < 20 %, memory < 10 %, load > 2 per CPU, clock > 0.5 s or unsynchronised, an md array resyncing or reshaping | disk < 10 %, memory < 5 %, load > 4 per CPU, clock > 2 s, a failed unit not accepted, an md array degraded (a member missing or faulty, also while it rebuilds) or inactive |
 | node (drives) | `disk-health`, `disk-health:<device>`, `disk-health:mp:<map>` — through the node kit's read-only helper (`sudo -n`), class request | a drive above 80 % used (NVMe wear), pending sectors, reallocated sectors grown beyond the baseline, a multipath map with fewer than two active paths; the helper not installed or refused | SMART overall assessment FAILED, an NVMe critical warning, media errors grown beyond the drive's baseline, above 100 % used, a multipath path failed |
 | node (InfiniBand) | `ib-sm` — the subnet manager every active InfiniBand port sees (`sminfo` through the node kit's read-only helper `ao-ib-sm-read`, `sudo -n`), class request; no check on a node without an active InfiniBand port | the ports see different masters; the helper not installed or refused, `sminfo` not installed | a port no subnet manager answers, an SM not in state master (0 not active, 1 discovering, 2 standby) |
 | ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
@@ -58,6 +58,9 @@ topic: checks
 | engines | `daemon:wfen`, `daemon:wlen` | the engine's own warn | not live |
 | journey | `login` | — | a hop refuses, or longer than 10 s |
 
+- The md arrays: `/proc/mdstat`, and `mdadm --detail` where the agent may read it (root only; its `State` and `Failed Devices` can only make the check worse); the weekly scrub (`check`, `repair`) is pass, said in the output; the file system mounted from an array (its root, not the bind mounts of its subtrees — `/srv/local` on the nodes) joins the disk checks with the thresholds of `/home`.
+- Failed units: `hlth.node.failed-units.ignore` drops units that are not AO's concern ([`configs.md`](configs.md#hlthenv--the-thresholds)); the allow-list keeps them visible as accepted.
+- The trust of a certificate check: `openssl s_client -CAfile` and curl's `cacert` replace the system's store, so a named CA is handed over as one bundle of the system's store and the named files (a 0600 file of the probe, removed after it); a chain under a public CA verifies when the estate's CA is named beside it, a chain no trusted CA issued does not. The server name is verified too (`-verify_hostname`, `-verify_ip` for an address).
 - The GUI estate: only a RUNNING worker is probed (its `/health`, else `/healthz`); a sleeping one is pass (idle by design) and is never woken — a connect to its port would start it.
 - The thresholds are the settings `hlth.*` ([`configs.md`](configs.md#hlthenv--the-thresholds)).
 
@@ -105,7 +108,7 @@ topic: checks
 | Check | What it checks | Pass | Warn | Fail |
 |---|---|---|---|---|
 | `reach` | the endpoint completes the TCP handshake | answers | no endpoint configured | does not answer |
-| `tls` | an https endpoint's certificate (as `certificate`) | — | 21 days, a chain not verified | 7 days, expired |
+| `tls` | an https endpoint's certificate (as `certificate`) | — | 21 days, not verified against the system's store alone | 7 days, expired, not verified against a named CA (the connection's `ca_file`, the estate's bundle) |
 | `login` | a read-only call with the credentials (ServiceNow `sys_properties`, Vault `lookup-self`, GitLab `/api/v4/user`, Kubernetes `/api`, a declared `login`; else a GET of the endpoint with its token or user and password) | 2xx, 3xx | another code: not decided | 401, 403, no answer, the credential does not resolve, the endpoint not reached |
 | `login` (no call) | the secret references resolve | they resolve; no credentials configured | — | one does not resolve |
 | `signal` | the provider's own health: its health readings in moni's grid (`*.health*`, `api.up` — written there by obsv's API collectors) | ok, info | warning, unknown | critical |

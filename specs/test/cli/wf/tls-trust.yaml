@@ -1,0 +1,50 @@
+# AO workflow — scenario: tls-trust
+#
+# THE TRUST OF A CERTIFICATE CHECK against a stand-in TLS endpoint whose
+# certificate a throw-away estate CA signed (fixtures/tls-pki.sh): the
+# entry's ca_file names the CA = pass; the estate's bundle
+# (AO_HLTH_TLS_CA_BUNDLE) names it = pass; a ca_file naming another CA =
+# fail (the chain is genuinely untrusted, code 20 or 21 — the system's store does
+# not rescue it); no CA named = warn (not proven against the system's store
+# alone); a server name the certificate does not carry = fail (code 62).
+# Every entry runs alone (`check --class hourly`, one certificate).
+name: tls-trust
+description: |-
+  Scenario: hlth check — the certificate check's trust is the system store plus the CA named: the entry's ca_file or the estate's bundle verifies a private chain (pass), another CA does not (fail, code 20 or 21), none named is warn, a wrong server name fails (code 62).
+runner: shell
+variables:
+  WORK: ''      # the scratch for the PKI, the stand-in and the captures. Required.
+  FIXTURES: ''  # the committed fixtures (tls-pki.sh, tls-serve.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: trust
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    bash "${FIXTURES}/tls-pki.sh" "${WORK}/pki"; p="${WORK}/pki";
+    python3 "${FIXTURES}/tls-serve.py" "$p/server.pem" "$p/server.key" "${WORK}/port" & s=$!; trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done; ep="127.0.0.1:$(cat "${WORK}/port")";
+    one() { printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\ncertificates:\n- {endpoint: "%s", servername: %s%s}\n' "$ep" "$2" "$3" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class hourly --json > "${WORK}/$1.json" || rc=$?; echo "$rc" > "${WORK}/$1.rc"; };
+    : > "${AO_HOME}/config/hlth/hlth.env";
+    one named localhost ", ca_file: $p/ca.pem";
+    one other localhost ", ca_file: $p/other-ca.pem";
+    one none localhost "";
+    one wrongname wrong.example.org ", ca_file: $p/ca.pem";
+    echo "AO_HLTH_TLS_CA_BUNDLE=$p/ca.pem" > "${AO_HOME}/config/hlth/hlth.env";
+    one estate localhost "";
+    test "$(cat "${WORK}/named.rc")" -eq 0; test "$(cat "${WORK}/estate.rc")" -eq 0;
+    test "$(cat "${WORK}/other.rc")" -eq 2; test "$(cat "${WORK}/wrongname.rc")" -eq 2; test "$(cat "${WORK}/none.rc")" -eq 1;
+    python3 -c 'import json,sys; w,ep=sys.argv[1],sys.argv[2];
+    c=lambda n: json.load(open(w+"/"+n+".json"))["checks"]["certificates:cert:"+ep][0];
+    assert c("named")["status"]=="pass" and "not verified" not in c("named")["output"], c("named");
+    assert c("estate")["status"]=="pass", c("estate");
+    assert c("other")["status"]=="fail" and "chain not verified (code 2" in c("other")["output"], c("other");
+    assert c("none")["status"]=="warn" and "chain not verified" in c("none")["output"], c("none");
+    assert c("wrongname")["status"]=="fail" and "name not verified (code 62" in c("wrongname")["output"], c("wrongname")' "${WORK}" "$ep"

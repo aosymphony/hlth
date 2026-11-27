@@ -14,7 +14,6 @@ description: |-
 runner: shell
 variables:
   WORK: ''      # the scratch. Required.
-  FIXTURES: ''  # the committed fixtures (free-port.py). Required.
 sandbox:
   env:
     WORK: $CASE_TMP/work
@@ -28,7 +27,7 @@ tasks:
 - name: explain-the-fail
   command: >-
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
-    dead=$(python3 "${FIXTURES}/free-port.py");
+    dead=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$dead" > "${AO_HOME}/config/hlth/hlth.yaml";
     rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
     grep -q '^hlth@n1 fail — svc:down: 127.0.0.1:' "${WORK}/once.txt"; test -s "${AO_DATA}/hlth/state.json";

@@ -11,7 +11,7 @@ description: |-
 runner: shell
 variables:
   WORK: ''      # the scratch. Required.
-  FIXTURES: ''  # the committed fixtures (free-port.py, hammer.py). Required.
+  FIXTURES: ''  # the committed fixtures (hammer.py). Required.
 sandbox:
   env:
     WORK: $CASE_TMP/work
@@ -26,7 +26,7 @@ tasks:
 - name: parallel-gets
   command: >-
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
-    port=$(python3 "${FIXTURES}/free-port.py");
+    port=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {disks: [/], failed_units: false, time_sync: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
     aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve.err" & a=$!; trap 'kill $a 2>/dev/null' EXIT;
     ok=0; for i in $(seq 1 100); do curl -sf "http://127.0.0.1:$port/health/ready" > /dev/null && { ok=1; break; }; sleep 0.2; done; test "$ok" = 1;

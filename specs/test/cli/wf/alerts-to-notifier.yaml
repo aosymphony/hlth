@@ -14,7 +14,7 @@ description: |-
 runner: shell
 variables:
   WORK: ''      # the scratch. Required.
-  FIXTURES: ''  # the committed fixtures (fake-ntfr.sh, listen.py, free-port.py). Required.
+  FIXTURES: ''  # the committed fixtures (fake-ntfr.sh, listen.py). Required.
 sandbox:
   env:
     WORK: $CASE_TMP/work
@@ -28,7 +28,7 @@ tasks:
   command: >-
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth"; : > "${HLTH_NOTIFY_LOG}";
     export AO_NOTIFY_BIN="${FIXTURES}/fake-ntfr.sh";
-    port=$(python3 "${FIXTURES}/free-port.py");
+    port=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n' "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
     aoex hlth serve --once > /dev/null || true;
     python3 -c 'import sys; calls=[c.split("\n") for c in open(sys.argv[1]).read().strip().split("\n\n") if c];

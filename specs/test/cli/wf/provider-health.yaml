@@ -22,7 +22,7 @@ description: |-
 runner: shell
 variables:
   WORK: ''      # the scratch. Required.
-  FIXTURES: ''  # the committed fixtures (providers/, free-port.py, fake-ntfr.sh). Required.
+  FIXTURES: ''  # the committed fixtures (providers/, fake-ntfr.sh). Required.
 sandbox:
   env:
     WORK: $CASE_TMP/work
@@ -41,7 +41,7 @@ tasks:
     python3 "${FIXTURES}/providers/standin.py" "${WORK}/port" snow-pw vault-tok graf-tok veeam-pw & s=$!;
     trap 'kill $s 2>/dev/null' EXIT;
     for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done;
-    dead=$(python3 "${FIXTURES}/free-port.py");
+    dead=$(aoex util acquire port);
     bash "${FIXTURES}/providers/setup.sh" "${FIXTURES}" "${WORK}" "$(cat "${WORK}/port")" "$dead";
     rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
     rc=0; aoex hlth status --scope provider --url http://127.0.0.1:9 > "${WORK}/prov.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;

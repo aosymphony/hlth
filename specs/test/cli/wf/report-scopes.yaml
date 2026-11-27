@@ -15,7 +15,6 @@ description: |-
 runner: shell
 variables:
   WORK: ''      # the scratch. Required.
-  FIXTURES: ''  # the committed fixtures (free-port.py). Required.
 sandbox:
   env:
     WORK: $CASE_TMP/work
@@ -29,7 +28,7 @@ tasks:
 - name: fail-recover-report
   command: >-
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
-    port=$(python3 "${FIXTURES}/free-port.py");
+    port=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\nproviders:\n  connections: false\n  moni: {off: true}\n  list:\n  - {id: sap/PRD, class: erp, url: "127.0.0.1:%s"}\n' "$port" "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
     rc=0; aoex hlth serve --once > /dev/null || rc=$?; test "$rc" -eq 2;
     PORT="$port" python3 -c 'import http.server,os; s=http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler); s.serve_forever()' & s=$!;

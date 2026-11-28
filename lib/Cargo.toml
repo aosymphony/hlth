@@ -13,6 +13,8 @@ name = "hlth_lib"
 path = "src/lib.rs"
 
 [dependencies]
+fndn-health = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.27" }
+fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.27" }
 # secrets by reference: the fleet's one grammar and resolution path (fndn_prim::secret, semantics owned by safe)
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.27" }
 # the connections as the families find them (prvd_conn::Resolver: family-local, shared, legacy_dirs)

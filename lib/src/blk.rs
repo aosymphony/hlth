@@ -246,7 +246,7 @@ pub fn checks(r: &Reading, base: &mut Baseline, t: &Thresholds, now: &str) -> (V
         }
         if !why.is_empty() {
             problems += 1;
-            let st = Status::worst(why.iter().map(|w| w.0));
+            let st = Status::worst_of(why.iter().map(|w| w.0));
             let text: Vec<&str> = why.iter().map(|w| w.1.as_str()).collect();
             out.push(Check::new("node", &format!("disk-health:{}", d.device), st, "disk", &d.device).output(format!("{} {}: {}", d.model, d.serial, text.join("; ")).trim().to_string()));
         }
@@ -257,7 +257,7 @@ pub fn checks(r: &Reading, base: &mut Baseline, t: &Thresholds, now: &str) -> (V
         problems += 1;
         out.push(Check::new("node", &format!("disk-health:mp:{}", m.name), st, "disk", &m.name).output(format!("multipath map {}: {} path(s), {} active, {} failed", m.name, m.paths, m.active, m.failed)));
     }
-    let st = Status::worst(out.iter().map(|c| c.status));
+    let st = Status::worst_of(out.iter().map(|c| c.status));
     let mut summary = format!("{} drive(s) read", r.drives.len());
     if !r.unreadable.is_empty() {
         summary.push_str(&format!(", {} without a health reading ({})", r.unreadable.len(), r.unreadable.join(", ")));

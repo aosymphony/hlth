@@ -95,7 +95,7 @@ pub struct ProviderLabels {
 
 fn notice(c: &Check, node: &str, s: Status, resolve: bool, prov: Option<&ProviderLabels>) -> Notice {
     let scope = Scope::of(c);
-    let event = format!("hlth.{}.check.{}", scope.word(), s.word());
+    let event = format!("hlth.{}.check.{}", scope.word(), s.as_str());
     let about = if c.about.is_empty() { node } else { c.about.as_str() };
     let title = if resolve { format!("hlth: {about} {}:{} recovered", c.component, c.check) } else { format!("hlth: {about} {}:{} is {s}", c.component, c.check) };
     let mut labels = vec![("scope".to_string(), scope.word().to_string())];

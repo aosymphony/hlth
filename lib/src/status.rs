@@ -4,59 +4,11 @@
 //! by the thresholds of the check catalogue (docs/md/checks.md). Every
 //! function has its negative tests (the release gate requires them).
 
-use serde::{Deserialize, Serialize};
 
-/// One status. The order is the severity: `Pass < Warn < Fail`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum Status {
-    #[default]
-    Pass,
-    Warn,
-    Fail,
-}
-
-impl Status {
-    pub fn word(self) -> &'static str {
-        match self {
-            Status::Pass => "pass",
-            Status::Warn => "warn",
-            Status::Fail => "fail",
-        }
-    }
-
-    /// A status word of the contract, and the words other health formats
-    /// use for it (`up`/`ok`/`UP` = pass, `degraded` = warn, `down` = fail).
-    /// Anything else is `None` — an answer nobody can read is never a pass.
-    pub fn parse(s: &str) -> Option<Status> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "pass" | "ok" | "up" | "healthy" | "health_ok" => Some(Status::Pass),
-            "warn" | "degraded" | "health_warn" | "warning" => Some(Status::Warn),
-            "fail" | "down" | "error" | "unhealthy" | "health_err" | "critical" => Some(Status::Fail),
-            _ => None,
-        }
-    }
-
-    /// The worst of several (`Pass` for none).
-    pub fn worst<I: IntoIterator<Item = Status>>(it: I) -> Status {
-        it.into_iter().max().unwrap_or(Status::Pass)
-    }
-
-    /// The HTTP code a health answer carries: 200 for pass and warn, 503 for
-    /// fail (the contract: warn is serving).
-    pub fn http_code(self) -> u16 {
-        match self {
-            Status::Fail => 503,
-            _ => 200,
-        }
-    }
-}
-
-impl std::fmt::Display for Status {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.word())
-    }
-}
+/// One status — the fleet's health contract (`fndn_health::Status`): the
+/// order is the severity (`Pass < Warn < Fail`), `parse` reads the other
+/// formats' words, `worst_of` the worst of several.
+pub use fndn_health::Status;
 
 /// LOW IS BAD (free space, free memory): below `fail` = fail, below `warn` = warn.
 pub fn below(value: f64, warn: f64, fail: f64) -> Status {
@@ -223,8 +175,8 @@ mod tests {
     #[test]
     fn order_is_severity() {
         assert!(Status::Pass < Status::Warn && Status::Warn < Status::Fail);
-        assert_eq!(Status::worst([Status::Pass, Status::Fail, Status::Warn]), Status::Fail);
-        assert_eq!(Status::worst([]), Status::Pass);
+        assert_eq!(Status::worst_of([Status::Pass, Status::Fail, Status::Warn]), Status::Fail);
+        assert_eq!(Status::worst_of([]), Status::Pass);
         assert_eq!(Status::Fail.http_code(), 503);
         assert_eq!(Status::Warn.http_code(), 200);
     }

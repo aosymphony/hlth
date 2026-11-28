@@ -838,7 +838,7 @@ pub fn assets_check(i: &Instance, assets: &[&GridAsset]) -> Option<Check> {
     let mut by: BTreeMap<Status, Vec<String>> = BTreeMap::new();
     for a in assets {
         let rest: Vec<&GridTrigger> = a.triggers.iter().filter(|t| !is_signal(t)).collect();
-        let s = if a.triggers.is_empty() { moni_status(&a.state) } else { Status::worst(rest.iter().map(|t| moni_status(&t.state))) };
+        let s = if a.triggers.is_empty() { moni_status(&a.state) } else { Status::worst_of(rest.iter().map(|t| moni_status(&t.state))) };
         let word = if a.triggers.is_empty() { a.state.clone() } else { rest.iter().map(|t| t.state.clone()).max_by_key(|w| moni_status(w)).unwrap_or_else(|| "ok".into()) };
         by.entry(s).or_default().push(format!("{} {word}", a.asset));
     }
@@ -963,7 +963,7 @@ pub struct Node {
 }
 
 pub(crate) fn decide(children: &[Node]) -> (Status, Option<String>, String) {
-    let worst = Status::worst(children.iter().map(|c| c.status));
+    let worst = Status::worst_of(children.iter().map(|c| c.status));
     if worst == Status::Pass {
         return (worst, None, String::new());
     }
@@ -1000,7 +1000,7 @@ pub fn rollup(r: &Registry, checks: &[Check]) -> Node {
     for i in &metas {
         let cs: Vec<&Check> = by.get(&i.id).cloned().unwrap_or_default();
         let counted: Vec<&&Check> = cs.iter().filter(|c| c.counted()).collect();
-        let worst = Status::worst(counted.iter().map(|c| c.status));
+        let worst = Status::worst_of(counted.iter().map(|c| c.status));
         let d = counted.iter().filter(|c| c.status == worst && worst != Status::Pass).min_by_key(|c| (rank(&c.check), c.key()));
         let node = Node {
             name: i.id.clone(),
@@ -1033,7 +1033,7 @@ pub fn rollup(r: &Registry, checks: &[Check]) -> Node {
     }
     let sources: Vec<&Check> = checks.iter().filter(|c| c.component == SOURCES).collect();
     if !sources.is_empty() {
-        let worst = Status::worst(sources.iter().filter(|c| c.counted()).map(|c| c.status));
+        let worst = Status::worst_of(sources.iter().filter(|c| c.counted()).map(|c| c.status));
         let d = sources.iter().filter(|c| c.status == worst && worst != Status::Pass).min_by_key(|c| c.key());
         classes.push(Node { name: "sources".into(), title: "the sources (prvd's registry, moni's grid)".into(), level: "sources".into(), status: worst, reason: d.map(|c| c.key()), output: d.map(|c| c.output.clone()).unwrap_or_default(), children: Vec::new(), checks: sources.iter().map(|c| c.key()).collect(), provider: String::new(), endpoint: String::new() });
     }

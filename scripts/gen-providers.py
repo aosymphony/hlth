@@ -17,14 +17,48 @@ provider-concept.md §2.3). Two purposes:
 is on record (the note names it); `partial` = wired, proven against recorded
 answers or a stand-in only. A provider another family already describes
 keeps its id, title, vendor, class and subclass. Run it from the repository
-root; it writes, it does not check:
+root; it writes (--check compares):
 
     scripts/gen-providers.py && aoex prvd check
+
+    scripts/gen-providers.py            write the parts and specs/extension-points.yaml
+    scripts/gen-providers.py --check    write nothing; exit 1 when a file is stale
 """
 import pathlib
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "specs" / "providers"
+
+CHECK = "--check" in sys.argv[1:]      # compare with the committed files, write nothing; exit 1 when one is stale
+WRITTEN, STALE = set(), []
+
+
+def put(path, text):
+    """Write `text` to `path` — with --check compare instead."""
+    WRITTEN.add(path)
+    if not CHECK:
+        path.write_text(text)
+    elif not path.is_file() or path.read_text() != text:
+        STALE.append(path)
+
+
+def drop(path):
+    """Remove a part no row writes any more — with --check it is stale."""
+    if CHECK:
+        if path not in WRITTEN:
+            STALE.append(path)
+    else:
+        path.unlink()
+
+
+def checked():
+    """--check: say what is stale and exit (0 current, 1 stale)."""
+    if CHECK:
+        for p in STALE:
+            print(f"stale: {p.relative_to(ROOT)} — run scripts/gen-providers.py")
+        print(f"{len(WRITTEN)} file(s), {len(STALE)} stale")
+        sys.exit(1 if STALE else 0)
 
 ADAPTER = "hlth.adapter@1"
 PROBE = "hlth.provider-probe@1"
@@ -154,14 +188,15 @@ def main():
     names, counts = set(), {}
     for row in P:
         text = part(*row)
-        (OUT / f"{row[0]}.yaml").write_text(text)
+        put(OUT / f"{row[0]}.yaml", text)
         names.add(f"{row[0]}.yaml")
         st = text.split("\nstate: ")[1].split("\n")[0]
         counts[st] = counts.get(st, 0) + 1
     for old in OUT.glob("*.yaml"):
         if old.name not in names and "gen-providers.py" in old.read_text():
-            old.unlink()
-    (ROOT / "specs" / "extension-points.yaml").write_text(POINTS)
+            drop(old)
+    put(ROOT / "specs" / "extension-points.yaml", POINTS)
+    checked()
     print(f"wrote {len(names)} part(s) {counts} and specs/extension-points.yaml")
 
 

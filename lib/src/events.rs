@@ -1,6 +1,7 @@
 //! hlth's EVENTS: a published state change of a check (pass → warn → fail
 //! and back) handed to the shared notifier, family ntfr, `aoex ntfr send`
-//! ([`notifier_call`]: `AO_NOTIFY_BIN`, else `aoex-ntfr`), which routes it
+//! (`fndn_prim::call::ntfr`: `AO_NOTIFY_BIN`, else ntfr's binary by the
+//! fleet's one search order), which routes it
 //! by `$AO_HOME/config/hlth/notify.toml` over `$AO_HOME/config/ntfr/notify.toml`.
 //! ntfr's shipped route `hlth-alertmanager` sends every `hlth.*` event to
 //! every `alertmanager` channel of the central file (POST /api/v2/alerts);
@@ -18,8 +19,9 @@
 //! (`AO_HLTH_NOTIFY_TIMEOUT_SECS`); what went wrong is one line on stderr.
 //! `AO_HLTH_NOTIFY=off` switches hlth's events off.
 
-use std::io::Read;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use fndn_prim::call::ntfr;
 
 use crate::check::Check;
 use crate::hold::Change;
@@ -60,29 +62,17 @@ pub struct Notice {
 }
 
 impl Notice {
+    /// The notifier's notice (`fndn_prim::call::ntfr`, ntfr's contract).
+    pub fn to_ntfr(&self) -> ntfr::Notice {
+        let mut n = ntfr::Notice::new(&self.event, self.severity, &self.title).text(&self.text);
+        n.labels = self.labels.clone();
+        n.fields = self.fields.clone();
+        n.action = self.resolve.then(|| "resolve".to_string());
+        n.dedup = Some(self.dedup.clone()).filter(|d| !d.is_empty());
+        n
+    }
     pub fn args(&self) -> Vec<String> {
-        let mut a: Vec<String> = ["send", "--json", "--event", &self.event, "--severity", self.severity, "--title", &self.title].iter().map(|s| s.to_string()).collect();
-        if !self.text.is_empty() {
-            a.push("--text".into());
-            a.push(self.text.clone());
-        }
-        for (k, v) in &self.labels {
-            a.push("--label".into());
-            a.push(format!("{k}={v}"));
-        }
-        for (k, v) in &self.fields {
-            a.push("--field".into());
-            a.push(format!("{k}={v}"));
-        }
-        if self.resolve {
-            a.push("--action".into());
-            a.push("resolve".into());
-        }
-        if !self.dedup.is_empty() {
-            a.push("--dedup-key".into());
-            a.push(self.dedup.clone());
-        }
-        a
+        self.to_ntfr().args()
     }
 }
 
@@ -156,83 +146,15 @@ pub fn raise(n: &Notice) {
     }
 }
 
+/// How hlth words what went wrong: the failures only, `hlth notify …`.
+pub const STYLE: ntfr::Style<'static> = ntfr::Style { prefix: "hlth notify", sent: false, last_line: Some("the notifier failed") };
+
 pub fn send(n: &Notice) -> Vec<String> {
     if off() {
         return Vec::new();
     }
-    if cfg!(test) && std::env::var_os("AO_NOTIFY_BIN").is_none() {
-        return Vec::new();
-    }
-    let (bin, args) = notifier_call(n.args());
-    send_with(&bin, &args, &n.event, &notifier_config(), timeout())
-}
-
-pub fn send_with(bin: &str, args: &[String], event: &str, config: &std::path::Path, limit: Duration) -> Vec<String> {
-    let child = std::process::Command::new(bin).args(args).env("AO_FAMILY", "hlth").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => return if config.is_file() { vec![format!("hlth notify {event}: not sent — {bin}: {e}")] } else { Vec::new() },
-    };
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) if start.elapsed() >= limit => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return vec![format!("hlth notify {event}: not sent — the notifier did not answer within {} s", limit.as_secs())];
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return vec![format!("hlth notify {event}: not sent — {e}")],
-        }
-    };
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    if let Some(mut o) = child.stdout.take() {
-        let _ = o.read_to_end(&mut out);
-    }
-    if let Some(mut e) = child.stderr.take() {
-        let _ = e.read_to_end(&mut err);
-    }
-    report(event, status.success(), &out, &err)
-}
-
-/// The notifier's answer (`{"delivered":[…],"ok"}`) as warning lines.
-pub fn report(event: &str, success: bool, stdout: &[u8], stderr: &[u8]) -> Vec<String> {
-    let said: serde_json::Value = serde_json::from_slice(stdout).unwrap_or_default();
-    let delivered = said.get("delivered").and_then(|d| d.as_array()).cloned().unwrap_or_default();
-    if delivered.is_empty() {
-        if !success {
-            let why = String::from_utf8_lossy(stderr);
-            let why = why.trim().lines().last().unwrap_or("").to_string();
-            return vec![format!("hlth notify {event}: not sent — {}", if why.is_empty() { "the notifier failed".into() } else { why })];
-        }
-        return Vec::new();
-    }
-    delivered
-        .iter()
-        .filter(|d| d["ok"] != true)
-        .map(|f| format!("hlth notify {event}: not sent to {} — {}", f["channel"].as_str().unwrap_or("?"), f["detail"].as_str().unwrap_or_default()))
-        .collect()
-}
-
-pub fn notifier_call(args: Vec<String>) -> (String, Vec<String>) {
-    let find = |name: &str| -> Option<String> {
-        let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-        if let Some(h) = std::env::var_os("AO_HOME").filter(|h| !h.is_empty()) {
-            dirs.push(std::path::PathBuf::from(h).join("bin"));
-        }
-        dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file()).map(|p| p.display().to_string())
-    };
-    let bin = std::env::var("AO_NOTIFY_BIN").ok().filter(|b| !b.trim().is_empty()).or_else(|| find("aoex-ntfr")).unwrap_or_else(|| "aoex-ntfr".into());
-    (bin, args)
-}
-
-pub fn notifier_config() -> std::path::PathBuf {
-    std::env::var("AO_NOTIFY_CONFIG")
-        .ok()
-        .filter(|p| !p.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var("AO_HOME").unwrap_or_else(|_| "/usr/local".into())).join("config/ntfr/notify.toml"))
+    let nn = n.to_ntfr();
+    ntfr::send_within(&nn, timeout()).lines(&nn, STYLE)
 }
 
 #[cfg(test)]
@@ -315,22 +237,112 @@ mod tests {
 
     #[test]
     fn the_notifiers_answer_becomes_warnings() {
+        let r = |e: &str, ok: bool, out: &[u8], err: &[u8]| ntfr::Sent::Answered(ntfr::Reply::read(ok, out, err)).lines(&ntfr::Notice::new(e, "info", "t"), STYLE);
         let ok = br#"{"delivered":[{"channel":"am","kind":"alertmanager","ok":true,"detail":"http 200 firing"}],"ok":true}"#;
-        assert!(report("hlth.check.fail", true, ok, b"").is_empty());
+        assert!(r("hlth.check.fail", true, ok, b"").is_empty());
         let bad = br#"{"delivered":[{"channel":"am","kind":"alertmanager","ok":false,"detail":"connection refused"}],"ok":false}"#;
-        assert_eq!(report("hlth.check.fail", false, bad, b""), vec!["hlth notify hlth.check.fail: not sent to am — connection refused".to_string()]);
-        assert!(report("e", true, br#"{"delivered":[],"ok":true}"#, b"").is_empty());
-        assert_eq!(report("e", false, b"", b"boom\n"), vec!["hlth notify e: not sent — boom".to_string()]);
+        assert_eq!(r("hlth.check.fail", false, bad, b""), vec!["hlth notify hlth.check.fail: not sent to am — connection refused".to_string()]);
+        assert!(r("e", true, br#"{"delivered":[],"ok":true}"#, b"").is_empty());
+        assert_eq!(r("e", false, b"", b"boom\n"), vec!["hlth notify e: not sent — boom".to_string()]);
     }
 
     #[test]
     fn a_missing_or_slow_notifier_never_fails() {
-        let d = tempfile::tempdir().unwrap();
-        let cfg = d.path().join("notify.toml");
-        assert!(send_with("/nonexistent/aoex-ntfr", &[], "e", &cfg, Duration::from_secs(1)).is_empty(), "silent without a config");
-        std::fs::write(&cfg, "").unwrap();
-        assert_eq!(send_with("/nonexistent/aoex-ntfr", &[], "e", &cfg, Duration::from_secs(1)).len(), 1);
-        let slow = send_with("sleep", &["5".into()], "e", &cfg, Duration::from_millis(300));
-        assert!(slow[0].contains("did not answer"), "{slow:?}");
+        use fndn_prim::call::Call;
+        let missing = ntfr::send_by(Call::program("/nonexistent/aoex-ntfr"), Duration::from_secs(1));
+        assert!(matches!(&missing, ntfr::Sent::NotRun(w) if w.starts_with("/nonexistent/aoex-ntfr: ")), "{missing:?}");
+        let slow = ntfr::send_by(Call::program("sleep").arg("5"), Duration::from_millis(300)).lines(&ntfr::Notice::new("e", "info", "t"), STYLE);
+        assert_eq!(slow, ["hlth notify e: not sent — the notifier did not answer within 0.3 s"]);
     }
+
+    /// THE DIFFERENTIAL CHECK of the migration onto `call::ntfr`: the old
+    /// shim's argv and warning lines against the new ones, on generated
+    /// notices and notifier answers — no difference.
+    mod differential {
+        use super::super::*;
+        use fndn_prim::call::ntfr::{Reply, Sent};
+        use fndn_prim::fixtures::{assert_divergences, ntfr_payload, seeds, Gen};
+
+        fn old_args(n: &Notice) -> Vec<String> {
+            let mut a: Vec<String> = ["send", "--json", "--event", &n.event, "--severity", n.severity, "--title", &n.title].iter().map(|s| s.to_string()).collect();
+            if !n.text.is_empty() {
+                a.push("--text".into());
+                a.push(n.text.clone());
+            }
+            for (k, v) in &n.labels {
+                a.push("--label".into());
+                a.push(format!("{k}={v}"));
+            }
+            for (k, v) in &n.fields {
+                a.push("--field".into());
+                a.push(format!("{k}={v}"));
+            }
+            if n.resolve {
+                a.push("--action".into());
+                a.push("resolve".into());
+            }
+            if !n.dedup.is_empty() {
+                a.push("--dedup-key".into());
+                a.push(n.dedup.clone());
+            }
+            a
+        }
+
+        fn old_report(event: &str, success: bool, stdout: &[u8], stderr: &[u8]) -> Vec<String> {
+            let said: serde_json::Value = serde_json::from_slice(stdout).unwrap_or_default();
+            let delivered = said.get("delivered").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+            if delivered.is_empty() {
+                if !success {
+                    let why = String::from_utf8_lossy(stderr);
+                    let why = why.trim().lines().last().unwrap_or("").to_string();
+                    return vec![format!("hlth notify {event}: not sent — {}", if why.is_empty() { "the notifier failed".into() } else { why })];
+                }
+                return Vec::new();
+            }
+            delivered
+                .iter()
+                .filter(|d| d["ok"] != true)
+                .map(|f| format!("hlth notify {event}: not sent to {} — {}", f["channel"].as_str().unwrap_or("?"), f["detail"].as_str().unwrap_or_default()))
+                .collect()
+        }
+
+        fn notice(seed: &str) -> Notice {
+            let mut g = Gen::new(seed);
+            let event = ["hlth.ao.check.fail", "hlth.ao.check.warn", "hlth.provider.check.pass"][g.below(3)].to_string();
+            let mut n = Notice { severity: severity_of(&event), event, title: g.word(), text: g.word(), resolve: g.coin(), dedup: g.word(), ..Default::default() };
+            for _ in 0..g.below(4) {
+                n.labels.push((g.name(), g.word()));
+            }
+            for _ in 0..g.below(4) {
+                n.fields.push((g.name(), g.word()));
+            }
+            n
+        }
+
+        #[test]
+        fn the_argv_is_the_old_one() {
+            assert_divergences("family-call", "op/hlth events.rs", &seeds(600), |s| old_args(&notice(s)), |s| notice(s).args(), &[]);
+            assert_divergences("family-call", "op/hlth events.rs", &seeds(600), |s| ntfr_payload(&old_args(&notice(s))), |s| ntfr_payload(&notice(s).args()), &[]);
+        }
+
+        #[test]
+        fn the_warning_lines_are_the_old_ones() {
+            let n = ntfr::Notice::new("hlth.ao.check.fail", "critical", "t");
+            assert_divergences(
+                "family-call",
+                "op/hlth events.rs",
+                &seeds(600),
+                |s| {
+                    let (ok, out, err) = Gen::new(s).ntfr_answer();
+                    old_report("hlth.ao.check.fail", ok, &out, &err)
+                },
+                |s| {
+                    let (ok, out, err) = Gen::new(s).ntfr_answer();
+                    Sent::Answered(Reply::read(ok, &out, &err)).lines(&n, STYLE)
+                },
+                &[],
+            );
+        }
+    }
+
 }

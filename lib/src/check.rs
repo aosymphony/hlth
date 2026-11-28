@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::status::Status;
 
 /// The media type of every health answer.
-pub const MEDIA_TYPE: &str = "application/health+json";
+pub use fndn_health::MEDIA_TYPE;
 
 /// What produced a check: the probe kind and its target.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -165,7 +165,7 @@ impl Answer {
             None => String::new(),
         };
         let mut doc = json!({
-            "status": self.status.word(),
+            "status": self.status.as_str(),
             "version": "1",
             "releaseId": release,
             "serviceId": self.service,
@@ -214,7 +214,7 @@ impl Answer {
 /// service's member rule is a check of its own (`keycloak:ready`), so the
 /// roll-up only ever takes the worst.
 pub fn rollup(checks: &[Check]) -> (Status, Option<String>) {
-    let status = Status::worst(checks.iter().filter(|c| c.counted()).map(|c| c.status));
+    let status = Status::worst_of(checks.iter().filter(|c| c.counted()).map(|c| c.status));
     if status == Status::Pass {
         return (status, None);
     }

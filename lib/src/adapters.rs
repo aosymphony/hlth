@@ -201,14 +201,11 @@ pub fn md_check(a: &MdArray, detail: Option<&(String, u32)>) -> Check {
 /// `/proc/self/mountinfo` → the mount points of a file system on an md
 /// array (the array's root mounted; bind mounts of a subtree left out).
 pub fn md_mounts(mountinfo: &str, arrays: &[MdArray]) -> Vec<String> {
-    let mut out = Vec::new();
-    for l in mountinfo.lines() {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        let Some(sep) = f.iter().position(|x| *x == "-") else { continue };
-        let (Some(root), Some(target), Some(source)) = (f.get(3), f.get(4), f.get(sep + 2)) else { continue };
-        let dev = source.trim_start_matches("/dev/").trim_start_matches("md/");
-        if *root == "/" && arrays.iter().any(|a| a.name == dev) && !out.iter().any(|t| t == target) {
-            out.push(target.to_string());
+    let mut out: Vec<String> = Vec::new();
+    for m in fndn_source_access::reach::parse_mountinfo(mountinfo) {
+        let dev = m.source.trim_start_matches("/dev/").trim_start_matches("md/");
+        if m.root == "/" && arrays.iter().any(|a| a.name == dev) && !out.contains(&m.point) {
+            out.push(m.point);
         }
     }
     out
@@ -224,31 +221,10 @@ pub struct Mount {
     pub source: String,
 }
 
-/// mountinfo escapes a blank, a tab, a newline and a backslash as \ooo.
-fn unescape_mountinfo(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
-            out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
-            i += 4;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
+/// `/proc/self/mountinfo` → its mounts (`fndn_source_access::reach`: every
+/// octal escape undone).
 pub fn parse_mountinfo(text: &str) -> Vec<Mount> {
-    text.lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split_whitespace().collect();
-            let sep = f.iter().position(|x| *x == "-")?;
-            Some(Mount { dev: f.get(2)?.to_string(), root: unescape_mountinfo(f.get(3)?), target: unescape_mountinfo(f.get(4)?), source: f.get(sep + 2).map(|s| s.to_string()).unwrap_or_default() })
-        })
-        .collect()
+    fndn_source_access::reach::parse_mountinfo(text).into_iter().map(|m| Mount { dev: m.dev, root: m.root, target: m.point, source: m.source }).collect()
 }
 
 /// The mount a path lives on, by the mount table alone (no access to the
@@ -1260,5 +1236,65 @@ mod tests {
         // no state file and no URL: said, not passed
         let none = gui(&config::Gui::default(), d.path(), &t());
         assert_eq!(none[0].status, Status::Warn);
+    }
+}
+
+/// The mountinfo readers before `fndn_source_access::reach` against the
+/// primitive over the shared mount corpus.
+#[cfg(test)]
+mod mounts_differential {
+    use super::*;
+
+    fn legacy_md_mounts(mountinfo: &str, arrays: &[MdArray]) -> Vec<String> {
+        let mut out = Vec::new();
+        for l in mountinfo.lines() {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let Some(sep) = f.iter().position(|x| *x == "-") else { continue };
+            let (Some(root), Some(target), Some(source)) = (f.get(3), f.get(4), f.get(sep + 2)) else { continue };
+            let dev = source.trim_start_matches("/dev/").trim_start_matches("md/");
+            if *root == "/" && arrays.iter().any(|a| a.name == dev) && !out.iter().any(|t| t == target) {
+                out.push(target.to_string());
+            }
+        }
+        out
+    }
+
+    /// mountinfo escapes a blank, a tab, a newline and a backslash as \ooo.
+    fn unescape_mountinfo(s: &str) -> String {
+        let b = s.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+                out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
+                i += 4;
+            } else {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    fn legacy_parse_mountinfo(text: &str) -> Vec<Mount> {
+        text.lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                let sep = f.iter().position(|x| *x == "-")?;
+                Some(Mount { dev: f.get(2)?.to_string(), root: unescape_mountinfo(f.get(3)?), target: unescape_mountinfo(f.get(4)?), source: f.get(sep + 2).map(|s| s.to_string()).unwrap_or_default() })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn same_as_before() {
+        use fndn_prim::fixtures::{assert_divergences, MOUNTINFO};
+        let lines: Vec<String> = MOUNTINFO.lines().map(str::to_string).collect();
+        assert_divergences("mounts", "op/hlth lib adapters.rs parse_mountinfo", &lines, |l| legacy_parse_mountinfo(l), |l| parse_mountinfo(l), &[
+            ("28 22 0:47 / /mnt/my\\040share rw,relatime shared:42 - cifs //win/my\\040share rw,vers=3.1.1,sec=krb5,cache=strict", "the source keeps its escapes"),
+            ("35 22 0:53 / /mnt/tab\\011dir rw,relatime - tmpfs tmp\\134fs rw,size=1024k", "the source keeps its escapes"),
+        ]);
+        let arrays: Vec<MdArray> = ["mapper/rhel-home", "mapper/rhel-root"].iter().map(|n| MdArray { name: n.to_string(), ..Default::default() }).collect();
+        assert_divergences("mounts", "op/hlth lib adapters.rs md_mounts", &lines, |l| legacy_md_mounts(l, &arrays), |l| md_mounts(l, &arrays), &[]);
     }
 }

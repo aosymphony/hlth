@@ -635,7 +635,7 @@ pub fn proxy_of(check: &str) -> Option<&str> {
 
 fn part_node(name: String, title: String, level: &str, cs: &[&Check], children: Vec<Node>) -> Node {
     let counted: Vec<&&Check> = cs.iter().filter(|c| c.counted()).collect();
-    let own = Status::worst(counted.iter().map(|c| c.status));
+    let own = Status::worst_of(counted.iter().map(|c| c.status));
     let d = counted.iter().filter(|c| c.status == own && own != Status::Pass).min_by_key(|c| (rank(&c.check), c.key()));
     let (kid_s, kid_r, kid_o) = decide(&children);
     // the own check decides among equals: the server before its proxies

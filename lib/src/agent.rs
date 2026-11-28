@@ -470,7 +470,7 @@ pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateT
             // live: the loop ticked within three cheap intervals
             let stale = st.tick.is_none_or(|k| (now - k).num_seconds() > 3 * t.interval_cheap_s as i64);
             let s = if stale && st.tick.is_some() { Status::Fail } else { Status::Pass };
-            let mut v = serde_json::json!({"status": s.word(), "serviceId": format!("hlth@{}", st.node), "releaseId": release});
+            let mut v = serde_json::json!({"status": s.as_str(), "serviceId": format!("hlth@{}", st.node), "releaseId": release});
             if stale && st.tick.is_some() {
                 v["output"] = serde_json::json!("the probe loop has not ticked for three intervals");
             }
@@ -479,7 +479,7 @@ pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateT
         "/health/ready" => {
             let ready = st.last_run.contains_key(&Cost::Cheap);
             let s = if ready { Status::Pass } else { Status::Fail };
-            let mut v = serde_json::json!({"status": s.word(), "serviceId": format!("hlth@{}", st.node), "releaseId": release});
+            let mut v = serde_json::json!({"status": s.as_str(), "serviceId": format!("hlth@{}", st.node), "releaseId": release});
             if !ready {
                 v["output"] = serde_json::json!("warming up: the first pass has not completed");
             }
@@ -545,9 +545,9 @@ pub fn model_answer(a: &Answer, m: &crate::model::Model, reg: &crate::providers:
         Some(Scope::Provider) => (tree.status, serde_json::json!({"provider": tree, "providers": reg.instances, "problems": reg.problems})),
         None => (r.estate.status.max(tree.status), serde_json::json!({"rollup": r, "model": m, "provider": tree, "providers": reg.instances, "problems": reg.problems})),
     };
-    v["status"] = serde_json::json!(status.word());
+    v["status"] = serde_json::json!(status.as_str());
     v["scope"] = serde_json::json!(scope.map(|s| s.word()).unwrap_or("all"));
-    v["scopes"] = serde_json::json!({"ao": r.estate.status.word(), "provider": tree.status.word()});
+    v["scopes"] = serde_json::json!({"ao": r.estate.status.as_str(), "provider": tree.status.as_str()});
     v["serviceId"] = serde_json::json!("hlth@estate");
     v["releaseId"] = serde_json::json!(release);
     v["checks"] = checks;

@@ -461,7 +461,7 @@ fn status_text(a: &Answer, m: &model::Model, reg: &pv::Registry, scope: Option<S
 fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
     let line = |n: &pv::Node| match &n.reason {
         Some(k) => format!("{} — {k}: {}", n.status, n.output),
-        None => n.status.word().to_string(),
+        None => n.status.as_str().to_string(),
     };
     let mut out = format!("providers {}", line(t));
     if t.children.is_empty() {
@@ -486,7 +486,7 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
                 if n.status != Status::Pass || n.output == "not probed yet" {
                     for c in a.checks.iter().filter(|c| n.checks.contains(&c.key())) {
                         let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
-                        out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.word(), c.check, c.output, since(c)));
+                        out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.as_str(), c.check, c.output, since(c)));
                     }
                     if n.checks.is_empty() {
                         out.push_str(&format!("\n{pad}  {}", n.output));
@@ -498,7 +498,7 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
                 if n.status != Status::Pass {
                     for c in a.checks.iter().filter(|c| n.checks.contains(&c.key()) && c.status != Status::Pass) {
                         let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
-                        out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.word(), c.check, c.output, since(c)));
+                        out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.as_str(), c.check, c.output, since(c)));
                     }
                 }
                 for k in &n.children {
@@ -508,7 +508,7 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
             "sources" => {
                 out.push_str(&format!("\n{pad}{} {}", n.title, n.status));
                 for c in a.checks.iter().filter(|c| n.checks.contains(&c.key())) {
-                    out.push_str(&format!("\n{pad}  {:<4} {}  {}", c.status.word(), c.check, c.output));
+                    out.push_str(&format!("\n{pad}  {:<4} {}  {}", c.status.as_str(), c.check, c.output));
                 }
             }
             lvl => {
@@ -593,9 +593,9 @@ fn explain_provider(a: &Answer, reg: &pv::Registry, target: &str) -> Option<(Val
         if let Some(acc) = &c.accepted {
             text.push_str(&format!("\n{pad}  accepted: {} — owner {}, review {} (not counted)", acc.reason, acc.owner, acc.review));
         }
-        js.push(json!({"scope": "provider", "path": path.iter().map(|n| json!({"level": n.level, "name": n.name, "status": n.status.word()})).collect::<Vec<_>>(), "provider": c.about, "check": c}));
+        js.push(json!({"scope": "provider", "path": path.iter().map(|n| json!({"level": n.level, "name": n.name, "status": n.status.as_str()})).collect::<Vec<_>>(), "provider": c.about, "check": c}));
     }
-    Some((json!({"status": t.status.word(), "scope": "provider", "reason": t.reason, "explained": js}), text))
+    Some((json!({"status": t.status.as_str(), "scope": "provider", "reason": t.reason, "explained": js}), text))
 }
 
 /// THE MODEL TREE: estate → offer → service → node → check (the checks
@@ -603,7 +603,7 @@ fn explain_provider(a: &Answer, reg: &pv::Registry, target: &str) -> Option<(Val
 fn model_tree(r: &model::Rollup, a: &Answer) -> String {
     let line = |l: &model::Level| match &l.reason {
         Some(k) => format!("{} — {k}: {}", l.status, l.output),
-        None => l.status.word().to_string(),
+        None => l.status.as_str().to_string(),
     };
     let mut out = format!("estate {}", line(&r.estate));
     let by: std::collections::BTreeMap<&str, &model::Level> = r.services.iter().map(|s| (s.name.as_str(), s)).collect();
@@ -622,7 +622,7 @@ fn model_tree(r: &model::Rollup, a: &Answer) -> String {
                 out.push_str(&format!("\n      node {n} {ns}"));
                 for c in a.checks.iter().filter(|c| s.checks.contains(&c.key()) && &node_of(c) == n && (c.status != Status::Pass)) {
                     let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
-                    out.push_str(&format!("\n        {:<4} {}:{}{mark}  {}{}", c.status.word(), c.component, c.check, c.output, since(c)));
+                    out.push_str(&format!("\n        {:<4} {}:{}{mark}  {}{}", c.status.as_str(), c.component, c.check, c.output, since(c)));
                 }
             }
         }
@@ -632,7 +632,7 @@ fn model_tree(r: &model::Rollup, a: &Answer) -> String {
         out.push_str("\n  accepted (known, not counted)");
         for c in acc {
             let x = c.accepted.as_ref().unwrap();
-            out.push_str(&format!("\n    {} {}  {} — owner {}, review {}", c.status.word(), c.key(), x.reason, x.owner, x.review));
+            out.push_str(&format!("\n    {} {}  {} — owner {}, review {}", c.status.as_str(), c.key(), x.reason, x.owner, x.review));
         }
     }
     out
@@ -674,7 +674,7 @@ fn tree(a: &Answer) -> String {
             out.push_str(&format!("\n    {comp} {}", rollup(&cs).0));
             for c in &cs {
                 let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
-                out.push_str(&format!("\n      {:<4} {}{mark}  {}{}", c.status.word(), c.check, c.output, since(c)));
+                out.push_str(&format!("\n      {:<4} {}{mark}  {}{}", c.status.as_str(), c.check, c.output, since(c)));
                 if let Some(acc) = &c.accepted {
                     out.push_str(&format!("\n           accepted: {} — owner {}, review {}", acc.reason, acc.owner, acc.review));
                 }
@@ -746,9 +746,9 @@ fn explain(a: &Answer, m: &model::Model, target: &str) -> Option<(Value, String)
         if let Some(acc) = &c.accepted {
             text.push_str(&format!("\n        accepted: {} — owner {}, review {} (not counted)", acc.reason, acc.owner, acc.review));
         }
-        js.push(json!({"estate": r.estate.status.word(), "offers": offers.iter().map(|o| json!({"offer": o.name, "status": o.status.word()})).collect::<Vec<_>>(), "service": svc.map(|s| json!({"name": s.name, "rule": s.rule, "status": s.status.word()})), "node": node, "node_status": ns.word(), "component": c.component, "component_status": cs.word(), "check": c}));
+        js.push(json!({"estate": r.estate.status.as_str(), "offers": offers.iter().map(|o| json!({"offer": o.name, "status": o.status.as_str()})).collect::<Vec<_>>(), "service": svc.map(|s| json!({"name": s.name, "rule": s.rule, "status": s.status.as_str()})), "node": node, "node_status": ns.as_str(), "component": c.component, "component_status": cs.as_str(), "check": c}));
     }
-    Some((json!({"status": r.estate.status.word(), "reason": r.estate.reason, "explained": js}), text))
+    Some((json!({"status": r.estate.status.as_str(), "reason": r.estate.reason, "explained": js}), text))
 }
 
 fn gen_specs_cli(out: &Path) -> Result<(), String> {

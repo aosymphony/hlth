@@ -356,34 +356,41 @@ pub struct SecretEntry {
     pub breaks: String,
 }
 
+/// The inventory's entries through the catalogue's shared schema
+/// (`fndn_prim::fleet::NodeSecrets`, owner safe); an inventory without
+/// entries, an entry without an id or a path, or a mode that is not octal
+/// is refused.
 pub fn parse_inventory(text: &str) -> Result<Vec<SecretEntry>, String> {
-    let v: serde_yaml::Value = serde_yaml::from_str(text).map_err(|e| e.to_string())?;
-    let entries = v.get("entries").and_then(|e| e.as_sequence()).ok_or("no `entries`")?;
-    let s = |e: &serde_yaml::Value, k: &str| e.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    let mut out = Vec::new();
-    for e in entries {
-        let mode_s = e.get("mode").map(|m| match m {
-            serde_yaml::Value::String(s) => s.clone(),
-            serde_yaml::Value::Number(n) => n.to_string(),
-            _ => "0600".into(),
-        });
-        let mode = u32::from_str_radix(mode_s.as_deref().unwrap_or("0600"), 8).map_err(|_| format!("{}: mode is not octal", s(e, "id")))?;
-        let id = s(e, "id");
-        if id.is_empty() || s(e, "path").is_empty() {
-            return Err("an entry without an id or a path".into());
-        }
-        out.push(SecretEntry {
-            id,
-            family: s(e, "family"),
-            root: if s(e, "root").is_empty() { "home".into() } else { s(e, "root") },
-            path: s(e, "path"),
-            kind: s(e, "kind"),
-            mode,
-            required: e.get("required").and_then(|r| r.as_bool()).unwrap_or(false),
-            breaks: s(e, "breaks"),
-        });
+    use fndn_prim::fleet::{Root, SecretKind};
+    let n = fndn_prim::fleet::NodeSecrets::parse(text)?;
+    if n.entries.is_empty() {
+        return Err("no `entries`".into());
     }
-    Ok(out)
+    n.entries
+        .into_iter()
+        .map(|e| {
+            if e.id.is_empty() || e.path.is_empty() {
+                return Err("an entry without an id or a path".to_string());
+            }
+            let mode = if e.mode.trim().is_empty() { Some(0o600) } else { e.mode_bits() }.ok_or_else(|| format!("{}: mode is not octal", e.id))?;
+            Ok(SecretEntry {
+                id: e.id,
+                family: e.family,
+                root: match e.root {
+                    Root::Home => "home".into(),
+                    Root::Data => "data".into(),
+                },
+                path: e.path,
+                kind: match e.kind {
+                    SecretKind::Secret => "secret".into(),
+                    SecretKind::Config => "config".into(),
+                },
+                mode,
+                required: e.required,
+                breaks: e.breaks,
+            })
+        })
+        .collect()
 }
 
 /// The files of an entry's pattern (`<x>` = one path segment), found by
@@ -462,7 +469,7 @@ pub fn inventory_path(configured: &str, home: &Path) -> Option<PathBuf> {
     if !configured.trim().is_empty() {
         return Some(PathBuf::from(configured.trim()));
     }
-    ["ao/specs/install/node-secrets.yaml", "fgui/specs/install/node-secrets.yaml"].iter().map(|r| home.join(r)).find(|p| p.is_file())
+    ["ao", "fgui"].iter().map(|f| home.join(f).join(fndn_prim::fleet::NodeSecrets::REL)).find(|p| p.is_file())
 }
 
 // ── backup age ───────────────────────────────────────────────────────

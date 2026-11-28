@@ -297,22 +297,15 @@ impl Thresholds {
     }
 }
 
-/// `NAME=value` lines (comments, blanks and `export ` ignored; quotes stripped).
+/// `NAME=value` lines — the fleet's one env dialect (`fndn_prim::read`:
+/// the last assignment wins, matched quotes only, `export `, an inline ` #`
+/// comment); an absent or unreadable file is empty.
 pub fn read_env_file(p: &Path) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let Ok(text) = std::fs::read_to_string(p) else { return out };
-    for line in text.lines() {
-        let l = line.trim();
-        if l.is_empty() || l.starts_with('#') {
-            continue;
-        }
-        let l = l.strip_prefix("export ").unwrap_or(l);
-        if let Some((k, v)) = l.split_once('=') {
-            let v = v.trim().trim_matches('"').trim_matches('\'');
-            out.insert(k.trim().to_string(), v.to_string());
-        }
-    }
-    out
+    fndn_prim::read::read_env(&fndn_prim::read::Source::path(p), &fndn_prim::read::Opts::default())
+        .ok()
+        .flatten()
+        .map(|m| (*m).clone().into_map())
+        .unwrap_or_default()
 }
 
 // ── hlth.yaml ────────────────────────────────────────────────────────

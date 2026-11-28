@@ -129,7 +129,7 @@ enum Top {
         #[arg(long, value_name = "COMPONENT", default_value = "")]
         component: String,
         /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
-        #[arg(long, value_name = "CONFIG", default_value = "")]
+        #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
         config: String,
         /// The health+json answer instead of lines.
         #[arg(long)]
@@ -202,7 +202,7 @@ enum Top {
         #[arg(long, value_name = "LISTEN", default_value = "")]
         listen: String,
         /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
-        #[arg(long, value_name = "CONFIG", default_value = "")]
+        #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
         config: String,
         /// Every class once, then exit (no listener).
         #[arg(long)]

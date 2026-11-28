@@ -467,6 +467,11 @@ pub struct NodeAdapter {
     /// (default: aoadm's build directory and the gate trees' target and home)
     #[serde(default = "default_build_caches")]
     pub build_caches: Vec<String>,
+    /// check build-cache:<dir>: a build cache above its expected size is warn —
+    /// from the size record its trim leaves in it (`.ao-cache-size.json`,
+    /// op/ao fleet/nodes/install/build-cache-trim.sh); no record, no check
+    #[serde(default = "yes")]
+    pub build_cache_size: bool,
     /// where the mount table is read (default /proc/self/mountinfo; a
     /// recorded copy stands in for a test)
     #[serde(default = "default_mountinfo")]
@@ -475,7 +480,7 @@ pub struct NodeAdapter {
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), mountinfo: default_mountinfo() }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), build_cache_size: true, mountinfo: default_mountinfo() }
     }
 }
 

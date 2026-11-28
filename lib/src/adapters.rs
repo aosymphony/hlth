@@ -317,6 +317,38 @@ pub fn ceph_mon_fs_checks(mons: &[String], caches: &[String], mounts: &[Mount], 
     out
 }
 
+/// The size record a build cache's trim leaves in the cache
+/// (op/ao fleet/nodes/install/build-cache-trim.sh): its size after the trim
+/// and its expected size — build-cache-place's number, the one source.
+pub const BUILD_CACHE_RECORD: &str = ".ao-cache-size.json";
+
+/// build-cache:<dir> — a build cache above its expected size is warn. The
+/// sizes come from the record the trim wrote (`record`: the file's text, or
+/// None when the cache has none — then no check: the agent never walks a
+/// cache of hundreds of GB).
+pub fn build_cache_check(cache: &str, record: Option<&str>) -> Option<Check> {
+    let text = record?;
+    let id = format!("build-cache:{cache}");
+    let Ok(v) = serde_json::from_str::<Value>(text.trim()) else {
+        return Some(Check::new("node", &id, Status::Warn, "disk", cache).output(format!("{cache}: the size record {cache}/{BUILD_CACHE_RECORD} is not JSON")));
+    };
+    let Some(size) = v.get("size_bytes").and_then(Value::as_u64) else {
+        return Some(Check::new("node", &id, Status::Warn, "disk", cache).output(format!("{cache}: the size record {cache}/{BUILD_CACHE_RECORD} has no size_bytes")));
+    };
+    let expected = v.get("expected_bytes").and_then(Value::as_u64).unwrap_or(0);
+    let when = v.get("measured_at").and_then(Value::as_str).unwrap_or("?");
+    let rel = v.get("release").and_then(Value::as_str).filter(|r| !r.is_empty()).map(|r| format!(" after {r}")).unwrap_or_default();
+    let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
+    let (status, text) = if expected == 0 {
+        (Status::Pass, format!("{cache}: {} (measured {when}{rel}); no expected size", gb(size)))
+    } else if size > expected {
+        (Status::Warn, format!("{cache}: {} — ABOVE its expected {} (measured {when}{rel}); fleet/nodes/install/build-cache-trim.sh plan", gb(size), gb(expected)))
+    } else {
+        (Status::Pass, format!("{cache}: {} of an expected {} (measured {when}{rel})", gb(size), gb(expected)))
+    };
+    Some(Check::new("node", &id, status, "disk", cache).value(probes::round1(size as f64 / 1e9), "GB").output(text))
+}
+
 pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
     if !a.enabled {
         return Vec::new();
@@ -358,6 +390,12 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
                 Err(e) => e.kind() != std::io::ErrorKind::NotFound,
             };
             out.extend(ceph_mon_fs_checks(&mons, &a.build_caches, &mounts, &free, &exists, t));
+        }
+    }
+    if a.build_cache_size {
+        for cache in &a.build_caches {
+            let rec = std::fs::read_to_string(std::path::Path::new(cache).join(BUILD_CACHE_RECORD)).ok();
+            out.extend(build_cache_check(cache, rec.as_deref()));
         }
     }
     out.push(memory_check(std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(parse_meminfo), t));
@@ -950,6 +988,27 @@ mod tests {
         assert_eq!(c[0].status, Status::Pass);
         // no mon store in the table: no check
         assert!(mon_mounts(&parse_mountinfo("29 1 253:0 / / rw - xfs /dev/sda1 rw\n")).is_empty());
+    }
+
+    #[test]
+    fn build_cache_size_from_the_trim_record() {
+        // no record: no check (the agent never walks the cache)
+        assert!(build_cache_check("/home/ao-build", None).is_none());
+        // after a trim: 25 GB of an expected 40 GB = pass
+        let c = build_cache_check("/home/ao-build", Some(r#"{"cache":"/home/ao-build","size_bytes":25000000000,"expected_bytes":40000000000,"measured_at":"2026-11-28T05:10:00Z","release":"v1.1.29"}"#)).unwrap();
+        assert_eq!((c.check.as_str(), c.status), ("build-cache:/home/ao-build", Status::Pass));
+        assert!(c.output.contains("25.0 GB of an expected 40.0 GB (measured 2026-11-28T05:10:00Z after v1.1.29)"), "{}", c.output);
+        // 11-27: 289 GB of 40 = warn, the trim named
+        let c = build_cache_check("/home/ao-build", Some(r#"{"size_bytes":289000000000,"expected_bytes":40000000000,"measured_at":"2026-11-27T23:00:00Z"}"#)).unwrap();
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.output.contains("289.0 GB — ABOVE its expected 40.0 GB") && c.output.contains("build-cache-trim.sh plan"), "{}", c.output);
+        // no expected size: pass, said so; a broken record: warn
+        assert_eq!(build_cache_check("/x", Some(r#"{"size_bytes":1}"#)).unwrap().status, Status::Pass);
+        assert!(build_cache_check("/x", Some(r#"{"size_bytes":1}"#)).unwrap().output.contains("no expected size"));
+        let c = build_cache_check("/x", Some("not json")).unwrap();
+        assert!(c.status == Status::Warn && c.output.contains("not JSON"), "{}", c.output);
+        let c = build_cache_check("/x", Some("{}")).unwrap();
+        assert!(c.status == Status::Warn && c.output.contains("no size_bytes"), "{}", c.output);
     }
 
     #[test]

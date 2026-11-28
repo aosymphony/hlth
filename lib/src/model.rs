@@ -13,7 +13,7 @@
 //!
 //! THE MODEL IS DERIVED, NOT HAND-KEPT ([`derive`]): the platform services
 //! from the adapters the estate switched on (hlth.yaml); a service per
-//! installed family (the deployment layout: `$AO_HOME/<family>/bin`) holding
+//! installed family (the install stamp `$AO_HOME/<family>/.install-stamp`) holding
 //! its GUI daemon's check and the checks of the node secrets its family
 //! reads (the node-secrets inventory); the offers from the capability
 //! catalogue (`ao/specs/catalogs/capabilities.yaml`: an offer's families),
@@ -129,13 +129,11 @@ pub fn platform_services(cfg: &Config) -> Vec<Service> {
     s
 }
 
-/// The installed families (the deployment layout: `$AO_HOME/<f>/bin`).
-pub fn installed_families(home: &Path) -> Vec<String> {
-    let mut out: Vec<String> = std::fs::read_dir(home)
-        .map(|rd| rd.flatten().filter(|e| e.path().join("bin").is_dir()).filter_map(|e| e.file_name().to_str().map(String::from)).filter(|n| n.len() == 4 && n.chars().all(|c| c.is_ascii_lowercase())).collect())
-        .unwrap_or_default();
-    out.sort();
-    out
+/// The installed families: the fleet's one rule (command-spec over
+/// `fndn_prim::place` — the install stamp `$AO_HOME/<f>/.install-stamp`,
+/// `ao` always); none where nothing is installed (a development checkout).
+fn installed_here(home: &Path) -> Vec<String> {
+    command_spec::rights::installed_families(home).unwrap_or_default()
 }
 
 /// The offers of the capability catalogue: (id, name, families).
@@ -185,7 +183,7 @@ pub fn derive(cfg: &Config, families: &[String], offers_yaml: Option<&str>, usag
     if !secret_families.is_empty() {
         m.derived_from.push("ao/specs/install/node-secrets.yaml".into());
     }
-    m.derived_from.push("the deployment layout ($AO_HOME/<family>/bin)".into());
+    m.derived_from.push("the installed families ($AO_HOME/<family>/.install-stamp)".into());
     let have: BTreeSet<String> = m.services.iter().map(|s| s.name.clone()).collect();
     // the login path every offer needs, where the estate runs it
     let login: Vec<String> = ["nodes", "health-agents", "secrets", "pg-default", "keycloak", "pomerium", "haproxy", "certificates", "gui-estate", "engines", "login-journey"].iter().filter(|s| have.contains(**s)).map(|s| s.to_string()).collect();
@@ -258,7 +256,7 @@ pub fn derive_installed(cfg: &Config, home: &Path) -> Model {
         .and_then(|t| crate::probes::parse_inventory(&t).ok())
         .map(|v| v.into_iter().map(|e| (e.id, e.family)).collect())
         .unwrap_or_default();
-    derive(cfg, &installed_families(home), offers.as_deref(), usage.as_deref(), &secrets)
+    derive(cfg, &installed_here(home), offers.as_deref(), usage.as_deref(), &secrets)
 }
 
 // ── the roll-up ───────────────────────────────────────────────────────
@@ -484,13 +482,77 @@ mod tests {
     }
 
     #[test]
-    fn installed_families_are_the_layout() {
+    fn installed_families_are_the_install_stamps() {
         let d = tempfile::tempdir().unwrap();
-        for f in ["moni/bin", "ntfr/bin", "config", "share/man"] {
+        for f in ["moni/bin", "ntfr/bin", "config", "share/man", "work/bin"] {
             std::fs::create_dir_all(d.path().join(f)).unwrap();
         }
-        assert_eq!(installed_families(d.path()), vec!["moni", "ntfr"]);
-        assert!(installed_families(Path::new("/nonexistent")).is_empty());
+        assert!(installed_here(d.path()).is_empty(), "no stamp: nothing installed (a development checkout)");
+        for f in ["moni", "ntfr", "ao"] {
+            std::fs::create_dir_all(d.path().join(f)).unwrap();
+            std::fs::write(d.path().join(f).join(".install-stamp"), "commit=test\n").unwrap();
+        }
+        // `ao` is a family too (the old `<f>/bin`, exactly four letters, lost
+        // it); `work/bin` is no family without its stamp
+        assert_eq!(installed_here(d.path()), vec!["ao", "moni", "ntfr"]);
+        assert!(installed_here(Path::new("/nonexistent")).is_empty());
         assert!(parse_offers("garbage: [").is_empty());
+    }
+
+    /// THE OLD RULE (`$AO_HOME/<f>/bin`, exactly four letters), kept for the
+    /// differential test of the migration.
+    fn legacy_installed_families(home: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(home)
+            .map(|rd| rd.flatten().filter(|e| e.path().join("bin").is_dir()).filter_map(|e| e.file_name().to_str().map(String::from)).filter(|n| n.len() == 4 && n.chars().all(|c| c.is_ascii_lowercase())).collect())
+            .unwrap_or_default();
+        out.sort();
+        out
+    }
+
+    /// OLD VERSUS NEW on generated layouts: every difference is an expected
+    /// divergence — a family counts by its install stamp, not by a `bin/`
+    /// subtree (a stamped family without `bin/` is now seen, a `bin/` left
+    /// without its stamp is not); `ao` and names of 2, 3, 5 or 6 letters or
+    /// with digits are families (the old rule took exactly four letters).
+    #[test]
+    fn differential_old_and_new_installed_rule() {
+        let pool = ["ao", "moni", "ntfr", "work", "vvft", "abc", "wfen2", "prvd"];
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut differed = 0;
+        for case in 0..300 {
+            let d = tempfile::tempdir().unwrap();
+            let mut stamped = BTreeSet::new();
+            let mut bin = BTreeSet::new();
+            for f in pool {
+                if next() % 2 == 0 {
+                    std::fs::create_dir_all(d.path().join(f).join("bin")).unwrap();
+                    bin.insert(f.to_string());
+                }
+                if next() % 2 == 0 {
+                    std::fs::create_dir_all(d.path().join(f)).unwrap();
+                    std::fs::write(d.path().join(f).join(".install-stamp"), "").unwrap();
+                    stamped.insert(f.to_string());
+                }
+            }
+            let (old, new) = (legacy_installed_families(d.path()), installed_here(d.path()));
+            if old == new {
+                continue;
+            }
+            differed += 1;
+            for f in old.iter().filter(|f| !new.contains(f)) {
+                assert!(!stamped.contains(f), "case {case}: stamped {f} dropped: {old:?} → {new:?}");
+            }
+            for f in new.iter().filter(|f| !old.contains(f)) {
+                let four = f.len() == 4 && f.chars().all(|c| c.is_ascii_lowercase());
+                assert!(f == "ao" || (stamped.contains(f) && (!bin.contains(f) || !four)), "case {case}: {f} added: {old:?} → {new:?}");
+            }
+        }
+        assert!(differed > 0);
     }
 }

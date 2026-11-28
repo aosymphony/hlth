@@ -317,9 +317,11 @@ pub fn ceph_mon_fs_checks(mons: &[String], caches: &[String], mounts: &[Mount], 
     out
 }
 
-/// The size record a build cache's trim leaves in the cache
-/// (op/ao fleet/nodes/install/build-cache-trim.sh): its size after the trim
-/// and its expected size — build-cache-place's number, the one source.
+/// The size record a build cache carries: aoadm's build directory gets it from
+/// its trim (op/ao fleet/nodes/install/build-cache-trim.sh, after every green
+/// upgrade), a gate tree's target and home from the gate kit (op/ao
+/// fleet/gate/kit/cache-size.py, after every gate run and every clean): its
+/// size and its expected size — build-cache-place's number, the one source.
 pub const BUILD_CACHE_RECORD: &str = ".ao-cache-size.json";
 
 /// build-cache:<dir> — a build cache above its expected size is warn. The
@@ -337,16 +339,48 @@ pub fn build_cache_check(cache: &str, record: Option<&str>) -> Option<Check> {
     };
     let expected = v.get("expected_bytes").and_then(Value::as_u64).unwrap_or(0);
     let when = v.get("measured_at").and_then(Value::as_str).unwrap_or("?");
-    let rel = v.get("release").and_then(Value::as_str).filter(|r| !r.is_empty()).map(|r| format!(" after {r}")).unwrap_or_default();
+    let nonempty = |k: &str| v.get(k).and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string);
+    let gate = v.get("by").and_then(Value::as_str) == Some("gate-kit");
+    let rel = match (nonempty("release"), nonempty("run")) {
+        (Some(r), _) => format!(" after {r}"),
+        (None, Some(r)) if gate => format!(" after gate run {r}"),
+        _ => String::new(),
+    };
+    // what makes it small again: a gate tree's clean policy, else the trim of the build directory
+    let remedy = if gate { "fleet/gate/gate-node.sh clean (the gate kit's clean policy)" } else { "fleet/nodes/install/build-cache-trim.sh plan" };
     let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
     let (status, text) = if expected == 0 {
         (Status::Pass, format!("{cache}: {} (measured {when}{rel}); no expected size", gb(size)))
     } else if size > expected {
-        (Status::Warn, format!("{cache}: {} — ABOVE its expected {} (measured {when}{rel}); fleet/nodes/install/build-cache-trim.sh plan", gb(size), gb(expected)))
+        (Status::Warn, format!("{cache}: {} — ABOVE its expected {} (measured {when}{rel}); {remedy}", gb(size), gb(expected)))
     } else {
         (Status::Pass, format!("{cache}: {} of an expected {} (measured {when}{rel})", gb(size), gb(expected)))
     };
     Some(Check::new("node", &id, status, "disk", cache).value(probes::round1(size as f64 / 1e9), "GB").output(text))
+}
+
+/// build-cache:<dir> for every cache of the list, each directory once: a
+/// cache reached under two names (on ao02 ~aoops/aogate is a link to
+/// /srv/aogate) is checked under the first — by its resolved path and by the
+/// names its record lists (`cache`, `paths`). `read` gives a cache's resolved
+/// path and its record's text (None: no record, or not readable).
+pub fn build_cache_checks(caches: &[String], read: &dyn Fn(&str) -> (String, Option<String>)) -> Vec<Check> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for cache in caches {
+        let (real, rec) = read(cache);
+        if seen.contains(cache) || seen.contains(&real) {
+            continue;
+        }
+        seen.insert(cache.clone());
+        seen.insert(real);
+        if let Some(v) = rec.as_deref().and_then(|x| serde_json::from_str::<Value>(x.trim()).ok()) {
+            let names = v.get("paths").and_then(Value::as_array).into_iter().flatten().chain(v.get("cache"));
+            seen.extend(names.filter_map(Value::as_str).map(str::to_string));
+        }
+        out.extend(build_cache_check(cache, rec.as_deref()));
+    }
+    out
 }
 
 pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
@@ -393,10 +427,10 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
         }
     }
     if a.build_cache_size {
-        for cache in &a.build_caches {
-            let rec = std::fs::read_to_string(std::path::Path::new(cache).join(BUILD_CACHE_RECORD)).ok();
-            out.extend(build_cache_check(cache, rec.as_deref()));
-        }
+        out.extend(build_cache_checks(&a.build_caches, &|cache: &str| {
+            let real = std::fs::canonicalize(cache).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| cache.to_string());
+            (real, std::fs::read_to_string(std::path::Path::new(cache).join(BUILD_CACHE_RECORD)).ok())
+        }));
     }
     out.push(memory_check(std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(parse_meminfo), t));
     let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
@@ -1009,6 +1043,48 @@ mod tests {
         assert!(c.status == Status::Warn && c.output.contains("not JSON"), "{}", c.output);
         let c = build_cache_check("/x", Some("{}")).unwrap();
         assert!(c.status == Status::Warn && c.output.contains("no size_bytes"), "{}", c.output);
+    }
+
+    #[test]
+    fn build_cache_size_from_the_gate_kit_record() {
+        // the gate kit's record (fleet/gate/kit/cache-size.py): the run named, its clean policy the remedy
+        let rec = |size: u64| format!(r#"{{"cache":"/srv/aogate/target","paths":["/srv/aogate/target","/home/aoops/aogate/target"],"size_bytes":{size},"expected_bytes":170000000000,"measured_at":"2026-11-28T09:40:00Z","by":"gate-kit","run":"release-20261128-082500","node":"ao02"}}"#);
+        let c = build_cache_check("/srv/aogate/target", Some(&rec(174_000_000_000))).unwrap();
+        assert_eq!((c.check.as_str(), c.status), ("build-cache:/srv/aogate/target", Status::Warn));
+        assert!(c.output.contains("174.0 GB — ABOVE its expected 170.0 GB (measured 2026-11-28T09:40:00Z after gate run release-20261128-082500); fleet/gate/gate-node.sh clean"), "{}", c.output);
+        assert!(!c.output.contains("build-cache-trim"), "{}", c.output);
+        let c = build_cache_check("/srv/aogate/target", Some(&rec(89_000_000_000))).unwrap();
+        assert_eq!(c.status, Status::Pass);
+        assert!(c.output.contains("89.0 GB of an expected 170.0 GB"), "{}", c.output);
+        // the defaults name the gate trees' target and home under both of their places
+        let d = config::NodeAdapter::default().build_caches;
+        for p in ["/home/ao-build", "/srv/aogate/target", "/srv/aogate/home", "/home/aoops/aogate/target", "/home/aoops/aogate/home"] {
+            assert!(d.iter().any(|x| x == p), "{p} not in the default build_caches: {d:?}");
+        }
+        // ao02: ~aoops/aogate → /srv/aogate — each cache once, under its first name
+        let ao02 = |c: &str| -> (String, Option<String>) {
+            let real = c.replace("/home/aoops/aogate", "/srv/aogate");
+            let text = match real.as_str() {
+                "/srv/aogate/target" => Some(rec(174_000_000_000)),
+                "/srv/aogate/home" => Some(r#"{"cache":"/srv/aogate/home","paths":["/srv/aogate/home","/home/aoops/aogate/home"],"size_bytes":74000000000,"expected_bytes":75000000000,"by":"gate-kit"}"#.to_string()),
+                "/home/ao-build" => Some(r#"{"cache":"/home/ao-build","size_bytes":40000000000,"expected_bytes":40000000000}"#.to_string()),
+                _ => None,
+            };
+            (real, text)
+        };
+        let c = build_cache_checks(&d, &ao02);
+        let ids: Vec<&str> = c.iter().map(|x| x.check.as_str()).collect();
+        assert_eq!(ids, ["build-cache:/home/ao-build", "build-cache:/srv/aogate/target", "build-cache:/srv/aogate/home"]);
+        // the link not resolved (canonicalize failed) but the record read: the record's own names keep it once
+        let unresolved = |c: &str| -> (String, Option<String>) { (c.to_string(), ao02(c).1) };
+        assert_eq!(build_cache_checks(&d, &unresolved).len(), 3);
+        // ao03: the gate tree in the account's home — checked there
+        let ao03 = |c: &str| -> (String, Option<String>) {
+            let r = r#"{"cache":"/home/aoops/aogate/target","paths":["/home/aoops/aogate/target"],"size_bytes":89000000000,"expected_bytes":100000000000,"by":"gate-kit","run":"release-20261128-082500"}"#;
+            (c.to_string(), (c == "/home/aoops/aogate/target").then(|| r.to_string()))
+        };
+        let c = build_cache_checks(&d, &ao03);
+        assert_eq!(c.iter().map(|x| x.check.as_str()).collect::<Vec<_>>(), ["build-cache:/home/aoops/aogate/target"]);
     }
 
     #[test]

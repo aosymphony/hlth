@@ -468,8 +468,10 @@ pub struct NodeAdapter {
     #[serde(default = "default_build_caches")]
     pub build_caches: Vec<String>,
     /// check build-cache:<dir>: a build cache above its expected size is warn —
-    /// from the size record its trim leaves in it (`.ao-cache-size.json`,
-    /// op/ao fleet/nodes/install/build-cache-trim.sh); no record, no check
+    /// from the size record in it (`.ao-cache-size.json`: the trim's, op/ao
+    /// fleet/nodes/install/build-cache-trim.sh, in the build directory; the
+    /// gate kit's, fleet/gate/kit/cache-size.py, in a gate tree's target and
+    /// home); each cache once; no record, no check
     #[serde(default = "yes")]
     pub build_cache_size: bool,
     /// where the mount table is read (default /proc/self/mountinfo; a

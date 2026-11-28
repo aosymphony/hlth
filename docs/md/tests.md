@@ -16,7 +16,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 14 cases in 14 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 9 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
-| unit tests | `#[test]` in the crates' `src/` | 144 |
+| unit tests | `#[test]` in the crates' `src/` | 145 |
 | integration tests | `#[test]` in the crates' `tests/` | 0 |
 
 ### Rust tests per crate
@@ -24,7 +24,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 8 | 0 | 0 |
-| `hlth-lib` | 136 | 0 | 0 |
+| `hlth-lib` | 137 | 0 | 0 |
 
 ## 2. The commands and their tests
 
@@ -36,7 +36,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 | command | kind | test | check | what it proves |
 |---|---|---|---|---|
-| `check` | cli | `build-cache-size` | asserted | hlth check — build-cache:<dir> from the trim's size record: above the expected size = warn naming build-cache-trim.sh, within = pass, a broken record = warn, no record = no check, build_cache_size false = off. |
+| `check` | cli | `build-cache-size` | asserted | hlth check — build-cache:<dir> from the size record: above the expected size = warn naming build-cache-trim.sh (the trim's record) or gate-node.sh clean (the gate kit's), within = pass, a broken record = warn, no record… |
 | `check` | cli | `ceph-mon-fs` | asserted | hlth check — ceph-mon-fs on a recorded mount table: build caches on the mon store's file system = warn naming them, moved off = pass, below hlth.ceph-mon.fs-warn-pct = warn LOW, a non-number setting refused with HLTH100… |
 | `check` | cli | `check-probes` | asserted | hlth check — the node, secrets and port probes run once: a dead port fails the answer (exit 2) and is its reason, a loose secret is warn, an absent optional one pass, no secret content in the answer |
 | `check` | cli | `disk-health` | asserted | hlth check --class request — check disk-health through the kit's read-only helper (test mode, stand-in smartctl, multipath and sudo): SMART FAILED, an NVMe critical warning and a failed multipath path fail (exit 2), a m… |

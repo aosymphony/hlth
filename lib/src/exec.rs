@@ -163,6 +163,10 @@ fn get_plain(url: &str, limit: Duration) -> Http {
                     break;
                 }
             }
+            // a signal reached this thread while it waited: no answer of the
+            // server's — read on (a read with a time limit is never restarted
+            // by the kernel, it ends with EINTR)
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) if buf.is_empty() => return fail(format!("{target}: {e}")),
             Err(_) => break,
         }
@@ -264,8 +268,9 @@ mod tests {
         let h = get(&format!("http://{addr}/health"), Duration::from_secs(3), None);
         t.join().unwrap();
         assert_eq!((h.code, h.body.as_str()), (Some(200), "ok"));
-        // negative: a port nobody listens on
-        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        // negative: a port nobody listens on — held for the test (a listener's
+        // freed port is handed to the next socket that asks, and answers)
+        let dead = crate::testnet::dead_port();
         assert!(connect(&dead.to_string(), Duration::from_secs(1)).is_err());
         assert!(get(&format!("http://{dead}/"), Duration::from_secs(1), None).error.is_some());
     }

@@ -40,6 +40,8 @@ pub mod reading;
 pub mod providers;
 pub mod report;
 pub mod status;
+#[cfg(test)]
+pub(crate) mod testnet;
 
 pub use check::{Answer, Check};
 pub use status::Status;

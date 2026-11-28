@@ -249,9 +249,7 @@ fn the_provider_tree() {
 
 #[test]
 fn a_probe_against_nothing_fails_reach_and_login() {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let dead = l.local_addr().unwrap().to_string();
-    drop(l);
+    let dead = crate::testnet::dead_port();
     let mut i = inst("servicenow/prod", &format!("http://{dead}"));
     i.user = "u".into();
     i.secrets = vec![SecretRef { field: "password".into(), reference: "env:HLTH_TEST_PW_SET".into() }];

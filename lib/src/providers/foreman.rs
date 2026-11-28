@@ -446,11 +446,11 @@ pub trait Api {
     fn cert(&self, hostport: &str) -> Result<(String, Option<i64>), String>;
 }
 
-/// THE LIVE API: curl with the read-only credential and the connection's
-/// CA on stdin (never on argv, never logged).
+/// THE LIVE API: fndn-http with the read-only credential and the
+/// connection's CA (in memory: never on argv, in a file or logged).
 pub struct Live {
     pub base: String,
-    pub curl_config: String,
+    pub call: exec::Call,
     /// the system's store, the connection's CA, the estate's bundle
     pub trust: probes::Trust,
     pub limit: Duration,
@@ -459,7 +459,7 @@ pub struct Live {
 impl Api for Live {
     fn get(&self, path: &str) -> exec::Http {
         let url = if path.starts_with("https://") || path.starts_with("http://") { path.to_string() } else { format!("{}{path}", self.base) };
-        exec::get(&url, self.limit, Some(&self.curl_config))
+        exec::get(&url, self.limit, Some(&self.call))
     }
     fn reach(&self, hostport: &str) -> Result<Duration, String> {
         exec::connect(hostport, self.limit)
@@ -619,10 +619,9 @@ pub fn probe(i: &Instance, t: &Thresholds, now: DateTime<Utc>) -> Vec<Check> {
         Ok(s) => s,
         Err(e) => return vec![ck(i, "status", Status::Fail, "secret", "").output(format!("{}: the credential does not resolve — {e}", i.id))],
     };
-    let mut cfg = probes::token_header(&auth, &secret, &user);
     let trust = probes::Trust::new(&[&i.ca_file, &t.tls_ca_bundle]);
-    cfg.push_str(&super::curl_cacert(&trust.bundle()));
-    let api = Live { base, curl_config: cfg, trust, limit };
+    let call = exec::Call { auth: probes::token_auth(&auth, &secret, &user), ca_file: Some(trust.bundle()) };
+    let api = Live { base, call, trust, limit };
     checks(i, &api, t, now)
 }
 

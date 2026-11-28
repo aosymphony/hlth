@@ -1,5 +1,5 @@
 //! HOW A PROBE REACHES THE WORLD: a command with a time limit, a TCP
-//! connect, an HTTP request (plain HTTP over std, HTTPS through `curl`).
+//! connect, an HTTP request (fndn-http, the fleet's one HTTP leg).
 //! Read-only by construction: GETs, status commands, `stat`.
 
 use std::io::{Read, Write};
@@ -120,109 +120,46 @@ pub struct Http {
     pub millis: u128,
 }
 
-/// GET `url` (http:// over std; https:// through curl), at most `limit`.
-/// `headers_stdin`: curl config lines given on stdin (a credential header
-/// never appears in a process list or a log).
-pub fn get(url: &str, limit: Duration, headers_stdin: Option<&str>) -> Http {
+/// The credential and the trust of a call (in memory, for the call only).
+#[derive(Debug, Clone, Default)]
+pub struct Call {
+    pub auth: fndn_http::Auth,
+    /// a CA bundle verified against instead of the system's store
+    pub ca_file: Option<String>,
+}
+
+/// GET `url` through fndn-http, at most `limit`. Without a credential plain
+/// http is read anywhere (a daemon's health on the node network); with one,
+/// https or http to a loopback address — the credential never in clear.
+pub fn get(url: &str, limit: Duration, call: Option<&Call>) -> Http {
     let start = Instant::now();
-    let mut h = if url.starts_with("http://") && headers_stdin.is_none() { get_plain(url, limit) } else { get_curl(url, limit, headers_stdin) };
+    let mut h = get_leg(url, limit, call);
     h.millis = start.elapsed().as_millis();
     h
 }
 
-fn get_plain(url: &str, limit: Duration) -> Http {
-    let rest = &url["http://".len()..];
-    let (hostport, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, "/"),
-    };
-    let target = if hostport.contains(':') { hostport.to_string() } else { format!("{hostport}:80") };
+fn get_leg(url: &str, limit: Duration, call: Option<&Call>) -> Http {
     let fail = |e: String| Http { error: Some(e), ..Default::default() };
-    let addr = match target.to_socket_addrs().ok().and_then(|mut a| a.next()) {
-        Some(a) => a,
-        None => return fail(format!("{target}: no address")),
+    let mut q = match fndn_http::Request::get(url) {
+        Ok(q) => q.header("Accept", "application/health+json, application/json, */*").header("User-Agent", "aoex-hlth").timeout(limit).connect_timeout(limit).max_response(4 << 20),
+        Err(e) => return fail(e.to_string()),
     };
-    let mut s = match TcpStream::connect_timeout(&addr, limit) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("{target}: {e}")),
-    };
-    let _ = s.set_read_timeout(Some(limit));
-    let _ = s.set_write_timeout(Some(limit));
-    let req = format!("GET {path} HTTP/1.1\r\nHost: {hostport}\r\nAccept: application/health+json, application/json, */*\r\nUser-Agent: aoex-hlth\r\nConnection: close\r\n\r\n");
-    if let Err(e) = s.write_all(req.as_bytes()) {
-        return fail(format!("{target}: {e}"));
-    }
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 8192];
-    loop {
-        match s.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                buf.extend_from_slice(&chunk[..n]);
-                if buf.len() > 4 << 20 {
-                    break;
-                }
+    match call {
+        Some(c) => {
+            q = q.auth(c.auth.clone());
+            if let Some(ca) = c.ca_file.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
+                q = q.tls(fndn_http::TlsOpts { ca_file: Some(ca.into()), ..Default::default() });
             }
-            // a signal reached this thread while it waited: no answer of the
-            // server's — read on (a read with a time limit is never restarted
-            // by the kernel, it ends with EINTR)
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) if buf.is_empty() => return fail(format!("{target}: {e}")),
-            Err(_) => break,
-        }
-    }
-    parse_response(&buf)
-}
-
-/// An HTTP/1.x response's code and body (chunked bodies joined).
-pub fn parse_response(buf: &[u8]) -> Http {
-    let text = String::from_utf8_lossy(buf);
-    let Some((head, body)) = text.split_once("\r\n\r\n") else {
-        return Http { error: Some("no HTTP answer".into()), ..Default::default() };
-    };
-    let code = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok());
-    if code.is_none() {
-        return Http { error: Some("no HTTP status line".into()), ..Default::default() };
-    }
-    let chunked = head.lines().any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
-    let body = if chunked { dechunk(body) } else { body.to_string() };
-    Http { code, body, error: None, millis: 0 }
-}
-
-fn dechunk(s: &str) -> String {
-    let mut out = String::new();
-    let mut rest = s;
-    while let Some((size, after)) = rest.split_once("\r\n") {
-        let Ok(n) = usize::from_str_radix(size.trim().split(';').next().unwrap_or("0"), 16) else { break };
-        if n == 0 || after.len() < n {
-            if n != 0 {
-                out.push_str(after);
+            if matches!(c.auth, fndn_http::Auth::None) {
+                q = q.schemes(fndn_http::Schemes::Any);
             }
-            break;
         }
-        out.push_str(&after[..n]);
-        rest = after[n..].strip_prefix("\r\n").unwrap_or(&after[n..]);
+        None => q = q.schemes(fndn_http::Schemes::Any),
     }
-    out
-}
-
-fn get_curl(url: &str, limit: Duration, headers_stdin: Option<&str>) -> Http {
-    let secs = limit.as_secs().max(1).to_string();
-    let mut a = argv(&["curl", "-sS", "--max-time", &secs, "-H", "Accept: application/health+json, application/json, */*", "-A", "aoex-hlth", "-w", "\n%{http_code}"]);
-    if headers_stdin.is_some() {
-        a.extend(argv(&["-K", "-"]));
+    match fndn_http::Http::blocking().send(q) {
+        Ok(a) => Http { code: Some(a.status), body: a.text(), error: None, millis: 0 },
+        Err(e) => fail(e.to_string()),
     }
-    a.push(url.to_string());
-    let o = run(&a, headers_stdin.map(str::as_bytes), limit + Duration::from_secs(2));
-    if let Some(e) = o.error {
-        return Http { error: Some(e), ..Default::default() };
-    }
-    let (body, code) = o.stdout.rsplit_once('\n').unwrap_or(("", o.stdout.as_str()));
-    let code: Option<u16> = code.trim().parse().ok().filter(|c| *c != 0);
-    if code.is_none() {
-        return Http { error: Some(o.stderr.trim().lines().last().unwrap_or("no answer").to_string()), ..Default::default() };
-    }
-    Http { code, body: body.to_string(), error: None, millis: 0 }
 }
 
 #[cfg(test)]
@@ -241,18 +178,6 @@ mod tests {
         assert!(!none.ok() && none.error.is_some());
         let stdin = run(&argv(&["cat"]), Some(b"fed"), Duration::from_secs(5));
         assert_eq!(stdin.stdout, "fed");
-    }
-
-    #[test]
-    fn responses_parse() {
-        let r = parse_response(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"status\":\"pass\"}");
-        assert_eq!(r.code, Some(200));
-        assert_eq!(r.body, "{\"status\":\"pass\"}");
-        let c = parse_response(b"HTTP/1.1 503 X\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n2\r\nef\r\n0\r\n\r\n");
-        assert_eq!((c.code, c.body.as_str()), (Some(503), "abcdef"));
-        // negatives
-        assert!(parse_response(b"garbage").error.is_some());
-        assert!(parse_response(b"NOPE\r\n\r\n").error.is_some());
     }
 
     #[test]

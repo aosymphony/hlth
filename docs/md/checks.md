@@ -40,7 +40,7 @@ topic: checks
 | backup | the newest backup of a store | older than its schedule + 2 h = warn; none in 48 h = fail |
 | token | a read-only call with the credential | 2xx = pass; 401/403 = fail; no answer = warn; expiring within 21 days = warn |
 
-- Probes never read a secret's content into a result: the secret probe stats; the token probe hands the credential to curl on stdin and keeps the HTTP code.
+- Probes never read a secret's content into a result: the secret probe stats; the token probe hands the credential to fndn-http in memory and keeps the HTTP code; a credential goes over https, or http to a loopback address, never in clear.
 - The digest probe reads configuration files only; a secret of the declaration is never digested here — the operator compares secrets with `fleet/nodes/estate-sync.py check` (hashes, over ssh). Comment and blank lines of a configuration file are no drift; a generated block (`part: strip:<block>`) is each node's own. The configuration `estate: {enabled, inventory, plane}` of `hlth.yaml` switches it (on by default; no declaration installed = no check).
 
 ## The adapters
@@ -66,7 +66,7 @@ topic: checks
 - The Ceph mon file system: read from the mount table alone (`/var/lib/ceph` is the ceph account's, the agent never enters it); a build cache is on the mon's file system when the mount it lives on has the same device (a bind mount of the mirror counts); a cache the agent may not look into counts as there, and the mount table decides its file system. The fix is op/ao `fleet/nodes/install/build-cache-place.sh` (`plan`, then `apply` in a quiet window).
 - The build cache size: from the record in the cache alone — above the record's expected size is warn and names what makes it small again (`build-cache-trim.sh plan` for the build directory, `gate-node.sh clean` for a gate tree), a record that is not JSON or has no size is warn; the expected size is build-cache-place's (`BCP_EXPECT`: 40 GB for `/home/ao-build`, 170 GB for a gate tree's target — 100 on ao03 —, 75 GB for its home), never a number of the agent's own. The agent runs as the application owner (aoadm): a gate tree inside the gate account's home (ao03: `/home/aoops/aogate`) is read only when that home lets the owner through — op/ao `fleet/nodes/install/hlth-node.sh` grants it (search only); without it the agent sees no record and has no check.
 - Failed units: `hlth.node.failed-units.ignore` drops units that are not AO's concern ([`configs.md`](configs.md#hlthenv--the-thresholds)); the allow-list keeps them visible as accepted.
-- The trust of a certificate check: `openssl s_client -CAfile` and curl's `cacert` replace the system's store, so a named CA is handed over as one bundle of the system's store and the named files (a 0600 file of the probe, removed after it); a chain under a public CA verifies when the estate's CA is named beside it, a chain no trusted CA issued does not. The server name is verified too (`-verify_hostname`, `-verify_ip` for an address).
+- The trust of a certificate check: `openssl s_client -CAfile` and the HTTP call's CA file replace the system's store, so a named CA is handed over as one bundle of the system's store and the named files (a 0600 file of the probe, removed after it); a chain under a public CA verifies when the estate's CA is named beside it, a chain no trusted CA issued does not. The server name is verified too (`-verify_hostname`, `-verify_ip` for an address).
 - The GUI estate: only a RUNNING worker is probed (its `/health`, else `/healthz`); a sleeping one is pass (idle by design) and is never woken — a connect to its port would start it.
 - The thresholds are the settings `hlth.*` ([`configs.md`](configs.md#hlthenv--the-thresholds)).
 
@@ -125,7 +125,7 @@ topic: checks
 - The sources stand beside the classes: `providers:registry` (a connection file that does not read, a missing catalogue: warn) and `providers:moni` (moni's grid not read: warn; moni not installed: no check).
 - Nothing registered: no provider check at all.
 - The providers run in the class `request` (every 5 min) on the node `providers.node` names (empty: every node; the merged view counts a provider's check once).
-- No secret's value is ever in a check: a credential is read into memory for the call and handed to curl on stdin.
+- No secret's value is ever in a check: a credential is read into memory for the call and handed to fndn-http in-process.
 
 ### orcharhino, Satellite, Foreman with Katello
 

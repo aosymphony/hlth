@@ -444,32 +444,60 @@ pub fn from_connection(ctype: &str, name: &str, text: &str, path: &Path, cat: &C
     })
 }
 
-/// The connection files of the installation: shared, then each family's own
-/// (`$AO_HOME/config/<family>/connections/<type>/<name>.yaml`); one id once
-/// (the shared one first).
+/// The connection files of the installation, found as the families find
+/// them (`prvd_conn::Resolver`): the shared ones (`AO_CONNECTIONS_DIR`, else
+/// `$AO_HOME/config/connections`) and those of the types' `legacy_dirs`
+/// (prvd's connection types, `$AO_HOME/prvd/specs/connections/<type>.yaml`),
+/// then each family's own (`$AO_HOME/config/<family>/connections/<type>/<name>.yaml`).
+/// One id once, the shared one first; a family's own connection that
+/// shadows a shared one is the connection that family really uses, so it is
+/// probed too, as `<type>/<name>@<family>`.
 pub fn connection_files(home: &Path) -> Vec<(String, String, PathBuf)> {
-    let mut roots = vec![std::env::var_os("AO_CONNECTIONS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join("config/connections"))];
-    if let Ok(rd) = std::fs::read_dir(home.join("config")) {
-        let mut fams: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("connections")).filter(|p| p.is_dir() && !p.ends_with("config/connections")).collect();
-        fams.sort();
-        roots.extend(fams);
+    use prvd_conn::{ConnScope, ConnType, Resolver};
+    let mut shared = Resolver::new(home, None);
+    if let Some(d) = std::env::var_os("AO_CONNECTIONS_DIR").filter(|v| !v.is_empty()) {
+        shared.shared = PathBuf::from(d);
     }
+    let dirs = |d: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+        v.sort();
+        v
+    };
+    let name = |p: &Path| p.file_name().and_then(|n| n.to_str()).map(String::from);
+    let families: Vec<String> = dirs(&home.join("config")).into_iter().filter(|p| p.join("connections").is_dir() && name(p).as_deref() != Some("connections")).filter_map(|p| name(&p)).collect();
+    // the types: prvd's catalogue of connection types (their legacy_dirs), and every type directory found
+    let mut types: BTreeMap<String, ConnType> = BTreeMap::new();
+    if let Ok(rd) = std::fs::read_dir(home.join("prvd/specs/connections")) {
+        for f in rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "yaml" || x == "yml")) {
+            if let Some(ty) = std::fs::read_to_string(&f).ok().and_then(|t| serde_yaml::from_str::<ConnType>(&t).ok()).filter(|c| !c.ty.is_empty()) {
+                types.insert(ty.ty.clone(), ty);
+            }
+        }
+    }
+    for d in std::iter::once(shared.shared.clone()).chain(families.iter().map(|f| home.join("config").join(f).join("connections"))) {
+        for t in dirs(&d).iter().filter_map(|p| name(p)) {
+            types.entry(t.clone()).or_insert_with(|| ConnType { ty: t, ..Default::default() });
+        }
+    }
+    let tys: Vec<&ConnType> = types.values().collect();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    for r in roots {
-        let Ok(types) = std::fs::read_dir(&r) else { continue };
-        let mut types: Vec<PathBuf> = types.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        types.sort();
-        for t in types {
-            let Some(tn) = t.file_name().and_then(|n| n.to_str()).map(String::from) else { continue };
-            let Ok(files) = std::fs::read_dir(&t) else { continue };
-            let mut files: Vec<PathBuf> = files.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "yaml" || x == "yml")).collect();
-            files.sort();
-            for f in files {
-                let Some(n) = f.file_stem().and_then(|n| n.to_str()).map(String::from) else { continue };
-                if seen.insert(format!("{tn}/{n}")) {
-                    out.push((tn.clone(), n, f));
-                }
+    for (t, n, _, p) in shared.list(&tys) {
+        if seen.insert(format!("{t}/{n}")) {
+            out.push((t, n, p));
+        }
+    }
+    for f in &families {
+        let mut r = Resolver::new(home, Some(f));
+        r.shared = shared.shared.clone();
+        for (t, n, scope, p) in r.list(&tys) {
+            if scope != ConnScope::Local {
+                continue;
+            }
+            if seen.insert(format!("{t}/{n}")) {
+                out.push((t, n, p));
+            } else {
+                out.push((t, format!("{n}@{f}"), p));
             }
         }
     }
@@ -631,22 +659,23 @@ pub fn curl_cacert(ca_file: &str) -> String {
     format!("cacert = \"{}\"\n", ca_file.trim().replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Read a one-word secret reference into memory (for the call only):
-/// `env:` the environment, `file:` the file, `vault:` through `aoex-prvd read
-/// secret` (AO_PRVD_BIN). Never printed.
-pub fn read_secret(reference: &str, limit: Duration) -> Result<String, String> {
-    if let Some(n) = reference.strip_prefix("env:") {
-        return std::env::var(n).ok().filter(|v| !v.is_empty()).ok_or_else(|| format!("the environment variable {n} is not set"));
+/// A one-word secret reference resolved into memory (for the call only),
+/// through the fleet's one grammar and resolution path (`fndn_prim::secret`,
+/// as the family `hlth`): env:NAME · file:/abs/path (mode 0600, no
+/// symlink) · vault:<connection>/<path>#<field> · credential:<name> ·
+/// safe://<backend>/<path>#<field> (safe's resolver, its policy and audit).
+/// A safe:// or vault: reference is resolved once per process (the node
+/// agent's rounds do not start safe's resolver again); env: and file: are
+/// read at each call (a rotated file counts at once). Never printed.
+pub fn secret_value(reference: &str) -> Result<String, String> {
+    use fndn_prim::SecretRef;
+    let r = SecretRef::parse(reference).map_err(|e| e.to_string())?;
+    let why = "a provider's read-only login";
+    let text = |s: &fndn_prim::Secret| s.text().map(str::to_string).ok_or_else(|| format!("{}: the secret is no UTF-8 text", r.shown()));
+    match r {
+        SecretRef::Safe(_) | SecretRef::Vault { .. } => text(&*r.resolve_cached("hlth", why).map_err(|e| e.to_string())?),
+        _ => text(&r.resolve("hlth", why).map_err(|e| e.to_string())?),
     }
-    if let Some(p) = reference.strip_prefix("file:") {
-        return std::fs::read_to_string(p).map(|s| s.trim_end_matches(['\n', '\r']).to_string()).map_err(|e| format!("{p}: {e}"));
-    }
-    if reference.starts_with("vault:") {
-        let bin = std::env::var("AO_PRVD_BIN").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "aoex-prvd".into());
-        let o = exec::run(&[bin, "read".into(), "secret".into(), reference.into()], None, limit);
-        return if o.ok() { Ok(o.stdout.trim_end_matches(['\n', '\r']).to_string()) } else { Err(format!("{reference}: {}", o.why())) };
-    }
-    Err(format!("`{reference}` is no secret reference (env: · file: · vault:)"))
 }
 
 // ── moni's status grid ───────────────────────────────────────────────
@@ -847,7 +876,7 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
         out.push(c);
     }
     match login_call(i) {
-        Some((url, auth, user, secret)) => match read_secret(&secret, limit) {
+        Some((url, auth, user, secret)) => match secret_value(&secret) {
             Ok(v) if reached || ep.is_none() => {
                 let mut cfg = probes::token_header(&auth, &v, &user);
                 // a provider's own CA (a Katello CA, a private PKI): the login call
@@ -863,7 +892,7 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
             Err(e) => out.push(ck(i, "login", Status::Fail, "secret", &secret).output(format!("{}: the credential does not resolve — {e}", i.id))),
         },
         None => {
-            let bad: Vec<String> = i.secrets.iter().filter_map(|s| read_secret(&s.reference, limit).err().map(|e| format!("{}: {e}", s.field))).collect();
+            let bad: Vec<String> = i.secrets.iter().filter_map(|s| secret_value(&s.reference).err().map(|e| format!("{}: {e}", s.field))).collect();
             out.push(secrets_check(i, &bad));
         }
     }

@@ -30,7 +30,7 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
 
-use super::{ck, decide, login_call, rank, read_secret, Instance, Node, COMPONENT};
+use super::{ck, decide, login_call, rank, secret_value, Instance, Node, COMPONENT};
 use crate::check::Check;
 use crate::config::Thresholds;
 use crate::exec;
@@ -615,7 +615,7 @@ pub fn probe(i: &Instance, t: &Thresholds, now: DateTime<Utc>) -> Vec<Check> {
         return vec![ck(i, "status", Status::Fail, "secret", "").output(format!("{}: no read-only credential configured (user + password_file|_env|_ref)", i.id))];
     };
     let base = url.trim_end_matches("/api/status").to_string();
-    let secret = match read_secret(&secret, limit) {
+    let secret = match secret_value(&secret) {
         Ok(s) => s,
         Err(e) => return vec![ck(i, "status", Status::Fail, "secret", "").output(format!("{}: the credential does not resolve — {e}", i.id))],
     };

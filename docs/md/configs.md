@@ -42,12 +42,12 @@ topic: configs
 | `enabled` | `true` | provider health on or off |
 | `node` | empty = every node | the node whose agent probes the providers; the install names one so a provider is asked once |
 | `catalogue` | `$AO_HOME/prvd/specs/catalogs/providers.yaml` | prvd's catalogue: the classes, their subclasses, each provider's class and connection types |
-| `connections` | `true` | read the estate's prvd connections: `$AO_HOME/config/connections/<type>/<name>.yaml` (`AO_CONNECTIONS_DIR`), then each family's `$AO_HOME/config/<family>/connections/…` |
+| `connections` | `true` | read the estate's prvd connections as the families find them (prvd's resolver): `$AO_HOME/config/connections/<type>/<name>.yaml` (`AO_CONNECTIONS_DIR`) and the legacy directories of prvd's connection types, then each family's `$AO_HOME/config/<family>/connections/…`; a family's own connection of a shared one's name is the one that family uses, probed as `<type>/<name>@<family>` |
 | `moni.file` · `moni.command` · `moni.off` | `aoex-moni list assets --format json` | moni's status grid: the provider's own health readings and its assets' state |
-| `list` | none | providers declared here, or overrides of a connection's by its id: `id`, `provider`, `title`, `class`, `subclass`, `url`, `login` (`path`, `auth` basic · bearer · header:<Name> · none, `user`, `secret` env: · file: · vault:), `assets` (moni identity prefixes), `ca_file` |
+| `list` | none | providers declared here, or overrides of a connection's by its id: `id`, `provider`, `title`, `class`, `subclass`, `url`, `login` (`path`, `auth` basic · bearer · header:<Name> · none, `user`, `secret` env: · file: · vault: · credential: · safe://), `assets` (moni identity prefixes), `ca_file` |
 
 - A provider's endpoint is its connection's `url`, `instance_url`, `address`, `endpoint`, `base_url`, `api_url`, `server` or `host` (+ `port`).
-- Its credentials are its connection's secret references (`<field>_file`, `<field>_env`, `<field>_ref`); a `vault:` reference is read through `aoex-prvd read secret`.
+- Its credentials are its connection's secret references (`<field>_file`, `<field>_env`, `<field>_ref`), resolved through the fleet's one grammar (`fndn_prim::secret`): a `file:` of mode 0600 or stricter, no symlink; `safe://` and `vault:` read through safe's resolver (`aoex-safe resolve ref … --family hlth`), once per process.
 - A provider's assets in moni are its `assets` prefixes, else the assets whose name (after `#`) begins with the connection's name or its host.
 - An orcharhino, Red Hat Satellite or Foreman with Katello is a connection of prvd's type `katello` (`$AO_HOME/config/connections/katello/<name>.yaml`): `url`, `flavour` (orcharhino · satellite · foreman, the title), `user` and `password_file|_env|_ref` (a read-only user's password or personal access token), `ca_file` (the server's CA, e.g. the Katello CA), `organizations` (the organizations whose manifests are checked; empty = every one) — [`orcharhino-health.md`](orcharhino-health.md).
 

@@ -84,8 +84,9 @@ fn the_registry_of_an_installation() {
     let cfg = ProvidersCfg { list: vec![Declared { id: "own/thing".into(), class: "network".into(), url: "sw1:22".into(), ..Default::default() }, Declared { id: "servicenow/prod".into(), assets: vec!["itsm#prod".into()], ..Default::default() }], ..Default::default() };
     let r = registry(&cfg, h);
     let ids: Vec<&str> = r.instances.iter().map(|i| i.id.as_str()).collect();
-    assert_eq!(ids, vec!["veeam/vbr1", "own/thing", "servicenow/prod"], "in the catalogue's class order: backup, network, itsm");
-    assert_eq!(r.get("servicenow/prod").unwrap().url, "a.service-now.com", "the shared connection first, the family's of the same id not twice");
+    assert_eq!(ids, vec!["veeam/vbr1", "own/thing", "servicenow/prod", "servicenow/prod@prot"], "in the catalogue's class order: backup, network, itsm");
+    assert_eq!(r.get("servicenow/prod").unwrap().url, "a.service-now.com", "the shared connection first");
+    assert_eq!(r.get("servicenow/prod@prot").unwrap().url, "shadowed", "the family's own of the same name: the one prot really uses, probed too");
     assert_eq!(r.get("servicenow/prod").unwrap().assets, vec!["itsm#prod"], "a declaration overrides by id");
     assert!(r.problems.iter().any(|p| p.contains("bad.yaml")), "{:?}", r.problems);
     assert_eq!(registry_check(&r).status, Status::Warn, "a connection file that does not read");
@@ -127,11 +128,15 @@ fn secrets_resolve_or_say_why() {
     let d = tempfile::tempdir().unwrap();
     let f = d.path().join("pw");
     std::fs::write(&f, "s3cret\n").unwrap();
-    assert_eq!(read_secret(&format!("file:{}", f.display()), Duration::from_secs(1)).unwrap(), "s3cret");
-    // negative: absent file, unset variable, no reference at all
-    assert!(read_secret("file:/nonexistent/pw", Duration::from_secs(1)).is_err());
-    assert!(read_secret("env:HLTH_TEST_NEVER_SET_X", Duration::from_secs(1)).unwrap_err().contains("not set"));
-    assert!(read_secret("plain", Duration::from_secs(1)).unwrap_err().contains("no secret reference"));
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(secret_value(&format!("file:{}", f.display())).unwrap(), "s3cret");
+    // negative: absent file, unset variable, no reference at all, a file others may read
+    assert!(secret_value("file:/nonexistent/pw").is_err());
+    assert!(secret_value("env:HLTH_TEST_NEVER_SET_X").unwrap_err().contains("not set"));
+    assert!(secret_value("plain").unwrap_err().contains("a reference"));
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(secret_value(&format!("file:{}", f.display())).unwrap_err().contains("chmod 600"));
 }
 
 #[test]
@@ -268,4 +273,102 @@ fn the_login_call_verifies_against_the_providers_ca() {
     // negative: no CA configured, no line (the system's trust)
     assert_eq!(curl_cacert(""), "");
     assert_eq!(curl_cacert("  "), "");
+}
+
+/// The secret reader and the connection lookup this module had before the
+/// fleet's resolution path and prvd's resolver.
+mod legacy {
+    use crate::exec;
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+    pub fn read_secret(reference: &str, limit: Duration) -> Result<String, String> {
+        if let Some(n) = reference.strip_prefix("env:") {
+            return std::env::var(n).ok().filter(|v| !v.is_empty()).ok_or_else(|| format!("the environment variable {n} is not set"));
+        }
+        if let Some(p) = reference.strip_prefix("file:") {
+            return std::fs::read_to_string(p).map(|s| s.trim_end_matches(['\n', '\r']).to_string()).map_err(|e| format!("{p}: {e}"));
+        }
+        if reference.starts_with("vault:") {
+            let bin = std::env::var("AO_PRVD_BIN").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "aoex-prvd".into());
+            let o = exec::run(&[bin, "read".into(), "secret".into(), reference.into()], None, limit);
+            return if o.ok() { Ok(o.stdout.trim_end_matches(['\n', '\r']).to_string()) } else { Err(format!("{reference}: {}", o.why())) };
+        }
+        Err(format!("`{reference}` is no secret reference (env: · file: · vault:)"))
+    }
+    pub fn connection_files(home: &Path) -> Vec<(String, String, PathBuf)> {
+        let mut roots = vec![std::env::var_os("AO_CONNECTIONS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join("config/connections"))];
+        if let Ok(rd) = std::fs::read_dir(home.join("config")) {
+            let mut fams: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("connections")).filter(|p| p.is_dir() && !p.ends_with("config/connections")).collect();
+            fams.sort();
+            roots.extend(fams);
+        }
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        for r in roots {
+            let Ok(types) = std::fs::read_dir(&r) else { continue };
+            let mut types: Vec<PathBuf> = types.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+            types.sort();
+            for t in types {
+                let Some(tn) = t.file_name().and_then(|n| n.to_str()).map(String::from) else { continue };
+                let Ok(files) = std::fs::read_dir(&t) else { continue };
+                let mut files: Vec<PathBuf> = files.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "yaml" || x == "yml")).collect();
+                files.sort();
+                for f in files {
+                    let Some(n) = f.file_stem().and_then(|n| n.to_str()).map(String::from) else { continue };
+                    if seen.insert(format!("{tn}/{n}")) {
+                        out.push((tn.clone(), n, f));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The old reader and the fleet's resolution differ only by the expected
+/// divergences (fndn-prim fixtures/expected-divergences.tsv): safe://
+/// resolves (against a stub of safe's resolver), vault: through safe.
+#[test]
+fn the_secret_resolution_differs_only_by_its_expected_divergences() {
+    use fndn_prim::fixtures::{assert_divergences, RefWorld};
+    let w = RefWorld::new();
+    std::env::set_var("AO_PRVD_BIN", "/nonexistent/aoex-prvd");
+    let file_rule = "a file read without the secret-file rule";
+    assert_divergences(
+        "secret-ref",
+        "hlth providers.rs read_secret",
+        &w.cases(),
+        |r| legacy::read_secret(r, Duration::from_secs(5)).ok(),
+        |r| secret_value(r).ok(),
+        &[
+            (w.get("file-two-line-ends"), "every trailing"),
+            (w.get("file-644"), file_rule),
+            (w.get("file-symlink"), file_rule),
+            (w.get("file-dotdot"), file_rule),
+            (w.get("vault"), "vault: through aoex-prvd secret read (hlth) or refused"),
+            (w.get("safe"), "safe:// refused"),
+        ],
+    );
+    assert!(w.calls().contains("--family hlth --reason a provider's read-only login"), "{}", w.calls());
+}
+
+/// The old connection lookup and prvd's resolver differ only by the
+/// expected divergence (C#8): a family's own connection that shadows a
+/// shared one is probed too.
+#[test]
+fn the_connection_lookup_differs_only_by_its_expected_divergences() {
+    use fndn_prim::fixtures::divergence;
+    let d = tempfile::tempdir().unwrap();
+    let h = d.path();
+    for (p, t) in [("config/connections/servicenow/prod.yaml", "a: 1\n"), ("config/prot/connections/veeam/vbr1.yaml", "a: 1\n"), ("config/prot/connections/servicenow/prod.yaml", "a: 1\n"), ("config/migr/connections/sap/s4.yml", "a: 1\n"), ("config/connections/sap/bad.yaml", "a: ["), ("config/connections/sap/notes.txt", "x"), ("config/hlth/hlth.yaml", "x: 1\n")] {
+        std::fs::create_dir_all(h.join(p).parent().unwrap()).unwrap();
+        std::fs::write(h.join(p), t).unwrap();
+    }
+    let ids = |v: Vec<(String, String, PathBuf)>| -> BTreeSet<String> { v.into_iter().map(|(t, n, _)| format!("{t}/{n}")).collect() };
+    let (old, new) = (ids(legacy::connection_files(h)), ids(connection_files(h)));
+    let added: Vec<&String> = new.difference(&old).collect();
+    assert!(old.is_subset(&new), "{old:?} ⊄ {new:?}");
+    assert_eq!(added, vec!["servicenow/prod@prot"]);
+    assert!(divergence("connections", "hlth providers.rs connection_files", "shadows a shared one").is_some(), "the row of this divergence");
 }

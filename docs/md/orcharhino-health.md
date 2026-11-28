@@ -37,7 +37,7 @@ topic: orcharhino-health
 url: https://orcharhino.example.com
 flavour: orcharhino
 user: ao-health
-password_file: /etc/ao/secrets/orcharhino-ao-health.pw   # 0600; or password_env / password_ref (Vault)
+password_file: /etc/ao/secrets/orcharhino-ao-health.pw   # 0600; or password_env / password_ref (safe://, vault:, credential:)
 ca_file: /etc/pki/katello/certs/katello-server-ca.crt    # the server's CA
 organizations: [ACME]                                    # empty = every organization
 ```

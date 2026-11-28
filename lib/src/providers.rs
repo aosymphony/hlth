@@ -651,14 +651,6 @@ pub fn login_call(i: &Instance) -> Option<(String, String, String, String)> {
     None
 }
 
-/// The curl config line that verifies against `ca_file` (empty: none).
-pub fn curl_cacert(ca_file: &str) -> String {
-    if ca_file.trim().is_empty() {
-        return String::new();
-    }
-    format!("cacert = \"{}\"\n", ca_file.trim().replace('\\', "\\\\").replace('"', "\\\""))
-}
-
 /// A one-word secret reference resolved into memory (for the call only),
 /// through the fleet's one grammar and resolution path (`fndn_prim::secret`,
 /// as the family `hlth`): env:NAME · file:/abs/path (mode 0600, no
@@ -878,14 +870,14 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
     match login_call(i) {
         Some((url, auth, user, secret)) => match secret_value(&secret) {
             Ok(v) if reached || ep.is_none() => {
-                let mut cfg = probes::token_header(&auth, &v, &user);
+                let auth = probes::token_auth(&auth, &v, &user);
                 // a provider's own CA (a Katello CA, a private PKI): the login call
                 // verifies against it beside the system's store, as the tls check
                 // does (found live: without it a self-signed chain is no answer;
                 // with it alone a public chain is none)
                 let trust = probes::Trust::new(&[&i.ca_file, &t.tls_ca_bundle]);
-                cfg.push_str(&curl_cacert(&trust.bundle()));
-                let h = exec::get(&url, limit, Some(&cfg));
+                let call = exec::Call { auth, ca_file: Some(trust.bundle()) };
+                let h = exec::get(&url, limit, Some(&call));
                 out.push(login_check(i, &url, h.code, h.error.as_deref()));
             }
             Ok(_) => out.push(ck(i, "login", Status::Fail, "token", &url).output(format!("{}: not tried — the endpoint cannot be reached", i.id))),

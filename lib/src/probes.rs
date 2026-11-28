@@ -6,7 +6,7 @@
 //! `openssl`, `stat`.
 //!
 //! PROBES NEVER READ SECRET CONTENTS INTO A RESULT: the secret probe stats;
-//! the token probe hands the credential to curl on stdin and keeps only
+//! the token probe hands the credential to fndn-http in memory and keeps only
 //! the HTTP code.
 
 use std::path::{Path, PathBuf};
@@ -224,7 +224,7 @@ impl Trust {
     pub fn openssl_args(&self) -> Vec<String> {
         self.bundle.as_ref().map(|b| vec!["-CAfile".to_string(), b.display().to_string()]).unwrap_or_default()
     }
-    /// The bundle for curl (empty: the system's store).
+    /// The bundle a call verifies against (empty: the system's store).
     pub fn bundle(&self) -> String {
         self.bundle.as_ref().map(|b| b.display().to_string()).unwrap_or_default()
     }
@@ -513,13 +513,14 @@ pub fn backup_check(b: &config::Backup, age_h: Option<f64>, t: &Thresholds) -> C
 
 // ── token valid ──────────────────────────────────────────────────────
 
-/// The curl config that carries the credential (on stdin, never argv).
-pub fn token_header(auth: &str, token: &str, user: &str) -> String {
-    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+/// The auth that carries the credential (in memory, never argv or a file):
+/// `basic` (user and token), `header:<Name>` (the token in that header),
+/// else a bearer token.
+pub fn token_auth(auth: &str, token: &str, user: &str) -> fndn_http::Auth {
     match auth {
-        "basic" => format!("user = \"{}:{}\"\n", esc(user), esc(token)),
-        a if a.starts_with("header:") => format!("header = \"{}: {}\"\n", esc(&a["header:".len()..]), esc(token)),
-        _ => format!("header = \"Authorization: Bearer {}\"\n", esc(token)),
+        "basic" => fndn_http::Auth::basic(user, token),
+        a if a.starts_with("header:") => fndn_http::Auth::api_key(&a["header:".len()..], token),
+        _ => fndn_http::Auth::bearer(token),
     }
 }
 
@@ -536,7 +537,8 @@ pub fn token(tk: &config::Token, home: &Path, t: &Thresholds, today: chrono::Nai
         Err(why) => return Check::new("tokens", &name, Status::Fail, "token", &tk.url).output(format!("{}: {why} in $AO_HOME/{}", tk.name, tk.env_file)),
     };
     let user = env.get(&tk.user_var).cloned().unwrap_or_default();
-    let h = exec::get(&tk.url, Duration::from_secs(t.probe_timeout_s), Some(&token_header(&tk.auth, &secret, &user)));
+    let call = exec::Call { auth: token_auth(&tk.auth, &secret, &user), ca_file: None };
+    let h = exec::get(&tk.url, Duration::from_secs(t.probe_timeout_s), Some(&call));
     token_check(tk, h.code, h.error.as_deref(), t, today)
 }
 
@@ -760,10 +762,12 @@ mod tests {
 
     #[test]
     fn tokens_never_leak() {
-        let h = token_header("basic", "s3cr\"et", "bot@x");
-        assert_eq!(h, "user = \"bot@x:s3cr\\\"et\"\n");
-        assert!(token_header("bearer", "abc", "").contains("Authorization: Bearer abc"));
-        assert!(token_header("header:X-Api-Key", "abc", "").contains("X-Api-Key: abc"));
+        let u = fndn_http::Url::parse("https://x/").unwrap();
+        let sent = |a: fndn_http::Auth| a.sign(fndn_http::Method::Get, &u, &[], &fndn_http::Body::Empty).unwrap();
+        assert_eq!(sent(token_auth("basic", "s3cr\"et", "bot@x"))[0].1, "Basic Ym90QHg6czNjciJldA==");
+        assert!(!format!("{:?}", token_auth("basic", "s3cr\"et", "bot@x")).contains("s3cr"));
+        assert_eq!(sent(token_auth("bearer", "abc", "")), vec![("Authorization".to_string(), "Bearer abc".to_string())]);
+        assert_eq!(sent(token_auth("header:X-Api-Key", "abc", "")), vec![("X-Api-Key".to_string(), "abc".to_string())]);
         let tk = config::Token { name: "confluence".into(), url: "https://x/wiki/rest/api/space".into(), auth: "basic".into(), env_file: "config/docs/confluence.env".into(), token_var: "CONFLUENCE_TOKEN".into(), user_var: "CONFLUENCE_USER".into(), expires: String::new() };
         let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 25).unwrap();
         assert_eq!(token_check(&tk, Some(200), None, &t(), today).status, Status::Pass);

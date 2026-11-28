@@ -51,7 +51,7 @@ organizations: [ACME]                                    # empty = every organiz
 - The user is assigned to the organizations and locations to be checked.
 - The five permissions exist under these names in Foreman 5.0.1 / Katello 5.0.1; the live proof ran with a user that also held the role Viewer, so this minimal role alone is still to be proven.
 - `/api/ping`, `/pulp/api/v3/status/` and `/rhsm/status` answer without any permission.
-- The secret is only referenced: it is read into memory for the call, handed to curl on stdin, and never written into a check, a log, an event or a report.
+- The secret is only referenced: it is read into memory for the call, handed to fndn-http (the fleet's one HTTP leg, in-process), and never written into a check, a log, an event or a report.
 
 ## What it does not do
 

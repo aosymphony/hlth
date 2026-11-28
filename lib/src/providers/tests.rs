@@ -266,15 +266,6 @@ fn a_probe_against_nothing_fails_reach_and_login() {
     assert!(!by.contains_key("tls"), "no TLS on plain http");
 }
 
-#[test]
-fn the_login_call_verifies_against_the_providers_ca() {
-    assert_eq!(curl_cacert("/etc/pki/ca.crt"), "cacert = \"/etc/pki/ca.crt\"\n");
-    assert_eq!(curl_cacert(r#"/x/a"b.crt"#), "cacert = \"/x/a\\\"b.crt\"\n");
-    // negative: no CA configured, no line (the system's trust)
-    assert_eq!(curl_cacert(""), "");
-    assert_eq!(curl_cacert("  "), "");
-}
-
 /// The secret reader and the connection lookup this module had before the
 /// fleet's resolution path and prvd's resolver.
 mod legacy {

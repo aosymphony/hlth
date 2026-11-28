@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 hlth-lib = { path = "../lib" }
 # THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.30", features = ["clap-bridge"] }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.31", features = ["clap-bridge"] }
 clap = { version = "4", features = ["derive", "env", "string"] }
 clap_mangen = "0.2"
 serde_json = "1"
@@ -28,4 +28,4 @@ tempfile = "3"
 
 [build-dependencies]
 # build.rs: the release it was built from (command_spec::release::stamp)
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.30" }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.31" }

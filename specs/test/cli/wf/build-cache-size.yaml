@@ -5,13 +5,16 @@
 # with the size after the trim and the cache's expected size, build-cache-place's
 # number): a cache above its expected size is warn and names the trim, one
 # within it passes, a broken record is warn, a cache without a record has no
-# check (the agent never walks a cache); node_adapter.build_cache_size false
-# turns the check off. The node adapter's other checks are switched off or left
+# check (the agent never walks a cache); the gate kit's record (op/ao
+# fleet/gate/kit/cache-size.py, in a gate tree's target and home) names the
+# gate run and the gate's clean policy, and a cache listed under two names (a
+# link to the gate root, as ~aoops/aogate on ao02) is checked once;
+# node_adapter.build_cache_size false turns the check off. The node adapter's other checks are switched off or left
 # alone (only build-cache:<dir> is asserted; the answer's exit depends on the
 # host's load).
 name: build-cache-size
 description: |-
-  Scenario: hlth check — build-cache:<dir> from the trim's size record: above the expected size = warn naming build-cache-trim.sh, within = pass, a broken record = warn, no record = no check, build_cache_size false = off.
+  Scenario: hlth check — build-cache:<dir> from the size record: above the expected size = warn naming build-cache-trim.sh (the trim's record) or gate-node.sh clean (the gate kit's), within = pass, a broken record = warn, no record = no check, a cache under two names = one check, build_cache_size false = off.
 runner: shell
 variables:
   WORK: ''      # the scratch for the caches and the captures. Required.
@@ -39,8 +42,20 @@ tasks:
     assert b["observedValue"]==25.0 and b["observedUnit"]=="GB", b;
     x=st("broken"); assert x["status"]=="warn" and "not JSON" in x["output"], x;
     assert "node:build-cache:"+w+"/none" not in c, sorted(c)' "${WORK}"
-- name: switched-off
+- name: gate-kit
   depends_on: [records]
+  command: >-
+    set -e; W="${WORK}"; mkdir -p "$W/gate/target"; ln -sfn "$W/gate" "$W/aogate";
+    echo '{"cache":"'"$W"'/gate/target","paths":["'"$W"'/gate/target","'"$W"'/aogate/target"],"size_bytes":174000000000,"expected_bytes":170000000000,"measured_at":"2026-11-28T09:40:00Z","by":"gate-kit","run":"release-20261128-082500","node":"n1"}' > "$W/gate/target/.ao-cache-size.json";
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, ceph_mon: false, build_caches: [%s, %s]}\nsecrets: {enabled: false}\n' "$W/gate/target" "$W/aogate/target" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --component node --json > "$W/gate.json" || rc=$?; test "$rc" -le 2;
+    python3 -c 'import json,sys; w=sys.argv[1]; c=json.load(open(w+"/gate.json"))["checks"];
+    g=c["node:build-cache:"+w+"/gate/target"][0];
+    assert g["status"]=="warn" and "174.0 GB — ABOVE its expected 170.0 GB" in g["output"] and "after gate run release-20261128-082500" in g["output"], g;
+    assert "gate-node.sh clean" in g["output"] and "build-cache-trim" not in g["output"], g;
+    assert [k for k in c if k.startswith("node:build-cache:")]==["node:build-cache:"+w+"/gate/target"], sorted(c)' "${WORK}"
+- name: switched-off
+  depends_on: [gate-kit]
   command: >-
     set -e; W="${WORK}";
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, ceph_mon: false, build_cache_size: false, build_caches: [%s]}\nsecrets: {enabled: false}\n' "$W/big" > "${AO_HOME}/config/hlth/hlth.yaml";
@@ -49,4 +64,6 @@ tasks:
     assert not [k for k in c if k.startswith("node:build-cache:")], sorted(c)' "$W/off.json"
 edges:
 - from: records
+  to: gate-kit
+- from: gate-kit
   to: switched-off

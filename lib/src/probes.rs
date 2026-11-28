@@ -135,11 +135,11 @@ pub fn disk_checks(component: &str, path: &str, free: f64, inodes: f64, total: u
     ]
 }
 
-fn round1(v: f64) -> f64 {
+pub(crate) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
-fn human(b: u64) -> String {
+pub(crate) fn human(b: u64) -> String {
     let g = b as f64 / (1u64 << 30) as f64;
     if g >= 1024.0 {
         format!("{:.1} TiB", g / 1024.0)

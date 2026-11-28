@@ -1,0 +1,67 @@
+# AO workflow — scenario: ceph-mon-fs
+#
+# THE CEPH MON FILE SYSTEM CHECK on a recorded mount table (node_adapter
+# mountinfo): ao02's layout of 11-27 — the local mirror (9:127) holding the
+# mon store, the build directory and the gate tree as bind mounts — written
+# with the scratch's directories as mount points, so the agent measures a
+# real file system. The caches on the mon's file system are warn and named;
+# moved to the root and home file systems (their bind mounts from there) the
+# check passes; hlth.ceph-mon.fs-warn-pct 100 makes any free space LOW (warn);
+# a value that is not a number is refused with HLTH1002E (exit 3). The node
+# adapter's other checks are switched off or left alone (only
+# ceph-mon-fs:<mon> is asserted; the answer's exit depends on the host's load).
+name: ceph-mon-fs
+description: |-
+  Scenario: hlth check — ceph-mon-fs on a recorded mount table: build caches on the mon store's file system = warn naming them, moved off = pass, below hlth.ceph-mon.fs-warn-pct = warn LOW, a non-number setting refused with HLTH1002E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch for the captures and the mount points. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: caches-on-the-mon-fs
+  command: >-
+    set -e; mkdir -p "${WORK}/srv/local" "${WORK}/srv/aogate/target" "${WORK}/home/ao-build" "${AO_HOME}/config/hlth";
+    W="${WORK}";
+    printf '%s\n'
+    "29 1 253:0 / / rw,relatime shared:1 - xfs /dev/mapper/rhel-root rw"
+    "97 29 9:127 / $W/srv/local rw,noatime shared:50 - xfs /dev/md127 rw"
+    "98 29 9:127 /srv-aogate $W/srv/aogate rw,noatime shared:50 - xfs /dev/md127 rw"
+    "99 29 9:127 /ceph/eae8/mon.ao02 /var/lib/ceph/eae8/mon.ao02 rw,noatime shared:50 - xfs /dev/md127 rw"
+    "101 29 9:127 /home-ao-build $W/home/ao-build rw,noatime shared:50 - xfs /dev/md127 rw" > "${WORK}/on-mirror.mountinfo";
+    cp "${WORK}/on-mirror.mountinfo" "${WORK}/moved.mountinfo";
+    printf '%s\n'
+    "103 98 253:0 /var/cache/ao-build/srv-aogate-target $W/srv/aogate/target rw - xfs /dev/mapper/rhel-root rw"
+    "105 29 253:0 /var/cache/ao-build/home-ao-build $W/home/ao-build rw - xfs /dev/mapper/rhel-root rw" >> "${WORK}/moved.mountinfo";
+    for s in on-mirror moved; do
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, mountinfo: %s, build_caches: [%s, %s, %s]}\nsecrets: {enabled: false}\n' "${WORK}/$s.mountinfo" "$W/home/ao-build" "$W/srv/aogate/target" "$W/srv/aogate/home" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; AO_HLTH_CEPH_MON_FS_WARN_PCT=0 aoex hlth check --class cheap --component node --json > "${WORK}/$s.json" || rc=$?; test "$rc" -le 2;
+    done;
+    python3 -c 'import json,sys; w=sys.argv[1];
+    st=lambda s: json.load(open(w+"/"+s+".json"))["checks"]["node:ceph-mon-fs:mon.ao02"][0];
+    a=st("on-mirror"); assert a["status"]=="warn", a;
+    assert "mon.ao02 on "+w+"/srv/local (/dev/md127)" in a["output"], a["output"];
+    assert "build caches on the same file system: "+w+"/home/ao-build, "+w+"/srv/aogate/target (" in a["output"], a["output"];
+    assert w+"/srv/aogate/home" not in a["output"], a["output"];
+    assert a["observedUnit"]=="% free" and "LOW" not in a["output"], a;
+    b=st("moved"); assert b["status"]=="pass" and "no build cache on it" in b["output"], b' "${WORK}"
+- name: threshold
+  depends_on: [caches-on-the-mon-fs]
+  command: >-
+    set -e;
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, mountinfo: %s}\nsecrets: {enabled: false}\n' "${WORK}/moved.mountinfo" > "${AO_HOME}/config/hlth/hlth.yaml";
+    echo 'AO_HLTH_CEPH_MON_FS_WARN_PCT=100' > "${AO_HOME}/config/hlth/hlth.env";
+    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/low.json" || rc=$?; test "$rc" -le 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["node:ceph-mon-fs:mon.ao02"][0];
+    assert c["status"]=="warn" and "LOW" in c["output"] and "warn below 100 %" in c["output"], c' "${WORK}/low.json";
+    echo 'AO_HLTH_CEPH_MON_FS_WARN_PCT=lots' > "${AO_HOME}/config/hlth/hlth.env";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1002E .*AO_HLTH_CEPH_MON_FS_WARN_PCT=lots: not a number' "${WORK}/e1"
+edges:
+- from: caches-on-the-mon-fs
+  to: threshold

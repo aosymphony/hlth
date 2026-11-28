@@ -214,14 +214,118 @@ pub fn md_mounts(mountinfo: &str, arrays: &[MdArray]) -> Vec<String> {
     out
 }
 
+/// One mount of `/proc/self/mountinfo`: the device (major:minor), the
+/// root of the mount within its file system, the mount point, the source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mount {
+    pub dev: String,
+    pub root: String,
+    pub target: String,
+    pub source: String,
+}
+
+/// mountinfo escapes a blank, a tab, a newline and a backslash as \ooo.
+fn unescape_mountinfo(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+            out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub fn parse_mountinfo(text: &str) -> Vec<Mount> {
+    text.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let sep = f.iter().position(|x| *x == "-")?;
+            Some(Mount { dev: f.get(2)?.to_string(), root: unescape_mountinfo(f.get(3)?), target: unescape_mountinfo(f.get(4)?), source: f.get(sep + 2).map(|s| s.to_string()).unwrap_or_default() })
+        })
+        .collect()
+}
+
+/// The mount a path lives on, by the mount table alone (no access to the
+/// path): the longest mount point that is the path or one of its parents;
+/// of several mounts on one point the last (the visible one).
+pub fn mount_of<'a>(path: &str, mounts: &'a [Mount]) -> Option<&'a Mount> {
+    let mut best: Option<&Mount> = None;
+    for m in mounts {
+        let t = m.target.trim_end_matches('/');
+        if (path == m.target || m.target == "/" || path.starts_with(&format!("{t}/"))) && best.map(|b| m.target.len() >= b.target.len()).unwrap_or(true) {
+            best = Some(m);
+        }
+    }
+    best
+}
+
+/// The Ceph mon stores of the mount table: the mount points
+/// `/var/lib/ceph/<fsid>/mon.<name>` (on the nodes bind mounts from the
+/// local mirror; `/var/lib/ceph` itself is the ceph account's).
+pub fn mon_mounts(mounts: &[Mount]) -> Vec<String> {
+    let mut v: Vec<String> = mounts
+        .iter()
+        .filter(|m| {
+            let p: Vec<&str> = m.target.split('/').collect();
+            p.len() == 6 && p[1] == "var" && p[2] == "lib" && p[3] == "ceph" && p[5].starts_with("mon.")
+        })
+        .map(|m| m.target.clone())
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// ceph-mon-fs:<mon> — a mon store's file system: warn below
+/// hlth.ceph-mon.fs-warn-pct free (Ceph's MON_DISK_LOW comes at 30 %, the
+/// mon stops at 5 %) and warn when a build cache lives on the same file
+/// system (the same device in the mount table — a bind mount of it counts),
+/// naming the caches. `free` answers a device's free share and size,
+/// `exists` whether a cache is there (a path the agent may not look into
+/// counts as there; the mount table decides its file system).
+pub fn ceph_mon_fs_checks(mons: &[String], caches: &[String], mounts: &[Mount], free: &dyn Fn(&str) -> Option<(f64, u64)>, exists: &dyn Fn(&str) -> bool, t: &Thresholds) -> Vec<Check> {
+    let mut out = Vec::new();
+    for mon in mons {
+        let name = mon.rsplit('/').next().unwrap_or(mon);
+        let id = format!("ceph-mon-fs:{name}");
+        let Some(m) = mount_of(mon, mounts) else {
+            out.push(Check::new("node", &id, Status::Warn, "disk", mon).output(format!("{name}: {mon} is in no mount of the mount table")));
+            continue;
+        };
+        let fs = mounts.iter().find(|x| x.dev == m.dev && x.root == "/").map(|x| x.target.as_str()).unwrap_or(m.target.as_str());
+        let dev = m.source.as_str();
+        let shared: Vec<&str> = caches.iter().filter(|c| exists(c)).filter(|c| mount_of(c, mounts).map(|x| x.dev == m.dev).unwrap_or(false)).map(|c| c.as_str()).collect();
+        let tail = if shared.is_empty() { "no build cache on it".to_string() } else { format!("build caches on the same file system: {} (op/ao fleet/nodes/install/build-cache-place.sh plan)", shared.join(", ")) };
+        let c = match free(&m.dev) {
+            None => Check::new("node", &id, Status::Warn, "disk", mon).output(format!("{name} on {fs} ({dev}): free space not measurable; {tail}")),
+            Some((pct, total)) => {
+                let low = pct < t.ceph_mon_fs_warn_pct;
+                let s = if low || !shared.is_empty() { Status::Warn } else { Status::Pass };
+                Check::new("node", &id, s, "disk", mon)
+                    .value(probes::round1(pct), "% free")
+                    .output(format!("{name} on {fs} ({dev}): {pct:.1} % free of {} ({}warn below {} %); {tail}", probes::human(total), if low { "LOW — " } else { "" }, t.ceph_mon_fs_warn_pct))
+            }
+        };
+        out.push(c);
+    }
+    out
+}
+
 pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
     if !a.enabled {
         return Vec::new();
     }
     let mut out = Vec::new();
     let arrays = if a.md { std::fs::read_to_string(&a.mdstat).map(|x| parse_mdstat(&x)).unwrap_or_default() } else { Vec::new() };
+    let mountinfo = std::fs::read_to_string(&a.mountinfo).unwrap_or_default();
     let mut disks = a.disks.clone();
-    for m in md_mounts(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default(), &arrays) {
+    for m in md_mounts(&mountinfo, &arrays) {
         if !disks.contains(&m) {
             disks.push(m);
         }
@@ -238,6 +342,23 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
             None
         };
         out.push(md_check(arr, detail.as_ref()));
+    }
+    if a.ceph_mon {
+        let mounts = parse_mountinfo(&mountinfo);
+        let mons = if a.ceph_mon_dirs.is_empty() { mon_mounts(&mounts) } else { a.ceph_mon_dirs.clone() };
+        if !mons.is_empty() {
+            // the file system's own root first: the mon's bind mount lies below /var/lib/ceph, which the agent may not enter
+            let free = |dev: &str| {
+                let mut ms: Vec<&Mount> = mounts.iter().filter(|m| m.dev == dev).collect();
+                ms.sort_by_key(|m| m.root != "/");
+                ms.iter().find_map(|m| probes::statvfs(std::path::Path::new(&m.target)).ok().map(|(f, _, total)| (f, total)))
+            };
+            let exists = |p: &str| match std::fs::symlink_metadata(p) {
+                Ok(_) => true,
+                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            };
+            out.extend(ceph_mon_fs_checks(&mons, &a.build_caches, &mounts, &free, &exists, t));
+        }
     }
     out.push(memory_check(std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(parse_meminfo), t));
     let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
@@ -777,6 +898,58 @@ mod tests {
                   99 29 9:126 / /other rw - xfs /dev/md126 rw\n";
         assert_eq!(md_mounts(mi, &arrays), ["/srv/local"]);
         assert!(md_mounts(mi, &[]).is_empty());
+    }
+
+    /// ao02's mount table on 11-27 (shortened): the mirror md127 holds the
+    /// mon store, the build directory and the gate tree as bind mounts
+    const AO02_MOUNTINFO: &str = "29 1 253:0 / / rw,relatime shared:1 - xfs /dev/mapper/rhel-root rw\n\
+        97 29 9:127 / /srv/local rw,noatime shared:50 - xfs /dev/md127 rw\n\
+        98 29 9:127 /srv-aogate /srv/aogate rw,noatime shared:50 - xfs /dev/md127 rw\n\
+        99 29 9:127 /ceph/eae8/mon.ao02 /var/lib/ceph/eae8/mon.ao02 rw,noatime shared:50 - xfs /dev/md127 rw\n\
+        100 29 253:2 / /home rw,relatime shared:60 - xfs /dev/mapper/rhel-home rw\n\
+        101 100 9:127 /home-ao-build /home/ao-build rw,noatime shared:50 - xfs /dev/md127 rw\n\
+        102 29 0:60 / /mnt/with\\040blank rw - tmpfs tmpfs rw\n";
+
+    #[test]
+    fn ceph_mon_fs_the_27_nov_case() {
+        let mounts = parse_mountinfo(AO02_MOUNTINFO);
+        assert_eq!(mounts.len(), 7);
+        assert_eq!(mounts[6].target, "/mnt/with blank");
+        assert_eq!(mon_mounts(&mounts), ["/var/lib/ceph/eae8/mon.ao02"]);
+        assert_eq!(mount_of("/srv/aogate/target", &mounts).unwrap().target, "/srv/aogate");
+        assert_eq!(mount_of("/home/aoops/aogate/target", &mounts).unwrap().target, "/home");
+        assert_eq!(mount_of("/var/tmp", &mounts).unwrap().target, "/");
+        let caches: Vec<String> = config::NodeAdapter::default().build_caches;
+        let all = |_: &str| true;
+        let mons = mon_mounts(&mounts);
+        // 23:50: 29.4 % free and three caches on the mirror
+        let c = ceph_mon_fs_checks(&mons, &caches, &mounts, &|d: &str| if d == "9:127" { Some((29.4, 959 << 30)) } else { None }, &all, &t());
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].check.as_str(), c[0].status), ("ceph-mon-fs:mon.ao02", Status::Warn));
+        assert!(c[0].output.contains("mon.ao02 on /srv/local (/dev/md127): 29.4 % free"), "{}", c[0].output);
+        assert!(c[0].output.contains("LOW"), "{}", c[0].output);
+        assert!(c[0].output.contains("build caches on the same file system: /home/ao-build, /srv/aogate/target, /srv/aogate/home"), "{}", c[0].output);
+        assert!(!c[0].output.contains("/home/aoops"), "{}", c[0].output);
+        // enough room, but the caches share it: still warn
+        let c = ceph_mon_fs_checks(&mons, &caches, &mounts, &|_: &str| Some((70.4, 959 << 30)), &all, &t());
+        assert_eq!(c[0].status, Status::Warn);
+        assert!(!c[0].output.contains("LOW"));
+        // the caches moved off (gone from the mirror): pass
+        let moved = parse_mountinfo(&format!("{AO02_MOUNTINFO}103 98 253:0 /var/cache/ao-build/srv-aogate-target /srv/aogate/target rw - xfs /dev/mapper/rhel-root rw\n104 98 253:2 /.ao-build-cache/srv-aogate-home /srv/aogate/home rw - xfs /dev/mapper/rhel-home rw\n105 100 253:0 /var/cache/ao-build/home-ao-build /home/ao-build rw - xfs /dev/mapper/rhel-root rw\n"));
+        let c = ceph_mon_fs_checks(&mons, &caches, &moved, &|_: &str| Some((95.0, 959 << 30)), &all, &t());
+        assert_eq!(c[0].status, Status::Pass, "{}", c[0].output);
+        assert!(c[0].output.contains("no build cache on it"));
+        // a cache that is not there is not named; free space not measurable = warn
+        let c = ceph_mon_fs_checks(&mons, &caches, &mounts, &|_: &str| None, &|p: &str| p == "/srv/aogate/target", &t());
+        assert_eq!(c[0].status, Status::Warn);
+        assert!(c[0].output.contains("not measurable") && c[0].output.contains(": /srv/aogate/target (") && !c[0].output.contains("/home/ao-build"), "{}", c[0].output);
+        // the threshold is the setting's
+        let mut t2 = t();
+        t2.ceph_mon_fs_warn_pct = 20.0;
+        let c = ceph_mon_fs_checks(&mons, &[], &mounts, &|_: &str| Some((29.4, 1 << 40)), &all, &t2);
+        assert_eq!(c[0].status, Status::Pass);
+        // no mon store in the table: no check
+        assert!(mon_mounts(&parse_mountinfo("29 1 253:0 / / rw - xfs /dev/sda1 rw\n")).is_empty());
     }
 
     #[test]

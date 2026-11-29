@@ -9,8 +9,8 @@ topic: commands
 
 ## How the commands are classified
 
-- Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/` (7 cards).
-- `status`, `check`, `explain` and `report` are reads: they change nothing (a read's run is its own preview).
+- Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/` (8 cards).
+- `status`, `check`, `explain`, `report` and `show hsm` are reads: they change nothing (a read's run is its own preview).
 - `status`, `check` and `explain` take `--scope ao|provider|all` (default `all`): AO health — AO's own platform — and provider health — the providers registered with prvd — are two trees with a verdict each ([`checks.md`](checks.md#two-scopes-ao-health-and-provider-health)).
 - `serve` is the agent, a standing service — no run to preview; `serve --once` runs every probe class once.
 - Exit of `status` and `check`: 0 pass, 1 warn, 2 fail, 3 no answer or a configuration that does not hold.
@@ -63,6 +63,19 @@ aoex hlth report [--scope all|ao|provider] [--window 30d] [--url URL] [--json]
 - Reads the agent's `/health/report?scope=&period=`; no agent answers: the ledger here (`$AO_DATA/hlth/ledger.jsonl`, HLTH1011W).
 - `--json`: `{from, to, scope, ao: {...}, provider: {...}}`, each `{total, groups, failures}`.
 - A period that does not read: HLTH1010E, exit 3.
+
+## show hsm
+
+```sh
+aoex hlth show hsm [--pkcs11-module nitrokey|yubihsm|softhsm|PATH] [--token-label LABEL] [--key-label LABEL]… [--output text|json]
+```
+
+- Loads the PKCS#11 module (default `nitrokey` = OpenSC's `/usr/lib64/pkcs11/opensc-pkcs11.so`) and shows every slot and the token in it: label, manufacturer, model, serial, firmware, the user and SO PIN retry state from the token flags (`ok`, `count-low`, `final-try`, `locked`), the mechanisms, the public objects (class, label, key type, bits, id).
+- A read-only session, never logged in: no PIN is asked, no try is spent.
+- The findings: the module answers, the token `--token-label` is there (empty: any), every `--key-label` object is on it, the user PIN neither low (warn) nor on its final try or locked (fail); the rules are fndn-pkcs11's ([`checks.md`](checks.md), node (HSM)).
+- `--output json`: `{facts, expect, findings, status}` — what the node kit's helper `ao-hsm-read` publishes for the agent's check `hsm` and what the hardware-visit check (op/ao `fleet/nodes/install/hw-visit-check.py`) reads.
+- pcscd lets only root or a user of an active session at the card reader: over ssh, run it with sudo or read the published reading `/run/ao-read/ao-hsm-read.out`.
+- Exit 0 ok, 1 warn, 2 fail.
 
 ## serve
 

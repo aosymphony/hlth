@@ -15,6 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 hlth-lib = { path = "../lib" }
+# `show hsm`: the module's facts read without a PIN (fndn-pkcs11, cryptoki)
+fndn-pkcs11 = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.33" }
 # THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
 command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.33", features = ["clap-bridge"] }
 clap = { version = "4", features = ["derive", "env", "string"] }

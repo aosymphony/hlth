@@ -1,0 +1,71 @@
+# AO workflow — scenario: hsm
+#
+# THE NODE'S HSM, THROUGH THE KIT'S HELPER: `aoex hlth check --class request`
+# runs the check hsm on the reading the kit's root unit publishes
+# (/run/ao-read/ao-hsm-read.out — here a scratch readings directory holding
+# recorded answers of the helper specs/deploy/host/ao-hsm-read: a Nitrokey
+# HSM 2 as OpenSC shows it). The token there with its key and no failed
+# login passes; a user PIN low (a wrong PIN since the last good login) warns
+# (exit 1); a locked PIN and no token fail (exit 2); a helper not installed
+# warns; no `hsm:` block, no check. `aoex hlth show hsm` on a module that is
+# not there says so in the facts and fails (exit 2) — text and JSON.
+name: hsm
+description: |-
+  Scenario: hlth check --class request — check hsm on the published reading of the kit's helper ao-hsm-read (recorded Nitrokey answers): token, key and PIN ok pass, PIN count low warns (exit 1), PIN locked or no token fail (exit 2), helper not installed warns, no hsm block no check; show hsm on a missing module fails (exit 2) in text and JSON.
+runner: shell
+variables:
+  WORK: ''      # the scratch for the captures. Required.
+  FIXTURES: ''  # the committed fixtures (hsm/: recorded answers of the helper). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single-fake
+audience: quick
+tasks:
+- name: token-ok-passes
+  command: >-
+    set -e; mkdir -p "${WORK}/readings" "${AO_HOME}/config/hlth";
+    printf 'node: n1\nnode_adapter: {readings: %s, disks: [], failed_units: false, time_sync: false, disk_health: false, ib_sm: false}\nsecrets: {enabled: false}\nhsm: {token_label: ao-unseal, key_labels: [ao-openbao-unseal], helper: /nonexistent/ao-hsm-read}\n' "${WORK}/readings" > "${AO_HOME}/config/hlth/hlth.yaml";
+    cp "${FIXTURES}/hsm/good.out" "${WORK}/readings/ao-hsm-read.out";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/g.json" || rc=$?; test "$rc" -eq 0 || { echo "exit $rc"; cat "${WORK}/g.json"; exit 1; };
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0];
+    assert s["status"]=="pass" and "token \"ao-unseal\" in slot 0" in s["output"] and "user PIN: no failed login" in s["output"] and "\"ao-openbao-unseal\": public-key RSA 3072 bits" in s["output"], s' "${WORK}/g.json"
+- name: pin-low-warns-locked-and-missing-fail
+  depends_on: [token-ok-passes]
+  command: >-
+    set -e; cp "${FIXTURES}/hsm/count-low.out" "${WORK}/readings/ao-hsm-read.out";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/l.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="warn" and "count low" in s["output"], s' "${WORK}/l.json";
+    cp "${FIXTURES}/hsm/locked.out" "${WORK}/readings/ao-hsm-read.out";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/k.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="fail" and "LOCKED" in s["output"], s' "${WORK}/k.json";
+    cp "${FIXTURES}/hsm/no-token.out" "${WORK}/readings/ao-hsm-read.out";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/n.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="fail" and "no token \"ao-unseal\"" in s["output"], s' "${WORK}/n.json"
+- name: helper-missing-warns-no-block-no-check
+  depends_on: [pin-low-warns-locked-and-missing-fail]
+  command: >-
+    set -e; rm -f "${WORK}/readings/ao-hsm-read.out";
+    rc=0; aoex hlth check --class request --component node --json > "${WORK}/x.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="warn" and "not installed" in s["output"] and "hsm-ro.sh" in s["output"], s' "${WORK}/x.json";
+    printf 'node: n1\nnode_adapter: {readings: %s, disks: [/], failed_units: false, time_sync: false, disk_health: false, ib_sm: false}\nsecrets: {enabled: false}\n' "${WORK}/readings" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class all --component node --json > "${WORK}/o.json" || rc=$?; test "$rc" -le 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]; assert "node:hsm" not in c, list(c)' "${WORK}/o.json"
+- name: show-hsm-missing-module
+  depends_on: [helper-missing-warns-no-block-no-check]
+  command: >-
+    set -e;
+    rc=0; aoex hlth show hsm --pkcs11-module "${WORK}/no-such-module.so" > "${WORK}/s.txt" || rc=$?; test "$rc" -eq 2;
+    out=$(cat "${WORK}/s.txt"); grep -q "is not there" <<<"$out"; grep -q "^status fail" <<<"$out";
+    rc=0; aoex hlth show hsm --pkcs11-module "${WORK}/no-such-module.so" --token-label ao-unseal --output json > "${WORK}/s.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["status"]=="fail" and "is not there" in s["facts"]["error"] and s["expect"]["token_label"]=="ao-unseal" and s["findings"][0]["check"]=="module", s' "${WORK}/s.json"
+edges:
+- from: token-ok-passes
+  to: pin-low-warns-locked-and-missing-fail
+- from: pin-low-warns-locked-and-missing-fail
+  to: helper-missing-warns-no-block-no-check
+- from: helper-missing-warns-no-block-no-check
+  to: show-hsm-missing-module

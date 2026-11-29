@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-show-hsm 1  "aoex-hlth-show-hsm " 
+.SH NAME
+aoex\-hlth\-show\-hsm \- The node\*(Aqs PKCS#11 tokens (HSMs, smart cards), read without a PIN, and the findings against an expectation
+.SH SYNOPSIS
+\fBaoex\-hlth\-show\-hsm\fR [\fB\-\-pkcs11\-module\fR] [\fB\-\-token\-label\fR] [\fB\-\-key\-label\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The node\*(Aqs PKCS#11 tokens (HSMs, smart cards), read without a PIN, and the findings against an expectation.
+.PP
+Loads the PKCS#11 module (`\-\-pkcs11\-module`: a path, or the kind `nitrokey` = OpenSC\*(Aqs opensc\-pkcs11.so, `yubihsm`, `softhsm`) and shows every slot, the token in it (label, manufacturer, model, serial, firmware), its user and SO PIN retry state from the token flags (ok · count\-low: a wrong PIN since the last good login · final\-try · locked), its mechanisms and its public objects. A read\-only session, never logged in: no PIN is asked and no try is spent. The findings judge the facts: the module answers, the token `\-\-token\-label` is there (empty: any), every `\-\-key\-label` object is on it, the user PIN neither low (warn) nor on its final try or locked (fail). The node kit\*(Aqs helper ao\-hsm\-read runs `show hsm \-\-output json` as root and publishes it for the agent\*(Aqs check `hsm` (pcscd lets only root or an active session at the reader). Exit 0 ok, 1 warn, 2 fail.
+.SH OPTIONS
+.TP
+\fB\-\-pkcs11\-module\fR \fI<PKCS11_MODULE>\fR [default: nitrokey]
+The PKCS#11 module: a path, or nitrokey (OpenSC) | yubihsm | softhsm
+.TP
+\fB\-\-token\-label\fR \fI<TOKEN_LABEL>\fR [default: ]
+The token that must be there, by its label as the module shows it; empty = any initialised token
+.TP
+\fB\-\-key\-label\fR \fI<KEY_LABEL>\fR
+An object that must be on the token (its public key or certificate), by label; repeat the flag for more
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+What is written on stdout: text | json
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth show hsm
+  aoex hlth show hsm \-\-token\-label ao\-unseal \-\-key\-label ao\-openbao\-unseal
+  aoex hlth show hsm \-\-pkcs11\-module softhsm \-\-output json

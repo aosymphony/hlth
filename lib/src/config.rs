@@ -365,6 +365,9 @@ pub struct Config {
     /// provider health: the providers registered with prvd (crate::providers)
     #[serde(default)]
     pub providers: crate::providers::ProvidersCfg,
+    /// the node's PKCS#11 token (crate::hsm): absent = no check
+    #[serde(default)]
+    pub hsm: Option<crate::hsm::HsmCfg>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

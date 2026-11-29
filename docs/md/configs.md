@@ -27,6 +27,7 @@ topic: configs
 | `gui` | the GUI estate: running workers probed, sleeping ones never woken; `urls` for daemons outside the estate |
 | `engines` | the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`) |
 | `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`) and PEM files (`file`); an endpoint's chain is verified against the system's store, its `ca_file` and the estate's bundle (`hlth.tls.ca-bundle`), and the certificate must name `servername` |
+| `hsm` | the node's PKCS#11 token, check `hsm` (absent: no check): `token_label` (as the module shows it — `pkcs11-tool -L` / `aoex hlth show hsm`; OpenBao's kit: `ao-unseal`; empty: any initialised token), `serial` (empty: any), `key_labels` (objects visible without a login that must be there; OpenBao's kit: `ao-openbao-unseal`), `helper` (default `/usr/local/libexec/ao-hsm-read`, installed by the node kit's `fleet/nodes/install/hsm-ro.sh` with the root unit + timer that publish its answer in `readings`) |
 | `secrets` | the node-secrets inventory (`inventory`: default the installed ao family's) |
 | `estate` | the estate-wide files compared with the peers (`enabled`, default on; `inventory`: default the installed ao family's `specs/install/estate-sync.yaml`; `plane`: the estate store, default `$AO_DATA/cephfs/estate`) — a drift is a warn ([checks](checks.md)) |
 | `backups` | each store's backup directory and schedule |

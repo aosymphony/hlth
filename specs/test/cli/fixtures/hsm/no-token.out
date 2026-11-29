@@ -1,0 +1,15 @@
+ao-hsm-read 1
+{
+ "facts": {
+  "module": "/usr/lib64/pkcs11/opensc-pkcs11.so",
+  "library": "OpenSC Project OpenSC smartcard framework 0.27",
+  "slots": []
+ },
+ "expect": {
+  "token_label": "",
+  "serial": "",
+  "key_labels": []
+ },
+ "findings": [],
+ "status": "ok"
+}

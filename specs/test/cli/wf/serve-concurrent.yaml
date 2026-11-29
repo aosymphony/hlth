@@ -18,7 +18,7 @@ sandbox:
     AO_HOME: $CASE_TMP/appl
     AO_DATA: $CASE_TMP/data
     AO_HLTH_NOTIFY: 'off'
-    AO_HLTH_INTERVAL_CHEAP_S: '1'
+    AO_HLTH_INTERVAL_CHEAP_SECONDS: '1'
 tier: single
 kinds: [stress]
 audience: quick

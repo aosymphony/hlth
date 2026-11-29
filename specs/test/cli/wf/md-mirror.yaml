@@ -65,7 +65,7 @@ tasks:
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
     assert not [k for k in c if k.startswith("node:failed-unit:")], c.keys()' "${WORK}/former.json";
     grep -q 'the variable AO_HLTH_FAILED_UNITS_IGNORE is read as AO_HLTH_NODE_FAILED_UNITS_IGNORE until v1.1.39' "${WORK}/former.err";
-    mkdir -p "${AO_HOME}/hlth/specs/configs"; cp ../../configs/settings.yaml "${AO_HOME}/hlth/specs/configs/settings.yaml";
+    mkdir -p "${AO_HOME}/hlth/specs/configs"; cp "${FIXTURES}/../../../configs/settings.yaml" "${AO_HOME}/hlth/specs/configs/settings.yaml";
     aoex cfgs migrate envs > "${WORK}/migrate.txt" 2>&1;
     grep -q '^AO_HLTH_NODE_FAILED_UNITS_IGNORE=\*$' "${AO_HOME}/config/hlth/hlth.env";
     ! grep -q 'AO_HLTH_FAILED_UNITS_IGNORE=' "${AO_HOME}/config/hlth/hlth.env"

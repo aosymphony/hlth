@@ -14,6 +14,8 @@ name = "aoex-hlth"
 path = "src/main.rs"
 
 [dependencies]
+# the message catalogue's one parse and render (msgh_lib::Catalog)
+msgh-lib = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.32" }
 hlth-lib = { path = "../lib" }
 # THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
 command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.32", features = ["clap-bridge"] }

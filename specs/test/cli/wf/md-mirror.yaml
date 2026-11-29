@@ -6,13 +6,13 @@
 # a new member is fail (still degraded), the weekly scrub is pass and an
 # inactive array fail. The node adapter's other checks are switched off or
 # left alone (only md:<array> is asserted). The setting
-# hlth.node.failed-units.ignore is read — under its former variable
-# AO_HLTH_FAILED_UNITS_IGNORE too until v1.1.39, with a warning, and `aoex
-# cfgs migrate envs` renames that line; hlth.tls.ca-bundle must be an
-# absolute path (HLTH1002E, exit 3).
+# hlth.node.failed-units.ignore is read; its retired former variable
+# AO_HLTH_FAILED_UNITS_IGNORE is refused in the environment (exit 2, naming
+# the variable to set) and `aoex cfgs migrate envs` renames that line in
+# hlth.env; hlth.tls.ca-bundle must be an absolute path (HLTH1002E, exit 3).
 name: md-mirror
 description: |-
-  Scenario: hlth check — the md probe on recorded /proc/mdstat: clean = pass, degraded = fail (exit 2), resync = warn, rebuild = fail, scrub = pass, inactive = fail; hlth.node.failed-units.ignore is read (its former variable with a warning until v1.1.39, renamed by cfgs migrate envs) and a relative hlth.tls.ca-bundle is refused with HLTH1002E (exit 3).
+  Scenario: hlth check — the md probe on recorded /proc/mdstat: clean = pass, degraded = fail (exit 2), resync = warn, rebuild = fail, scrub = pass, inactive = fail; hlth.node.failed-units.ignore is read (its retired former variable refused in the environment, renamed in hlth.env by cfgs migrate envs) and a relative hlth.tls.ca-bundle is refused with HLTH1002E (exit 3).
 runner: shell
 variables:
   WORK: ''      # the scratch for the captures. Required.
@@ -55,16 +55,15 @@ tasks:
     assert c["node:failed-units"][0]["status"]=="pass"' "${WORK}/ignore.json";
     echo 'AO_HLTH_TLS_CA_BUNDLE=ca.pem' > "${AO_HOME}/config/hlth/hlth.env";
     rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1002E .*AO_HLTH_TLS_CA_BUNDLE=ca.pem: must be an absolute path' "${WORK}/e1"
-- name: a-former-variable
+- name: a-retired-variable
   depends_on: [settings]
   command: >-
     set -e; unset AO_CFGS_CATALOGUE_ROOT;
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: true, time_sync: false, md: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; AO_HLTH_FAILED_UNITS_IGNORE='*' aoex hlth check --class cheap --component node --json > "${WORK}/former.json" 2> "${WORK}/former.err" || rc=$?; test "$rc" -eq 2;
+    grep -q 'the variable AO_HLTH_FAILED_UNITS_IGNORE is an old name, refused since v1.1.39 — set AO_HLTH_NODE_FAILED_UNITS_IGNORE' "${WORK}/former.err";
+    test ! -s "${WORK}/former.json";
     echo 'AO_HLTH_FAILED_UNITS_IGNORE=*' > "${AO_HOME}/config/hlth/hlth.env";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/former.json" 2> "${WORK}/former.err" || rc=$?; test "$rc" -le 2;
-    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
-    assert not [k for k in c if k.startswith("node:failed-unit:")], c.keys()' "${WORK}/former.json";
-    grep -q 'the variable AO_HLTH_FAILED_UNITS_IGNORE is read as AO_HLTH_NODE_FAILED_UNITS_IGNORE until v1.1.39' "${WORK}/former.err";
     mkdir -p "${AO_HOME}/hlth/specs/configs"; cp "${FIXTURES}/../../../configs/settings.yaml" "${AO_HOME}/hlth/specs/configs/settings.yaml";
     aoex cfgs migrate envs > "${WORK}/migrate.txt" 2>&1;
     grep -q '^AO_HLTH_NODE_FAILED_UNITS_IGNORE=\*$' "${AO_HOME}/config/hlth/hlth.env";
@@ -73,4 +72,4 @@ edges:
 - from: mdstat-states
   to: settings
 - from: settings
-  to: a-former-variable
+  to: a-retired-variable

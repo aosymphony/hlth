@@ -81,7 +81,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_MEMORY_WARN_PCT
-    env_legacy: {name: AO_HLTH_MEM_WARN_PCT, until: v1.1.39}
+    env_retired: {name: AO_HLTH_MEM_WARN_PCT, until: v1.1.39}
     label: memory warn below %
     type: int
     min: 0
@@ -98,7 +98,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_MEMORY_FAIL_PCT
-    env_legacy: {name: AO_HLTH_MEM_FAIL_PCT, until: v1.1.39}
+    env_retired: {name: AO_HLTH_MEM_FAIL_PCT, until: v1.1.39}
     label: memory fail below %
     type: int
     min: 0
@@ -179,7 +179,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_CERTIFICATE_WARN_DAYS
-    env_legacy: {name: AO_HLTH_CERT_WARN_DAYS, until: v1.1.39}
+    env_retired: {name: AO_HLTH_CERT_WARN_DAYS, until: v1.1.39}
     label: certificate warn days
     type: int
     min: 0
@@ -196,7 +196,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_CERTIFICATE_FAIL_DAYS
-    env_legacy: {name: AO_HLTH_CERT_FAIL_DAYS, until: v1.1.39}
+    env_retired: {name: AO_HLTH_CERT_FAIL_DAYS, until: v1.1.39}
     label: certificate fail days
     type: int
     min: 0
@@ -229,7 +229,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_BACKUP_GRACE_HOURS
-    env_legacy: {name: AO_HLTH_BACKUP_GRACE_H, until: v1.1.39}
+    env_retired: {name: AO_HLTH_BACKUP_GRACE_H, until: v1.1.39}
     label: backup grace hours
     type: int
     min: 0
@@ -246,7 +246,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_BACKUP_FAIL_HOURS
-    env_legacy: {name: AO_HLTH_BACKUP_FAIL_H, until: v1.1.39}
+    env_retired: {name: AO_HLTH_BACKUP_FAIL_H, until: v1.1.39}
     label: backup fail hours
     type: int
     min: 1
@@ -263,7 +263,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_CERTSYNC_WARN_MINUTES
-    env_legacy: {name: AO_HLTH_CERTSYNC_WARN_MIN, until: v1.1.39}
+    env_retired: {name: AO_HLTH_CERTSYNC_WARN_MIN, until: v1.1.39}
     label: certificate sync warn minutes
     type: int
     min: 0
@@ -328,7 +328,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_PEER_SILENT_INTERVALS
-    env_legacy: {name: AO_HLTH_SILENT_INTERVALS, until: v1.1.39}
+    env_retired: {name: AO_HLTH_SILENT_INTERVALS, until: v1.1.39}
     label: silent peer intervals
     type: int
     min: 1
@@ -345,7 +345,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_INTERVAL_CHEAP_SECONDS
-    env_legacy: {name: AO_HLTH_INTERVAL_CHEAP_S, until: v1.1.39}
+    env_retired: {name: AO_HLTH_INTERVAL_CHEAP_S, until: v1.1.39}
     label: cheap interval s
     type: int
     min: 1
@@ -362,7 +362,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_INTERVAL_REQUEST_SECONDS
-    env_legacy: {name: AO_HLTH_INTERVAL_REQUEST_S, until: v1.1.39}
+    env_retired: {name: AO_HLTH_INTERVAL_REQUEST_S, until: v1.1.39}
     label: request interval s
     type: int
     min: 1
@@ -379,7 +379,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_INTERVAL_HOURLY_SECONDS
-    env_legacy: {name: AO_HLTH_INTERVAL_HOURLY_S, until: v1.1.39}
+    env_retired: {name: AO_HLTH_INTERVAL_HOURLY_S, until: v1.1.39}
     label: hourly interval s
     type: int
     min: 1
@@ -396,7 +396,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_PROBE_TIMEOUT_SECONDS
-    env_legacy: {name: AO_HLTH_PROBE_TIMEOUT_S, until: v1.1.39}
+    env_retired: {name: AO_HLTH_PROBE_TIMEOUT_S, until: v1.1.39}
     label: probe timeout s
     type: int
     min: 1
@@ -413,7 +413,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_TASK_RUNNING_WARN_HOURS
-    env_legacy: {name: AO_HLTH_FM_TASK_RUNNING_WARN_H, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_TASK_RUNNING_WARN_H, until: v1.1.39}
     label: task running warn after h
     type: int
     min: 1
@@ -430,7 +430,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_TASK_PAUSED_FAIL
-    env_legacy: {name: AO_HLTH_FM_TASK_PAUSED_FAIL, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_TASK_PAUSED_FAIL, until: v1.1.39}
     label: paused tasks fail from
     type: int
     min: 1
@@ -447,7 +447,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_TASK_ERRORS_WARN
-    env_legacy: {name: AO_HLTH_FM_TASK_ERRORS_WARN, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_TASK_ERRORS_WARN, until: v1.1.39}
     label: content task errors warn from
     type: int
     min: 1
@@ -464,7 +464,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_TASK_ERRORS_FAIL
-    env_legacy: {name: AO_HLTH_FM_TASK_ERRORS_FAIL, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_TASK_ERRORS_FAIL, until: v1.1.39}
     label: content task errors fail from
     type: int
     min: 1
@@ -481,7 +481,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_MANIFEST_WARN_DAYS
-    env_legacy: {name: AO_HLTH_FM_MANIFEST_WARN_DAYS, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_MANIFEST_WARN_DAYS, until: v1.1.39}
     label: manifest warn within days
     type: int
     min: 0
@@ -498,7 +498,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_MANIFEST_FAIL_DAYS
-    env_legacy: {name: AO_HLTH_FM_MANIFEST_FAIL_DAYS, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_MANIFEST_FAIL_DAYS, until: v1.1.39}
     label: manifest fail within days
     type: int
     min: 0
@@ -515,7 +515,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_FOREMAN_CAPSULE_SYNC_WARN_HOURS
-    env_legacy: {name: AO_HLTH_FM_CAPSULE_SYNC_WARN_H, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FM_CAPSULE_SYNC_WARN_H, until: v1.1.39}
     label: capsule sync warn after h
     type: int
     min: 1
@@ -532,7 +532,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT
-    env_legacy: {name: AO_HLTH_BLK_WEAR_WARN_PCT, until: v1.1.39}
+    env_retired: {name: AO_HLTH_BLK_WEAR_WARN_PCT, until: v1.1.39}
     label: drive wear warn above %
     type: int
     min: 0
@@ -549,7 +549,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT
-    env_legacy: {name: AO_HLTH_BLK_WEAR_FAIL_PCT, until: v1.1.39}
+    env_retired: {name: AO_HLTH_BLK_WEAR_FAIL_PCT, until: v1.1.39}
     label: drive wear fail above %
     type: int
     min: 0
@@ -582,7 +582,7 @@ settings:
     store: env-file
     file: config/hlth/hlth.env
     env: AO_HLTH_NODE_FAILED_UNITS_IGNORE
-    env_legacy: {name: AO_HLTH_FAILED_UNITS_IGNORE, until: v1.1.39}
+    env_retired: {name: AO_HLTH_FAILED_UNITS_IGNORE, until: v1.1.39}
     label: failed units ignored
     type: string
     default: none

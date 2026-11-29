@@ -193,35 +193,6 @@ pub const SETTINGS: &[(&str, &str)] = &[
 ];
 
 /// The settings whose value is text, not a number.
-/// THE RENAMED THRESHOLD VARIABLES: (former name, variable, release that
-/// refuses the former name) — the catalogue's `env_legacy`, a unit test keeps
-/// them equal. The variable wins; the former name is read with a warning
-/// until its release (`aoex cfgs migrate envs` renames it in hlth.env).
-pub const FORMER: &[(&str, &str, &str)] = &[
-    ("AO_HLTH_BACKUP_FAIL_H", "AO_HLTH_BACKUP_FAIL_HOURS", "v1.1.39"),
-    ("AO_HLTH_BACKUP_GRACE_H", "AO_HLTH_BACKUP_GRACE_HOURS", "v1.1.39"),
-    ("AO_HLTH_CERT_FAIL_DAYS", "AO_HLTH_CERTIFICATE_FAIL_DAYS", "v1.1.39"),
-    ("AO_HLTH_CERT_WARN_DAYS", "AO_HLTH_CERTIFICATE_WARN_DAYS", "v1.1.39"),
-    ("AO_HLTH_CERTSYNC_WARN_MIN", "AO_HLTH_CERTSYNC_WARN_MINUTES", "v1.1.39"),
-    ("AO_HLTH_BLK_WEAR_FAIL_PCT", "AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT", "v1.1.39"),
-    ("AO_HLTH_BLK_WEAR_WARN_PCT", "AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT", "v1.1.39"),
-    ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "AO_HLTH_FOREMAN_CAPSULE_SYNC_WARN_HOURS", "v1.1.39"),
-    ("AO_HLTH_FM_MANIFEST_FAIL_DAYS", "AO_HLTH_FOREMAN_MANIFEST_FAIL_DAYS", "v1.1.39"),
-    ("AO_HLTH_FM_MANIFEST_WARN_DAYS", "AO_HLTH_FOREMAN_MANIFEST_WARN_DAYS", "v1.1.39"),
-    ("AO_HLTH_FM_TASK_ERRORS_FAIL", "AO_HLTH_FOREMAN_TASK_ERRORS_FAIL", "v1.1.39"),
-    ("AO_HLTH_FM_TASK_ERRORS_WARN", "AO_HLTH_FOREMAN_TASK_ERRORS_WARN", "v1.1.39"),
-    ("AO_HLTH_FM_TASK_PAUSED_FAIL", "AO_HLTH_FOREMAN_TASK_PAUSED_FAIL", "v1.1.39"),
-    ("AO_HLTH_FM_TASK_RUNNING_WARN_H", "AO_HLTH_FOREMAN_TASK_RUNNING_WARN_HOURS", "v1.1.39"),
-    ("AO_HLTH_INTERVAL_CHEAP_S", "AO_HLTH_INTERVAL_CHEAP_SECONDS", "v1.1.39"),
-    ("AO_HLTH_INTERVAL_HOURLY_S", "AO_HLTH_INTERVAL_HOURLY_SECONDS", "v1.1.39"),
-    ("AO_HLTH_INTERVAL_REQUEST_S", "AO_HLTH_INTERVAL_REQUEST_SECONDS", "v1.1.39"),
-    ("AO_HLTH_MEM_FAIL_PCT", "AO_HLTH_MEMORY_FAIL_PCT", "v1.1.39"),
-    ("AO_HLTH_MEM_WARN_PCT", "AO_HLTH_MEMORY_WARN_PCT", "v1.1.39"),
-    ("AO_HLTH_FAILED_UNITS_IGNORE", "AO_HLTH_NODE_FAILED_UNITS_IGNORE", "v1.1.39"),
-    ("AO_HLTH_SILENT_INTERVALS", "AO_HLTH_PEER_SILENT_INTERVALS", "v1.1.39"),
-    ("AO_HLTH_PROBE_TIMEOUT_S", "AO_HLTH_PROBE_TIMEOUT_SECONDS", "v1.1.39"),
-];
-
 pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_TLS_CA_BUNDLE"];
 
 /// A list setting's value: names separated by commas or blanks.
@@ -314,20 +285,21 @@ impl Thresholds {
     }
 
     /// The estate's thresholds: `$AO_HOME/config/hlth/hlth.env`, the process
-    /// environment over it; a renamed variable ([`FORMER`]) under its former
-    /// name only while it lasts, with a warning.
+    /// environment over it.
     pub fn load(ao_home: &Path) -> Result<Thresholds, String> {
         let file = read_env_file(&ao_home.join("config/hlth/hlth.env"));
         Thresholds::from_pairs(&Self::pairs_from(&file, &|k| std::env::var(k).ok()))
     }
 
     /// The settings' pairs: each variable from the environment (`env`), else
-    /// the file; a renamed one under its former name after both.
+    /// the file (a former name of a renamed one is read by no reader:
+    /// `aoex cfgs migrate envs` renames it, the activation stops while one
+    /// remains).
     pub fn pairs_from(file: &BTreeMap<String, String>, env: &dyn Fn(&str) -> Option<String>) -> BTreeMap<String, String> {
         let get = |k: &str| env(k).or_else(|| file.get(k).cloned());
         let mut pairs = BTreeMap::new();
         for (name, _) in SETTINGS {
-            if let Some(v) = fndn_prim::envname::lookup_in(FORMER, get, name) {
+            if let Some(v) = get(name) {
                 pairs.insert(name.to_string(), v);
             }
         }
@@ -921,30 +893,31 @@ mod tests {
     }
 
     #[test]
-    fn a_former_variable_is_read_until_its_release() {
+    fn a_retired_variable_is_read_by_no_reader() {
+        // old-spelling: the retired names in hlth.env and the environment give nothing
         let file: BTreeMap<String, String> = [("AO_HLTH_MEM_WARN_PCT", "15"), ("AO_HLTH_MEMORY_FAIL_PCT", "6"), ("AO_HLTH_MEM_FAIL_PCT", "1")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let env = |k: &str| (k == "AO_HLTH_SILENT_INTERVALS").then(|| "4".to_string());
         let p = Thresholds::pairs_from(&file, &env);
-        assert_eq!(p.get("AO_HLTH_MEMORY_WARN_PCT").map(String::as_str), Some("15"), "the former name, nothing else set");
-        assert_eq!(p.get("AO_HLTH_MEMORY_FAIL_PCT").map(String::as_str), Some("6"), "the variable wins over its former name");
-        assert_eq!(p.get("AO_HLTH_PEER_SILENT_INTERVALS").map(String::as_str), Some("4"));
+        assert_eq!(p.get("AO_HLTH_MEMORY_FAIL_PCT").map(String::as_str), Some("6"));
+        assert!(!p.contains_key("AO_HLTH_MEMORY_WARN_PCT"), "the retired name gives no value");
+        assert!(!p.contains_key("AO_HLTH_PEER_SILENT_INTERVALS"));
         assert!(!p.contains_key("AO_HLTH_MEM_WARN_PCT"));
     }
 
     #[test]
-    fn the_former_names_are_the_catalogue() {
+    fn the_settings_are_the_catalogue_variables() {
         let cat: serde_yaml::Value = serde_yaml::from_str(include_str!("../../specs/configs/settings.yaml")).unwrap();
-        let mut want: Vec<(String, String, String)> = cat["settings"]
-            .as_sequence()
-            .unwrap()
-            .iter()
-            .filter(|s| s["env_legacy"].is_mapping())
-            .map(|s| (s["env_legacy"]["name"].as_str().unwrap().to_string(), s["env"].as_str().unwrap().to_string(), s["env_legacy"]["until"].as_str().unwrap().to_string()))
-            .collect();
-        let mut have: Vec<(String, String, String)> = FORMER.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
-        want.sort();
-        have.sort();
-        assert_eq!(have, want);
+        let mut by_env = BTreeMap::new();
+        for s in cat["settings"].as_sequence().unwrap() {
+            let key = s["key"].as_str().unwrap();
+            if let Some(e) = s["env"].as_str().map(String::from).or_else(|| fndn_prim::envname::setting_env(key)) {
+                by_env.insert(e, key.to_string());
+            }
+            assert!(!s["env_legacy"].is_mapping(), "{:?}: a former name no reader takes", s["key"]);
+        }
+        for (name, key) in SETTINGS {
+            assert_eq!(by_env.get(*name).map(String::as_str), Some(*key), "{name}");
+        }
     }
 
     #[test]

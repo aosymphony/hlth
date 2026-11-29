@@ -59,6 +59,7 @@ topic: checks
 | haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
 | wikijs | `page:<instance>`, `serving` | one instance failing | none serving |
 | gui | `estate`, `daemon:<family>` | a daemon's own warn | the supervisor gone, a worker in backoff, a running daemon not live |
+| gui | `accounts` | a person record in `$AO_DATA/ao/users.toml` without a password and without a provider link (no login can use it; `aoex user check accounts`, `aoex user bind account`) | — |
 | engines | `daemon:wfen`, `daemon:wlen` | the engine's own warn | not live |
 | journey | `login` | — | a hop refuses, or longer than 10 s |
 

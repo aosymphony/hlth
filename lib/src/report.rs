@@ -85,20 +85,22 @@ pub fn compact(path: &Path, keep_days: i64, now: DateTime<Utc>) -> Result<usize,
     Ok(gone)
 }
 
-/// `30d`, `24h`, `2w`, `90m` → a duration (a bare number = days).
+/// `30d`, `24h`, `2w`, `90m`, `600s` → a duration (a bare number = seconds,
+/// the fleet's one reading of a duration).
 pub fn parse_period(s: &str) -> Result<Duration, String> {
     let s = s.trim();
     let (n, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
-    let n: i64 = n.parse().map_err(|_| format!("period `{s}`: a number and a unit (90m, 24h, 7d, 2w)"))?;
+    let n: i64 = n.parse().map_err(|_| format!("period `{s}`: a number and a unit (600s, 90m, 24h, 7d, 2w)"))?;
     if n <= 0 {
         return Err(format!("period `{s}`: more than nothing"));
     }
     Ok(match unit {
+        "s" | "" => Duration::seconds(n),
         "m" => Duration::minutes(n),
         "h" => Duration::hours(n),
-        "d" | "" => Duration::days(n),
+        "d" => Duration::days(n),
         "w" => Duration::weeks(n),
-        u => return Err(format!("period `{s}`: unit `{u}` is none of m, h, d, w")),
+        u => return Err(format!("period `{s}`: unit `{u}` is none of s, m, h, d, w")),
     })
 }
 
@@ -335,7 +337,8 @@ mod tests {
         assert_eq!(parse_period("7d").unwrap(), Duration::days(7));
         assert_eq!(parse_period("24h").unwrap(), Duration::hours(24));
         assert_eq!(parse_period("2w").unwrap(), Duration::weeks(2));
-        assert_eq!(parse_period("30").unwrap(), Duration::days(30));
+        assert_eq!(parse_period("30").unwrap(), Duration::seconds(30), "a bare number = seconds");
+        assert_eq!(parse_period("90s").unwrap(), Duration::seconds(90));
         // negative
         assert!(parse_period("0d").is_err());
         assert!(parse_period("7y").unwrap_err().contains("unit"));

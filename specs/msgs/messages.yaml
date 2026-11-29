@@ -39,7 +39,7 @@ messages:
     text: "{url}: no agent answers ({reason}) and no state is left ({state}) — `aoex hlth check` probes now"
   1010:
     severity: E
-    text: "--period: {reason}"
+    text: "--window: {reason}"
   1011:
     severity: W
     text: "{url}: no agent answers ({reason}) — the report from the ledger here ({ledger})"

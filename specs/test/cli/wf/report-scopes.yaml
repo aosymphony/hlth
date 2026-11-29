@@ -36,17 +36,17 @@ tasks:
     for i in 1 2 3; do aoex hlth serve --once > /dev/null || true; sleep 1; done;
     test "$(grep -c '"to":"fail"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
     test "$(grep -c '"from":"fail","to":"pass"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
-    aoex hlth report --scope ao --period 1d --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> "${WORK}/ao.err";
+    aoex hlth report --scope ao --window 1d --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> "${WORK}/ao.err";
     grep -q '^HLTH1011W ' "${WORK}/ao.err";
     grep -q '^AO health$' "${WORK}/ao.txt"; ! grep -q 'Provider health' "${WORK}/ao.txt" || exit 1;
     grep -qE '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s' "${WORK}/ao.txt";
     grep -qE '^  service other +[0-9.]+ %  failures 1' "${WORK}/ao.txt";
     grep -qE '^    fail .* svc:up \[other\] recovered after' "${WORK}/ao.txt";
-    aoex hlth report --scope provider --period 1d --url http://127.0.0.1:9 > "${WORK}/pr.txt" 2> /dev/null;
+    aoex hlth report --scope provider --window 1d --url http://127.0.0.1:9 > "${WORK}/pr.txt" 2> /dev/null;
     grep -q '^Provider health$' "${WORK}/pr.txt";
     grep -qE '^  class erp +[0-9.]+ %  failures 1' "${WORK}/pr.txt";
     grep -qE '^    fail .* sap/PRD/provider:reach \[erp\] recovered after' "${WORK}/pr.txt";
     aoex hlth report --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin);
     assert v["scope"]=="all" and v["ao"]["total"]["failures"]==1 and v["provider"]["total"]["failures"]==1, v;
     assert v["provider"]["total"]["mttr_s"] is not None and v["provider"]["groups"][0]["name"]=="erp", v';
-    rc=0; aoex hlth report --period 7y 2> "${WORK}/p.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1010E --period: period `7y`' "${WORK}/p.err"
+    rc=0; aoex hlth report --window 7y 2> "${WORK}/p.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1010E --window: period `7y`' "${WORK}/p.err"

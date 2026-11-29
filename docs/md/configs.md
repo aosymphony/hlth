@@ -43,7 +43,7 @@ topic: configs
 | `node` | empty = every node | the node whose agent probes the providers; the install names one so a provider is asked once |
 | `catalogue` | `$AO_HOME/prvd/specs/catalogs/providers.yaml` | prvd's catalogue: the classes, their subclasses, each provider's class and connection types |
 | `connections` | `true` | read the estate's prvd connections as the families find them (prvd's resolver): `$AO_HOME/config/connections/<type>/<name>.yaml` (`AO_CONNECTIONS_DIR`) and the legacy directories of prvd's connection types, then each family's `$AO_HOME/config/<family>/connections/…`; a family's own connection of a shared one's name is the one that family uses, probed as `<type>/<name>@<family>` |
-| `moni.file` · `moni.command` · `moni.off` | `aoex-moni list assets --format json` | moni's status grid: the provider's own health readings and its assets' state |
+| `moni.file` · `moni.command` · `moni.off` | `aoex-moni list assets --output json` | moni's status grid: the provider's own health readings and its assets' state |
 | `list` | none | providers declared here, or overrides of a connection's by its id: `id`, `provider`, `title`, `class`, `subclass`, `url`, `login` (`path`, `auth` basic · bearer · header:<Name> · none, `user`, `secret` env: · file: · vault: · credential: · safe://), `assets` (moni identity prefixes), `ca_file` |
 
 - A provider's endpoint is its connection's `url`, `instance_url`, `address`, `endpoint`, `base_url`, `api_url`, `server` or `host` (+ `port`).

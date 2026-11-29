@@ -55,10 +55,10 @@ aoex hlth explain [--scope all|ao|provider] [--check NAME] [--url URL] [--json]
 ## report
 
 ```sh
-aoex hlth report [--scope all|ao|provider] [--period 30d] [--url URL] [--json]
+aoex hlth report [--scope all|ao|provider] [--window 30d] [--url URL] [--json]
 ```
 
-- Reporting per scope over the period back from now (`90m`, `24h`, `7d`, `2w`; a bare number = days), from the transition ledger ([`checks.md`](checks.md#reporting-the-ledger)).
+- Reporting per scope over the period back from now (`90m`, `24h`, `7d`, `2w`; a bare number = seconds), from the transition ledger ([`checks.md`](checks.md#reporting-the-ledger)).
 - Per scope: the availability (the share of the period without a fail), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures), the downtime; the same per AO service (`--scope ao`) or provider class (`--scope provider`); then the failures, newest first.
 - Reads the agent's `/health/report?scope=&period=`; no agent answers: the ledger here (`$AO_DATA/hlth/ledger.jsonl`, HLTH1011W).
 - `--json`: `{from, to, scope, ao: {...}, provider: {...}}`, each `{total, groups, failures}`.

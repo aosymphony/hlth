@@ -4,7 +4,7 @@
 .SH NAME
 aoex\-hlth\-report \- Reporting per scope: availability, failures and MTTR over a period
 .SH SYNOPSIS
-\fBaoex\-hlth\-report\fR [\fB\-\-scope\fR] [\fB\-\-period\fR] [\fB\-\-url\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-hlth\-report\fR [\fB\-\-scope\fR] [\fB\-\-window\fR] [\fB\-\-url\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Reporting per scope: availability, failures and MTTR over a period.
 .PP
@@ -26,8 +26,8 @@ ao
 provider
 .RE
 .TP
-\fB\-\-period\fR \fI<PERIOD>\fR [default: 30d]
-The period back from now: 90m, 24h, 7d, 2w
+\fB\-\-window\fR \fI<WINDOW>\fR [default: 30d]
+The window back from now: 90m, 24h, 7d, 2w
 .TP
 \fB\-\-url\fR \fI<URL>\fR [default: http://127.0.0.1:7899]
 The agent (`http://<host>:<port>`)
@@ -40,5 +40,5 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 .SH EXTRA
 Examples:
   aoex hlth report
-  aoex hlth report \-\-scope provider \-\-period 7d
-  aoex hlth report \-\-scope ao \-\-period 24h \-\-json
+  aoex hlth report \-\-scope provider \-\-window 7d
+  aoex hlth report \-\-scope ao \-\-window 24h \-\-json

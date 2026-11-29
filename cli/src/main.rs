@@ -11,7 +11,7 @@
 //! - `aoex hlth status|check|explain --scope ao|provider|all` — AO health
 //!   (the platform) and provider health (the providers registered with
 //!   prvd, class › subclass › provider), each its own tree and verdict.
-//! - `aoex hlth report [--scope S] [--period 30d] [--json]` — availability,
+//! - `aoex hlth report [--scope S] [--window 30d] [--json]` — availability,
 //!   failures and MTTR per scope and per service / class (the ledger).
 //! - `aoex hlth serve [--listen ADDR] [--once]` — the agent itself (unit
 //!   ao-hlth): the probe loop and the health+json answers.
@@ -173,13 +173,13 @@ enum Top {
     /// then the failures, newest first. Read from the agent
     /// (`/health/report`); without one, from the ledger here (said on
     /// stderr). Exit 0; 3 the period does not read.
-    #[command(after_long_help = "Examples:\n  aoex hlth report\n  aoex hlth report --scope provider --period 7d\n  aoex hlth report --scope ao --period 24h --json")]
+    #[command(after_long_help = "Examples:\n  aoex hlth report\n  aoex hlth report --scope provider --window 7d\n  aoex hlth report --scope ao --window 24h --json")]
     Report {
         /// The scope: all (both) | ao | provider.
         #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
         scope: ScopeArg,
-        /// The period back from now: 90m, 24h, 7d, 2w.
-        #[arg(long, value_name = "PERIOD", default_value = "30d")]
+        /// The window back from now: 90m, 24h, 7d, 2w.
+        #[arg(long = "window", value_name = "WINDOW", default_value = "30d")]
         period: String,
         /// The agent (`http://<host>:<port>`).
         #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]

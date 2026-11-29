@@ -137,7 +137,7 @@ pub struct MoniSource {
     /// a file holding `aoex moni list assets --format json` (tests, an export)
     #[serde(default)]
     pub file: String,
-    /// the command; empty = `aoex-moni list assets --format json`
+    /// the command; empty = `aoex-moni list assets --output json`
     #[serde(default)]
     pub command: Vec<String>,
     /// moni's grid not read: off
@@ -714,7 +714,7 @@ pub fn read_grid(src: &MoniSource, limit: Duration) -> (Option<Vec<GridAsset>>, 
         let f = src.file.trim();
         (f.to_string(), std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}")))
     } else {
-        let argv = if src.command.is_empty() { exec::argv(&["aoex-moni", "list", "assets", "--format", "json"]) } else { src.command.clone() };
+        let argv = if src.command.is_empty() { exec::argv(&["aoex-moni", "list", "assets", "--output", "json"]) } else { src.command.clone() };
         let o = exec::run(&argv, None, limit);
         if o.error.as_deref().is_some_and(|e| e.contains("No such file")) {
             // moni not installed here: no grid, nothing to say

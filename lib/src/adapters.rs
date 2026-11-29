@@ -1138,7 +1138,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("users.toml");
         assert!(accounts_check(&f).is_none(), "no store: local mode, no check");
-        let clean = "[policy]\nfactors = 2\n\n[[users]]\nname = \"aobreakglass\"\npassword = \"$pbkdf2-sha256$x\"\ntotp = \"SEED\"\n\n[[users]]\nname = \"anna\"\npassword = \"\"\n\n[[services]]\nname = \"probe\"\nkey = \"k\"\n\n[external.anna]\nprovider = \"kc\"\n\n[external.\"pkmg/olga\"]\nprovider = \"kc\"\n";
+        let clean = "[policy]\nfactors = 2\n\n[[users]]\nname = \"aoemg\"\npassword = \"$pbkdf2-sha256$x\"\ntotp = \"SEED\"\n\n[[users]]\nname = \"anna\"\npassword = \"\"\n\n[[services]]\nname = \"probe\"\nkey = \"k\"\n\n[external.anna]\nprovider = \"kc\"\n\n[external.\"pkmg/olga\"]\nprovider = \"kc\"\n";
         std::fs::write(&f, clean).unwrap();
         let c = accounts_check(&f).unwrap();
         assert_eq!(c.status, Status::Pass, "{c:?}");

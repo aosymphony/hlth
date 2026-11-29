@@ -24,7 +24,7 @@ topic: configs
 | `pomerium` | every node's entry |
 | `haproxy` | the entry ports, the stats CSV, the certificate sync's age |
 | `wikijs` | a page read through each instance's pool |
-| `gui` | the GUI estate: running workers probed, sleeping ones never woken; `urls` for daemons outside the estate |
+| `gui` | the GUI estate: running workers probed, sleeping ones never woken; `urls` for daemons outside the estate; the account store's records (`accounts`: names only, never a hash) |
 | `engines` | the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`) |
 | `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`) and PEM files (`file`); an endpoint's chain is verified against the system's store, its `ca_file` and the estate's bundle (`hlth.tls.ca-bundle`), and the certificate must name `servername` |
 | `secrets` | the node-secrets inventory (`inventory`: default the installed ao family's) |

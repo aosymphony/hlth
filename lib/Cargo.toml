@@ -30,6 +30,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 libc = "0.2"
 # a token by reference (`<VAR>_ref=safe://…`): read through safe's resolver (command-spec's safe_ref)
 command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.37" }
+# THE ACCOUNT STORE'S RECORDS (the gui check): user's own read-only check
+# (user_lib::account_check::check_store_file), the rule `aoex user check
+# accounts` runs — no LDAP/OIDC stack (default features off)
+user-lib = { git = "https://github.com/aosymphony/user.git", tag = "v1.1.37", default-features = false }
 
 [dev-dependencies]
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.37", features = ["fixtures"] }

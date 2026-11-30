@@ -822,59 +822,32 @@ pub fn gui(g: &config::Gui, data: &std::path::Path, t: &Thresholds) -> Vec<Check
         out.push(probe_daemon("gui", &fam, base.trim_end_matches('/'), t));
     }
     // the logins the GUI takes: the account store's records
-    out.extend(accounts_check(&data.join("ao").join("users.toml")));
+    out.extend(accounts_check(data));
     out
 }
 
-/// THE ACCOUNT STORE'S RECORDS (op/user `aoex user check accounts`, read
-/// here as text — no hash leaves it): a person record without a password
-/// and without a provider link (`[external.<name>]`; a hand copy of a
-/// `[[users]]` block leaves it behind) no login can use → WARN with the
-/// names; none → PASS; no store → none (local mode).
-pub fn accounts_check(path: &std::path::Path) -> Option<Check> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let (users, linked) = parse_account_store(&text);
+/// THE ACCOUNT STORE'S RECORDS of the estate whose data root is `data`
+/// (`user_lib::users_file_in`: `AO_USERS_FILE`, else `<data>/ao/users.toml`),
+/// judged by user's own read-only check — the rule `aoex user check
+/// accounts` runs (`user_lib::account_check::check_store_file`: no session
+/// plane opened, nothing written, no hash leaves it): a finding (a record
+/// no login can use, a password no hash matches, a link without its record
+/// or to a provider the identity file lacks) → WARN with the names; none →
+/// PASS; no store, or one this account cannot read → none (local mode); a
+/// store that does not parse → FAIL.
+pub fn accounts_check(data: &std::path::Path) -> Option<Check> {
+    let path = user_lib::users_file_in(data);
     let target = path.display().to_string();
-    let bad: Vec<&str> = users.iter().filter(|(n, pw)| !pw && !linked.contains(n)).map(|(n, _)| n.as_str()).collect();
-    Some(if bad.is_empty() {
-        Check::new("gui", "accounts", Status::Pass, "file", &target).value(users.len() as u64, "accounts").output(format!("{} account record(s), every one usable", users.len()))
-    } else {
-        Check::new("gui", "accounts", Status::Warn, "file", &target)
-            .value(bad.len() as u64, "unusable")
-            .output(format!("{} record(s) without a password and without a provider link: {} — `aoex user check accounts`, then `aoex user bind account --user <name> --provider <p>`", bad.len(), bad.join(" ")))
+    Some(match user_lib::account_check::check_store_file(&path, &user_lib::identity::default_identity_path())? {
+        Err(e) => Check::new("gui", "accounts", Status::Fail, "file", &target).output(e),
+        Ok(c) if c.findings.is_empty() => Check::new("gui", "accounts", Status::Pass, "file", &target).value(c.accounts as u64, "accounts").output(format!("{} account record(s), {} proven by a provider, every one usable", c.accounts, c.linked)),
+        Ok(c) => {
+            let named: Vec<String> = c.findings.iter().map(|f| format!("{} ({})", f.account, f.finding)).collect();
+            Check::new("gui", "accounts", Status::Warn, "file", &target)
+                .value(c.findings.len() as u64, "unusable")
+                .output(format!("{} finding(s) of {} account record(s): {} — `aoex user check accounts` names each way out (`aoex user bind account --user <name> --provider <p>` for a record without a password and without a provider link)", c.findings.len(), c.accounts, named.join(" ")))
+        }
     })
-}
-
-/// The store's person records (name, has a password) and the names its
-/// `[external.<name>]` tables link — a line reader of the form op/user
-/// writes (toml pretty), no TOML library.
-pub fn parse_account_store(text: &str) -> (Vec<(String, bool)>, Vec<String>) {
-    let unquote = |s: &str| s.trim().trim_matches('"').to_string();
-    let (mut users, mut linked) = (Vec::new(), Vec::new());
-    let mut in_user = false;
-    for line in text.lines() {
-        let l = line.trim();
-        if l.starts_with('[') {
-            in_user = l == "[[users]]";
-            if in_user {
-                users.push((String::new(), false));
-            } else if let Some(k) = l.strip_prefix("[external.").and_then(|r| r.strip_suffix(']')) {
-                linked.push(unquote(k));
-            }
-            continue;
-        }
-        if !in_user {
-            continue;
-        }
-        if let (Some((k, v)), Some(u)) = (l.split_once('='), users.last_mut()) {
-            match k.trim() {
-                "name" => u.0 = unquote(v),
-                "password" => u.1 = !unquote(v).is_empty(),
-                _ => {}
-            }
-        }
-    }
-    (users, linked)
 }
 
 /// The engines' health answers (wfen, wlen).
@@ -1136,19 +1109,20 @@ mod tests {
     #[test]
     fn an_account_record_copied_without_its_link_warns_by_name() {
         let d = tempfile::tempdir().unwrap();
-        let f = d.path().join("users.toml");
-        assert!(accounts_check(&f).is_none(), "no store: local mode, no check");
-        let clean = "[policy]\nfactors = 2\n\n[[users]]\nname = \"aoemg\"\npassword = \"$pbkdf2-sha256$x\"\ntotp = \"SEED\"\n\n[[users]]\nname = \"anna\"\npassword = \"\"\n\n[[services]]\nname = \"probe\"\nkey = \"k\"\n\n[external.anna]\nprovider = \"kc\"\n\n[external.\"pkmg/olga\"]\nprovider = \"kc\"\n";
-        std::fs::write(&f, clean).unwrap();
-        let c = accounts_check(&f).unwrap();
+        let f = d.path().join("ao").join("users.toml");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        assert!(accounts_check(d.path()).is_none(), "no store: local mode, no check");
+        std::fs::write(&f, crate::prim_accounts_diff::CLEAN).unwrap();
+        let c = accounts_check(d.path()).unwrap();
         assert_eq!(c.status, Status::Pass, "{c:?}");
-        assert_eq!(parse_account_store(clean).1, vec!["anna".to_string(), "pkmg/olga".to_string()]);
-        std::fs::write(&f, format!("{clean}\n[[users]]\nname = \"bs29\"\npassword = \"\"\ntotp = \"\"\ngroups = [\"kc:/ao-users\"]\n")).unwrap();
-        let c = accounts_check(&f).unwrap();
+        std::fs::write(&f, format!("{}\n[[users]]\nname = \"bs29\"\npassword = \"\"\ntotp = \"\"\ngroups = [\"kc:/ao-users\"]\n", crate::prim_accounts_diff::CLEAN)).unwrap();
+        let c = accounts_check(d.path()).unwrap();
         assert_eq!(c.status, Status::Warn, "{c:?}");
         let o = format!("{c:?}");
-        assert!(o.contains("bs29") && o.contains("aoex user check accounts"), "{o}");
+        assert!(o.contains("bs29 (no-credential)") && o.contains("aoex user check accounts"), "{o}");
         assert!(!o.contains("pbkdf2") && !o.contains("SEED"), "no hash, no seed: {o}");
+        std::fs::write(&f, "users = [").unwrap();
+        assert_eq!(accounts_check(d.path()).unwrap().status, Status::Fail);
     }
 
     #[test]

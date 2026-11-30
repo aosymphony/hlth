@@ -1,0 +1,61 @@
+# AO workflow — scenario: gitlab-live
+#
+# PROVIDER HEALTH OF A REAL GITLAB: GitLab CE 18.5 (Omnibus) in rootless
+# podman on the loopback (fixtures/live/products.sh gitlab — some minutes to
+# start), a read_api personal access token of root made by gitlab-rails,
+# removed at the end. A prvd connection of type gitlab names it with that
+# token; `aoex hlth check --scope provider` reaches it and logs in with the
+# type's read-only call (GET /api/v4/user); a connection with a wrong token
+# is refused by GitLab (HTTP 401); no token's value appears in any output.
+# A LIVE scenario: without podman or the image it says so and SKIPs (77).
+name: gitlab-live
+description: |-
+  Scenario: hlth provider health live against GitLab CE 18.5 in podman — reach and the read-only login (GET /api/v4/user) with a read_api token accepted, a wrong token refused (HTTP 401); no token value in any output.
+runner: shell
+variables:
+  WORK: ''   # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+kinds: [integration]
+audience: live
+needs:
+  - "podman (rootless, pasta)"
+  - "podman image docker.io/gitlab/gitlab-ce:18.5.2-ce.0 (podman pull; not pulled by the scenario), 4 GB of memory"
+  - "curl"
+tasks:
+- name: gitlab-runs
+  command: >-
+    bash "${FIXTURES}/live/products.sh" available gitlab || { echo "gitlab-live: podman or the image is not here — SKIP"; exit 77; };
+    set -e; L="${WORK}/live"; mkdir -p "${WORK}/secrets" "${AO_DATA}" "${AO_HOME}/config/hlth" "${AO_HOME}/config/connections/gitlab";
+    bash "${FIXTURES}/live/products.sh" start gitlab "$L";
+    printf 'not-the-token' > "${WORK}/secrets/wrong.token"; chmod 600 "${WORK}/secrets/wrong.token";
+    cp -r "${FIXTURES}/providers/home/prvd" "${AO_HOME}/";
+    printf '%s\n' "url: http://127.0.0.1:$(cat "$L/gitlab.port")" "token_file: $L/gitlab.token" > "${AO_HOME}/config/connections/gitlab/lab.yaml";
+    printf '%s\n' "url: http://127.0.0.1:$(cat "$L/gitlab.port")" "token_file: ${WORK}/secrets/wrong.token" > "${AO_HOME}/config/connections/gitlab/refused.yaml";
+    printf '{"assets": []}\n' > "${WORK}/moni-grid.json";
+    printf '%s\n' 'node: ao01' 'node_adapter: {enabled: false}' 'secrets: {enabled: false}' 'providers:' "  catalogue: ${AO_HOME}/prvd/specs/catalogs/providers.yaml" "  moni: {file: ${WORK}/moni-grid.json}" > "${AO_HOME}/config/hlth/hlth.yaml"
+- name: reach-and-login
+  depends_on: [gitlab-runs]
+  command: >-
+    set -e; L="${WORK}/live"; g=$(cat "$L/gitlab.port");
+    rc=0; aoex hlth check --scope provider > "${WORK}/up.txt" 2>&1 || rc=$?; cat "${WORK}/up.txt"; test "$rc" -eq 2;
+    grep -q '^      pass registry  2 providers registered' "${WORK}/up.txt";
+    grep -q "^      pass reach  127.0.0.1:$g answers" "${WORK}/up.txt";
+    grep -q '^      pass login  gitlab/lab: the credentials are accepted (HTTP 200)' "${WORK}/up.txt";
+    grep -q '^      fail login  gitlab/refused: the credentials are refused (HTTP 401)' "${WORK}/up.txt";
+    ! grep -rqF "$(cat "$L/gitlab.token")" "${WORK}/up.txt" "${AO_DATA}" || exit 1
+- name: gitlab-is-gone
+  depends_on: [reach-and-login]
+  command: >-
+    set -e; L="${WORK}/live"; n=$(cat "$L/gitlab.container");
+    bash "${FIXTURES}/live/products.sh" stop "$L";
+    test -z "$(podman ps -a --filter "name=^${n}\$" --format '{{.Names}}')"
+edges:
+- from: gitlab-runs
+  to: reach-and-login
+- from: reach-and-login
+  to: gitlab-is-gone

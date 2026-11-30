@@ -13,8 +13,8 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 18 cases in 18 scenario files |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 12 |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 19 cases in 19 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 13 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
 | unit tests | `#[test]` in the crates' `src/` | 159 |
 | integration tests | `#[test]` in the crates' `tests/` | 0 |
@@ -52,6 +52,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `rollup_ignores_accepted_failures` | test | rollup ignores accepted failures |
 | `check` | unit | 8 more in `hlth-lib` | test | |
 | `check` | cli, integration | `formation-live` | live-unverified | hlth's formations adapter live against a pg_auto_failover formation (monitor + two PostgreSQL 18 nodes) in podman — healthy passes |
+| `check` | cli, integration | `gitlab-live` | live-unverified | hlth provider health live against GitLab CE 18.5 in podman — reach and the read-only login (GET /api/v4/user) with a read_api token accepted, a wrong token refused (HTTP 401) |
 | `check` | cli, integration | `login-path-live` | live-unverified | hlth's adapters keycloak, wikijs, pomerium and haproxy live against Keycloak 26, Wiki.js 2, Pomerium and HAProxy 3 in podman — ready, page, entry, port and backends read from the products |
 | `check` | cli, integration | `providers-live` | live-unverified | hlth provider health live against HashiCorp Vault (dev) and a Kubernetes API server (k3s) in podman — reach, TLS against the cluster CA and the read-only login of each |
 | `explain` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |

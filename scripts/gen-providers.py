@@ -129,7 +129,8 @@ P = [
             "scenario providers-live starts HashiCorp Vault 1.20 (dev server) in podman — the token accepted, a wrong one refused (HTTP 403), the server stopped fails on reach")]),
     ("gitlab", "GitLab", "GitLab Inc.", "identity", "", ["workflow"],
      "can AO reach a GitLab and is its token accepted", [], ["gitlab"],
-     [login("gitlab", "GET /api/v4/user with the private token")]),
+     [login("gitlab", "GET /api/v4/user with the private token",
+            "scenario gitlab-live starts GitLab CE 18.5 (Omnibus) in podman — a read_api token of root accepted, a wrong one refused (HTTP 401)")]),
     ("kubernetes", "Kubernetes", "CNCF", "container", "orchestrator", ["workload"],
      "can AO reach a Kubernetes API and is its token accepted", [], ["kubernetes"],
      [login("kubernetes", "GET /api with the bearer token",
@@ -146,6 +147,7 @@ TESTED = {
     "wikijs": ["Wiki.js 2.5 (tested)"],
     "hashicorp-vault": ["HashiCorp Vault 1.20 (tested)"],
     "kubernetes": ["Kubernetes 1.31 — k3s (tested)"],
+    "gitlab": ["GitLab CE 18.5 (tested)"],
 }
 P = [row[:7] + (row[7] + TESTED.get(row[0], []),) + row[8:] for row in P]
 

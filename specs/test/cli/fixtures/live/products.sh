@@ -20,6 +20,8 @@
 #   vault      HashiCorp Vault in dev mode, root token in <dir>/vault.token: vault.port
 #   kubernetes k3s's Kubernetes API server (no agent, no privileges), a static token
 #              in <dir>/kubernetes.token, its CA in <dir>/kubernetes-ca.pem: kubernetes.port
+#   gitlab     GitLab CE 18.5 (Omnibus, no monitoring), a read_api personal access token of
+#              root made by gitlab-rails in <dir>/gitlab.token; gitlab.port (some minutes to start)
 #   pgaf       a pg_auto_failover formation `default` in one container: the monitor and
 #              two PostgreSQL nodes (node1 primary, node2 standby), trust on the loopback
 #              inside; pgaf.port (node1's port, published)
@@ -36,11 +38,12 @@ HAPROXY_IMAGE="${HAPROXY_IMAGE:-docker.io/library/haproxy:3.2}"
 VAULT_IMAGE="${VAULT_IMAGE:-docker.io/hashicorp/vault:1.20}"
 K3S_IMAGE="${K3S_IMAGE:-docker.io/rancher/k3s:v1.31.4-k3s1}"
 PGAF_IMAGE="${PGAF_IMAGE:-localhost/ao-kc-pgaf:18.7-2.2}"
+GITLAB_IMAGE="${GITLAB_IMAGE:-docker.io/gitlab/gitlab-ce:18.5.2-ce.0}"
 
 image_of() {
   case "$1" in
     keycloak) echo "$KEYCLOAK_IMAGE" ;; wikijs) echo "$WIKIJS_IMAGE" ;; pomerium) echo "$POMERIUM_IMAGE" ;;
-    haproxy) echo "$HAPROXY_IMAGE" ;; vault) echo "$VAULT_IMAGE" ;; kubernetes) echo "$K3S_IMAGE" ;; pgaf) echo "$PGAF_IMAGE" ;;
+    haproxy) echo "$HAPROXY_IMAGE" ;; vault) echo "$VAULT_IMAGE" ;; kubernetes) echo "$K3S_IMAGE" ;; pgaf) echo "$PGAF_IMAGE" ;; gitlab) echo "$GITLAB_IMAGE" ;;
     *) echo "products.sh: no product $1" >&2; exit 2 ;;
   esac
 }
@@ -164,6 +167,17 @@ CFG
     echo "$port" > "$dir/kubernetes.port"
     until_ok 120 curl -fsk -H "Authorization: Bearer $tok" "https://127.0.0.1:$port/api" || { echo "the Kubernetes API did not answer" >&2; exit 1; }
     podman cp "$(cat "$dir/kubernetes.container"):/var/lib/rancher/k3s/server/tls/server-ca.crt" "$dir/kubernetes-ca.pem"
+    ;;
+  gitlab)
+    port="$(ports 1)"
+    run "$dir" gitlab -p "127.0.0.1:$port:80" --shm-size 256m \
+      -e GITLAB_OMNIBUS_CONFIG="external_url 'http://127.0.0.1:$port'; nginx['listen_port']=80; prometheus_monitoring['enable']=false; puma['worker_processes']=0; sidekiq['concurrency']=5" "$img"
+    echo "$port" > "$dir/gitlab.port"
+    until_ok 600 curl -fs -o /dev/null "http://127.0.0.1:$port/users/sign_in" || { echo "gitlab did not serve its sign-in page" >&2; exit 1; }
+    tok="glpat-$(head -c 15 /dev/urandom | base64 | tr -d '/+=')"
+    podman exec "$(cat "$dir/gitlab.container")" gitlab-rails runner \
+      "u=User.find_by_username('root'); t=u.personal_access_tokens.create!(name: 'ao-probe', scopes: ['read_api'], expires_at: 2.days.from_now); t.set_token('$tok'); t.save!" > /dev/null
+    printf '%s' "$tok" > "$dir/gitlab.token"; chmod 600 "$dir/gitlab.token"
     ;;
   pgaf)
     port="$(ports 1)"

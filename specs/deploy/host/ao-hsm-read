@@ -1,0 +1,34 @@
+#!/bin/sh
+# ao-hsm-read — THE NODE'S PKCS#11 TOKENS (HSMs), READ ONLY, WITHOUT A PIN.
+#
+# Installed root-owned (0755) as /usr/local/libexec/ao-hsm-read by the node
+# kit (op/ao fleet/nodes/install/hsm-ro.sh), together with the root unit
+# ao-hsm-read.service and its timer, which PUBLISH this program's answer as
+# /run/ao-read/ao-hsm-read.out (0640 root:<the owner's group>). pcscd lets
+# only root or a user of an active session at a card reader (polkit); the
+# readers — hlth's check hsm (the agent runs with NoNewPrivileges) and the
+# hardware-visit check — read the published answer and get no privilege.
+#
+# It changes nothing and takes no arguments: the PKCS#11 module is loaded,
+# every slot and token read in a read-only session that never logs in (no
+# PIN, no try spent). It prints:
+#   ao-hsm-read 1        the format's version
+#   { … }                `aoex-hlth show hsm --output json`: the facts (module,
+#                        slots, tokens with their flags and PIN retry state,
+#                        mechanisms, public objects) and the findings against
+#                        no expectation (the reader judges against its own)
+# The module: AO_HSM_MODULE (a path, or nitrokey | yubihsm | softhsm;
+# default nitrokey = /usr/lib64/pkcs11/opensc-pkcs11.so) — the unit's
+# Environment= when another device is used. The program: AO_HSM_READ_BIN
+# (default /usr/local/bin/aoex-hlth, the family's binary).
+# Exit 0 (the facts say what is wrong); 2 an argument given or the program
+# missing.
+[ $# -eq 0 ] || { echo "ao-hsm-read: takes no arguments" >&2; exit 2; }
+bin="${AO_HSM_READ_BIN:-/usr/local/bin/aoex-hlth}"
+[ -x "$bin" ] || { echo "ao-hsm-read: $bin is missing (the family hlth is not installed)" >&2; exit 2; }
+echo "ao-hsm-read 1"
+"$bin" show hsm --pkcs11-module "${AO_HSM_MODULE:-nitrokey}" --output json
+rc=$?
+# 0 ok, 1 warn, 2 fail are verdicts of the facts, not errors of the reading
+[ "$rc" -le 2 ] || exit "$rc"
+exit 0

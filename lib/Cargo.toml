@@ -19,6 +19,8 @@ fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.36", features = ["fleet"] }
 # THE HTTP LEG (fndn-http): every probe's HTTP request, in-process
 fndn-http = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.36" }
+# THE HSM CHECK: PKCS#11 token facts without a PIN, the PIN retry state, the findings (fndn-pkcs11, cryptoki)
+fndn-pkcs11 = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.36" }
 # the connections as the families find them (prvd_conn::Resolver: family-local, shared, legacy_dirs)
 prvd-conn = { git = "https://github.com/aosymphony/prvd.git", tag = "v1.1.36" }
 serde = { version = "1", features = ["derive"] }

@@ -13,6 +13,9 @@
 //!   prvd, class › subclass › provider), each its own tree and verdict.
 //! - `aoex hlth report [--scope S] [--window 30d] [--json]` — availability,
 //!   failures and MTTR per scope and per service / class (the ledger).
+//! - `aoex hlth show hsm [--pkcs11-module M] [--token-label L] [--key-label K]… [--output text|json]`
+//!   — the node's PKCS#11 tokens (HSMs) read without a PIN, judged when an
+//!   expectation is given (the helper ao-hsm-read publishes it for the agent).
 //! - `aoex hlth serve [--listen ADDR] [--once]` — the agent itself (unit
 //!   ao-hlth): the probe loop and the health+json answers.
 //!
@@ -72,6 +75,49 @@ impl ScopeArg {
             ScopeArg::Provider => Some(Scope::Provider),
         }
     }
+}
+
+/// What `show` writes on stdout.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Output {
+    Text,
+    Json,
+}
+
+/// What `show` reads.
+#[derive(Subcommand)]
+enum ShowWhat {
+    /// The node's PKCS#11 tokens (HSMs, smart cards), read without a PIN, and the findings against an expectation.
+    ///
+    /// Loads the PKCS#11 module (`--pkcs11-module`: a path, or the kind
+    /// `nitrokey` = OpenSC's opensc-pkcs11.so, `yubihsm`, `softhsm`) and
+    /// shows every slot, the token in it (label, manufacturer, model,
+    /// serial, firmware), its user and SO PIN retry state from the token
+    /// flags (ok · count-low: a wrong PIN since the last good login ·
+    /// final-try · locked), its mechanisms and its public objects. A
+    /// read-only session, never logged in: no PIN is asked and no try is
+    /// spent. The findings judge the facts: the module answers, the token
+    /// `--token-label` is there (empty: any), every `--key-label` object is
+    /// on it, the user PIN neither low (warn) nor on its final try or locked
+    /// (fail). The node kit's helper ao-hsm-read runs `show hsm --output
+    /// json` as root and publishes it for the agent's check `hsm` (pcscd
+    /// lets only root or an active session at the reader). Exit 0 ok,
+    /// 1 warn, 2 fail.
+    #[command(after_long_help = "Examples:\n  aoex hlth show hsm\n  aoex hlth show hsm --token-label ao-unseal --key-label ao-openbao-unseal\n  aoex hlth show hsm --pkcs11-module softhsm --output json")]
+    Hsm {
+        /// The PKCS#11 module: a path, or nitrokey (OpenSC) | yubihsm | softhsm.
+        #[arg(long = "pkcs11-module", value_name = "PKCS11_MODULE", default_value = "nitrokey")]
+        pkcs11_module: String,
+        /// The token that must be there, by its label as the module shows it; empty = any initialised token.
+        #[arg(long = "token-label", value_name = "TOKEN_LABEL", default_value = "")]
+        token_label: String,
+        /// An object that must be on the token (its public key or certificate), by label; repeat the flag for more.
+        #[arg(long = "key-label", value_name = "KEY_LABEL")]
+        key_label: Vec<String>,
+        /// What is written on stdout: text | json.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
 }
 
 #[derive(Subcommand)]
@@ -210,6 +256,11 @@ enum Top {
         /// With --once: the health+json answer instead of lines.
         #[arg(long)]
         json: bool,
+    },
+    /// Show a reading of this node, read only: `show hsm` — the PKCS#11 tokens (HSMs).
+    Show {
+        #[command(subcommand)]
+        what: ShowWhat,
     },
     /// Write the man pages (`aoex-hlth.1`, `aoex-hlth-<verb>.1`).
     #[command(hide = true)]
@@ -390,9 +441,65 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             a.run_forever();
             Ok(ExitCode::SUCCESS)
         }
+        Top::Show { what: ShowWhat::Hsm { pkcs11_module, token_label, key_label, output } } => {
+            let module = fndn_pkcs11::module_for(pkcs11_module.trim());
+            let facts = fndn_pkcs11::read(Path::new(&module), fndn_pkcs11::ReadOpts::default());
+            let expect = fndn_pkcs11::Expect { token_label: token_label.trim().to_string(), serial: String::new(), key_labels: key_label.iter().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect() };
+            let shown = hlth_lib::hsm::shown(facts, expect);
+            match output {
+                Output::Json => println!("{}", serde_json::to_string_pretty(&shown).unwrap_or_default()),
+                Output::Text => print!("{}", hsm_text(&shown)),
+            }
+            Ok(ExitCode::from(match shown.status {
+                fndn_pkcs11::Level::Ok => 0,
+                fndn_pkcs11::Level::Warn => 1,
+                fndn_pkcs11::Level::Fail => 2,
+            }))
+        }
         Top::GenMan { out } => gen_man(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
         Top::GenSpecsCli { out } => gen_specs_cli(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
     }
+}
+
+/// `show hsm` as text: the module, each slot and token, the findings.
+fn hsm_text(s: &hlth_lib::hsm::Shown) -> String {
+    let f = &s.facts;
+    let mut o = format!("module {}{}\n", f.module, if f.library.is_empty() { String::new() } else { format!(" ({})", f.library) });
+    if let Some(e) = &f.error {
+        o.push_str(&format!("  not read: {e}\n"));
+    }
+    if f.error.is_none() && f.slots.is_empty() {
+        o.push_str("  no slot (no reader, or pcscd does not see it)\n");
+    }
+    for sl in &f.slots {
+        o.push_str(&format!("slot {}  {}\n", sl.id, if sl.description.is_empty() { "-" } else { &sl.description }));
+        let Some(t) = &sl.token else {
+            o.push_str("  no token\n");
+            continue;
+        };
+        o.push_str(&format!("  token \"{}\"  {} {}  serial {}  firmware {}{}\n", t.label, t.manufacturer, t.model, t.serial, t.firmware, if t.flags.token_initialized { "" } else { "  (not initialised)" }));
+        o.push_str(&format!("  user PIN {}  SO PIN {}{}{}\n", t.user_pin, t.so_pin, if t.flags.login_required { "  login required" } else { "" }, if t.flags.protected_authentication_path { "  PIN pad" } else { "" }));
+        if let Some(m) = &t.mechanisms {
+            o.push_str(&format!("  mechanisms ({}): {}\n", m.len(), m.join(" ")));
+        }
+        if let Some(objs) = &t.objects {
+            if objs.is_empty() {
+                o.push_str("  public objects: none\n");
+            }
+            for ob in objs {
+                o.push_str(&format!("  {} \"{}\"{}{}{}\n", ob.class, ob.label, if ob.key_type.is_empty() { String::new() } else { format!(" {}", ob.key_type) }, ob.bits.map(|b| format!(" {b} bits")).unwrap_or_default(), if ob.id.is_empty() { String::new() } else { format!(" id {}", ob.id) }));
+            }
+        }
+        if let Some(p) = &t.partial {
+            o.push_str(&format!("  partly read: {p}\n"));
+        }
+    }
+    o.push_str("findings\n");
+    for x in &s.findings {
+        o.push_str(&format!("  {:<4} {:<10} {}\n", x.level.word(), x.check, x.text));
+    }
+    o.push_str(&format!("status {}\n", s.status.word()));
+    o
 }
 
 /// The agent's answer, else the state it left (said on stderr).
@@ -853,6 +960,23 @@ mod tests {
         assert_eq!(ans.reason.as_deref(), Some("svc:dead"));
         let st = State::load(&State::path(&roots)).unwrap();
         assert_eq!(st.last_run.len(), 3, "every class ran once");
+    }
+
+    #[test]
+    fn show_hsm_text_names_the_token_its_pin_and_the_findings() {
+        use fndn_pkcs11::{ModuleFacts, ObjectFacts, SlotFacts, TokenFacts, TokenFlags};
+        let fl = TokenFlags { token_initialized: true, user_pin_initialized: true, login_required: true, user_pin_count_low: true, ..Default::default() };
+        let t = TokenFacts { label: "ao-unseal".into(), manufacturer: "www.CardContact.de".into(), model: "PKCS#15 emulated".into(), serial: "DENK0104251".into(), user_pin: fl.user_pin(), so_pin: fl.so_pin(), flags: fl, firmware: "3.6".into(), mechanisms: Some(vec!["CKM_ECDSA".into()]), objects: Some(vec![ObjectFacts { class: "public-key".into(), label: "ao-openbao-unseal".into(), id: "01".into(), key_type: "RSA".into(), bits: Some(3072) }]), partial: None };
+        let f = ModuleFacts { module: "/usr/lib64/pkcs11/opensc-pkcs11.so".into(), library: "OpenSC 0.27".into(), slots: vec![SlotFacts { id: 0, description: "Nitrokey HSM".into(), token_present: true, token: Some(t) }], error: None };
+        let s = hlth_lib::hsm::shown(f, fndn_pkcs11::Expect { token_label: "ao-unseal".into(), serial: String::new(), key_labels: vec!["ao-openbao-unseal".into()] });
+        let text = hsm_text(&s);
+        for want in ["module /usr/lib64/pkcs11/opensc-pkcs11.so (OpenSC 0.27)", "token \"ao-unseal\"  www.CardContact.de PKCS#15 emulated  serial DENK0104251", "user PIN count-low  SO PIN ok  login required", "public-key \"ao-openbao-unseal\" RSA 3072 bits id 01", "warn user-pin", "status warn"] {
+            assert!(text.contains(want), "{want} not in:\n{text}");
+        }
+        // a module that is not there: said, no slot lines, fail
+        let gone = hlth_lib::hsm::shown(ModuleFacts { module: "/x.so".into(), error: Some("the PKCS#11 module /x.so is not there".into()), ..Default::default() }, fndn_pkcs11::Expect::default());
+        let text = hsm_text(&gone);
+        assert!(text.contains("  not read: the PKCS#11 module /x.so is not there") && text.ends_with("status fail\n"), "{text}");
     }
 
     #[test]

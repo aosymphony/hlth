@@ -13,22 +13,22 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 14 cases in 14 scenario files |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 15 cases in 15 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 9 |
-| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
-| unit tests | `#[test]` in the crates' `src/` | 151 |
+| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
+| unit tests | `#[test]` in the crates' `src/` | 155 |
 | integration tests | `#[test]` in the crates' `tests/` | 0 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `aoex-hlth` | 8 | 0 | 0 |
-| `hlth-lib` | 143 | 0 | 0 |
+| `aoex-hlth` | 9 | 0 | 0 |
+| `hlth-lib` | 146 | 0 | 0 |
 
 ## 2. The commands and their tests
 
-7 commands; 5 have every test kind their class requires.
+8 commands; 6 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -40,6 +40,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | cli | `ceph-mon-fs` | asserted | hlth check — ceph-mon-fs on a recorded mount table: build caches on the mon store's file system = warn naming them, moved off = pass, below hlth.ceph-mon.fs-warn-pct = warn LOW, a non-number setting refused with HLTH100… |
 | `check` | cli | `check-probes` | asserted | hlth check — the node, secrets and port probes run once: a dead port fails the answer (exit 2) and is its reason, a loose secret is warn, an absent optional one pass, no secret content in the answer |
 | `check` | cli | `disk-health` | asserted | hlth check --class request — check disk-health through the kit's read-only helper (test mode, stand-in smartctl, multipath and sudo): SMART FAILED, an NVMe critical warning and a failed multipath path fail (exit 2), a m… |
+| `check` | cli | `hsm` | asserted | hlth check --class request — check hsm on the published reading of the kit's helper ao-hsm-read (recorded Nitrokey answers): token, key and PIN ok pass, PIN count low warns (exit 1), PIN locked or no token fail (exit 2)… |
 | `check` | cli | `ib-sm` | asserted | hlth check --class request — check ib-sm through the kit's read-only helper (test mode, stand-in sminfo, sysfs and sudo): a master SM passes, a standby SM or no SM answering fails (exit 2), no active InfiniBand port no… |
 | `check` | cli | `md-mirror` | asserted | hlth check — the md probe on recorded /proc/mdstat: clean = pass, degraded = fail (exit 2), resync = warn, rebuild = fail, scrub = pass, inactive = fail |
 | `check` | cli | `tls-trust` | asserted | hlth check — the certificate check's trust is the system store plus the CA named: the entry's ca_file or the estate's bundle verifies a private chain (pass), another CA does not (fail, code 20 or 21), none named is warn… |
@@ -81,6 +82,8 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 | `serve` | stress | `serve-concurrent` | asserted | hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word |
 | `set policy` | — | — | — | excluded by the test plan |
+| `show hsm` | cli | `hsm` | asserted | hlth check --class request — check hsm on the published reading of the kit's helper ao-hsm-read (recorded Nitrokey answers): token, key and PIN ok pass, PIN count low warns (exit 1), PIN locked or no token fail (exit 2)… |
+| `show hsm` | unit | `aoex-hlth` `show_hsm_text_names_the_token_its_pin_and_the_findings` | test | show hsm text names the token its pin and the findings |
 | `status` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `status` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `status` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |

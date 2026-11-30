@@ -1,0 +1,64 @@
+ao-hsm-read 1
+{
+ "facts": {
+  "module": "/usr/lib64/pkcs11/opensc-pkcs11.so",
+  "library": "OpenSC Project OpenSC smartcard framework 0.27",
+  "slots": [
+   {
+    "id": 0,
+    "description": "Nitrokey Nitrokey HSM (DENK01042510000         ) 00 00",
+    "token_present": true,
+    "token": {
+     "label": "ao-unseal",
+     "manufacturer": "www.CardContact.de",
+     "model": "PKCS#15 emulated",
+     "serial": "DENK0104251",
+     "flags": {
+      "token_initialized": true,
+      "user_pin_initialized": true,
+      "login_required": true,
+      "protected_authentication_path": false,
+      "write_protected": false,
+      "user_pin_count_low": true,
+      "user_pin_final_try": true,
+      "user_pin_locked": true,
+      "user_pin_to_be_changed": false,
+      "so_pin_count_low": false,
+      "so_pin_final_try": false,
+      "so_pin_locked": false
+     },
+     "user_pin": "locked",
+     "so_pin": "ok",
+     "firmware": "3.6",
+     "mechanisms": [
+      "CKM_ECDSA",
+      "CKM_ECDSA_SHA256",
+      "CKM_EC_KEY_PAIR_GEN",
+      "CKM_RSA_PKCS",
+      "CKM_RSA_PKCS_KEY_PAIR_GEN",
+      "CKM_RSA_PKCS_OAEP",
+      "CKM_RSA_PKCS_PSS",
+      "CKM_RSA_X_509",
+      "CKM_SHA256_RSA_PKCS_PSS"
+     ],
+     "objects": [
+      {
+       "class": "public-key",
+       "label": "ao-openbao-unseal",
+       "id": "01",
+       "key_type": "RSA",
+       "bits": 3072
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "expect": {
+  "token_label": "",
+  "serial": "",
+  "key_labels": []
+ },
+ "findings": [],
+ "status": "ok"
+}

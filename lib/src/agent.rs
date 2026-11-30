@@ -198,6 +198,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             if cfg.node_adapter.enabled && cfg.node_adapter.ib_sm {
                 out.extend(crate::ibsm::ib_sm(&cfg.node_adapter.ib_sm_helper, std::path::Path::new(&cfg.node_adapter.readings), std::path::Path::new(&cfg.node_adapter.ib_sm_sysfs), t));
             }
+            if let Some(h) = &cfg.hsm {
+                out.push(crate::hsm::hsm(h, std::path::Path::new(&cfg.node_adapter.readings), t));
+            }
             if let Some(k) = &cfg.keycloak {
                 out.extend(adapters::keycloak(k, t));
             }
@@ -493,6 +496,27 @@ pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateT
             let a = st.merged();
             (a.status.http_code(), a.to_health_json(release))
         }
+        // ONE CHECK of this node by its key (`?key=node:hsm`): its held
+        // status, 200 pass and warn, 503 fail — what a moni rule probes
+        // (contains `"status": "pass"`: warn and fail alert alike)
+        "/health/check" => {
+            let Some(key) = query(full, "key").filter(|k| !k.is_empty()) else {
+                return (400, serde_json::json!({"status": "fail", "output": "?key=<component>:<check> (node:hsm, ceph:quorum, …)"}));
+            };
+            match st.checks.get(&key) {
+                Some((_, c)) => {
+                    let mut v = serde_json::json!({"key": key, "status": c.status.as_str(), "output": c.output, "serviceId": format!("hlth@{}", st.node)});
+                    if let Some(since) = c.since {
+                        v["since"] = serde_json::json!(since.to_rfc3339());
+                    }
+                    if let Some(a) = &c.accepted {
+                        v["accepted"] = serde_json::json!(a.reason);
+                    }
+                    (c.status.http_code(), v)
+                }
+                None => (404, serde_json::json!({"key": key, "status": "fail", "output": format!("no check {key} on this node (not configured, or the agent has not run it yet)")})),
+            }
+        }
         "/health/model" => {
             let scope = match crate::providers::Scope::parse(query(full, "scope").as_deref().unwrap_or("all")) {
                 Ok(s) => s,
@@ -515,7 +539,7 @@ pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateT
             let ledger = st.ledger.as_deref().map(crate::report::read).unwrap_or_default();
             (200, report_answer(&ledger, scope, now - period, now))
         }
-        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/model, /health/report")})),
+        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/check, /health/model, /health/report")})),
     }
 }
 
@@ -732,6 +756,16 @@ mod tests {
         assert!(body["output"].as_str().unwrap().contains("node:disk:/"));
         assert_eq!(respond("/healthz", &st, &t, "r", now).0, 200);
         assert_eq!(respond("/nope", &st, &t, "r", now).0, 404);
+        // one check by its key: the status, 503 on fail, 404 unknown, 400 no key
+        let (cc, cb) = respond("/health/check?key=node:disk:/", &st, &t, "r", now);
+        assert_eq!((cc, cb["status"].as_str(), cb["output"].as_str()), (503, Some("fail"), Some("5 % free")));
+        st.checks.insert("node:hsm".into(), (Cost::Request, Check::new("node", "hsm", Status::Pass, "command", "x").output("token there")));
+        let (cc, cb) = respond("/health/check?key=node:hsm", &st, &t, "r", now);
+        assert_eq!(cc, 200);
+        assert!(serde_json::to_string_pretty(&cb).unwrap().contains("\"status\": \"pass\""), "the moni rule hsm looks for this text: {cb}");
+        assert_eq!(respond("/health/check?key=node:none", &st, &t, "r", now).0, 404);
+        assert_eq!(respond("/health/check", &st, &t, "r", now).0, 400);
+        st.checks.remove("node:hsm");
         st.model = Some(crate::model::derive(&Config::default(), &[], None, None, &[]));
         let (mc, mb) = respond("/health/model", &st, &t, "r", now);
         assert_eq!((mc, mb["rollup"]["estate"]["reason"].as_str()), (503, Some("ao01/node:disk:/")));

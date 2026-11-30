@@ -26,6 +26,9 @@ backups:
 - {store: apps, path: /dat/backup/apps-db, schedule_hours: 24}
 tokens:
 - {name: confluence, url: 'https://example.atlassian.net/wiki/rest/api/space?limit=1', auth: basic, env_file: config/docs/confluence.env, token_var: CONFLUENCE_TOKEN, user_var: CONFLUENCE_USER}
+# the node's PKCS#11 token (OpenBao's auto-unseal on a Nitrokey HSM 2): the
+# published reading of the kit's helper ao-hsm-read (fleet/nodes/install/hsm-ro.sh)
+hsm: {token_label: ao-unseal, key_labels: [ao-openbao-unseal]}
 probes:
 - {kind: port, component: hlth, target: '{node}:7899', check: agent-port, remote: true}
 journeys:

@@ -10,6 +10,7 @@
 //! - [`adapters`] — native signals translated: node, Ceph, pg_auto_failover, Keycloak,
 //!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
 //! - [`blk`] — the node's drives: SMART / NVMe health and multipath paths through the kit's read-only helper
+//! - [`hsm`] — the node's PKCS#11 token (HSM): there, its label and keys, its PIN not low or locked, through the kit's read-only helper
 //! - [`ibsm`] — the InfiniBand subnet manager the node's active InfiniBand ports see, through the kit's read-only helper
 //! - [`reading`] — a root-only reading without privilege for the reader: the node's published readings (/run/ao-read), else root, else `sudo -n`
 //! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
@@ -26,6 +27,7 @@ pub mod adapters;
 pub mod agent;
 pub mod allow;
 pub mod blk;
+pub mod hsm;
 pub mod ibsm;
 pub mod check;
 pub mod config;

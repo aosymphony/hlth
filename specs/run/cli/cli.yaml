@@ -275,6 +275,7 @@ commands:
             - explain
             - report
             - serve
+            - show hsm
           name:
             help: |-
               The policy's name (the next version is written; a set
@@ -337,6 +338,15 @@ commands:
             - config
             - once
             - json
+          show hsm:
+            about: |-
+              The node's PKCS#11 tokens (HSMs, smart cards), read without a
+              PIN, and the findings against an expectation
+            parameters:
+            - pkcs11-module
+            - token-label
+            - key-label
+            - output
           status:
             about: |-
               The health per scope: AO health (estate → offer → service
@@ -345,6 +355,65 @@ commands:
             parameters:
             - url
             - node
+            - json
+  show:
+    about: |-
+      Show a reading of this node, read only: `show hsm` — the
+      PKCS#11 tokens (HSMs)
+    compiled: true
+    commands:
+      hsm:
+        about: |-
+          The node's PKCS#11 tokens (HSMs, smart cards), read without a
+          PIN, and the findings against an expectation
+        about_long: |-
+          The node's PKCS#11 tokens (HSMs, smart cards), read without a
+          PIN, and the findings against an expectation.
+
+          Loads the PKCS#11 module (`--pkcs11-module`: a path, or the kind
+          `nitrokey` = OpenSC's opensc-pkcs11.so, `yubihsm`, `softhsm`)
+          and shows every slot, the token in it (label, manufacturer,
+          model, serial, firmware), its user and SO PIN retry state from
+          the token flags (ok · count-low: a wrong PIN since the last
+          good login · final-try · locked), its mechanisms and its
+          public objects. A read-only session, never logged in: no PIN is
+          asked and no try is spent. The findings judge the facts: the
+          module answers, the token `--token-label` is there (empty: any),
+          every `--key-label` object is on it, the user PIN neither low
+          (warn) nor on its final try or locked (fail). The node kit's
+          helper ao-hsm-read runs `show hsm --output json` as root and
+          publishes it for the agent's check `hsm` (pcscd lets only root
+          or an active session at the reader). Exit 0 ok, 1 warn, 2 fail.
+        parameters:
+          pkcs11-module:
+            help: |-
+              The PKCS#11 module: a path, or nitrokey (OpenSC) |
+              yubihsm | softhsm
+            type: string
+            value: PKCS11_MODULE
+            default: nitrokey
+          token-label:
+            help: |-
+              The token that must be there, by its label as the module
+              shows it; empty = any initialised token
+            type: string
+            value: TOKEN_LABEL
+            default: ''
+          key-label:
+            help: |-
+              An object that must be on the token (its public key or
+              certificate), by label; repeat the flag for more
+            type: string
+            value: KEY_LABEL
+            repeatable: true
+          output:
+            help: |-
+              What is written on stdout: text | json
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
             - json
   status:
     about: |-

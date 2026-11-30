@@ -1,0 +1,77 @@
+# AO workflow — scenario: ceph-live
+#
+# THE CEPH ADAPTER AGAINST A REAL CEPH CLUSTER: Ceph 19 in one rootless
+# podman container of its own network (fixtures/live/products.sh ceph): one
+# monitor, one manager, two OSDs on memstore, removed at the end. hlth.yaml's
+# `ceph` block reads it through its `command` (the ceph CLI run in the
+# container): HEALTH_OK, 1 of 1 monitors in quorum, 2 of 2 OSDs up passes.
+# osd.1 stopped and marked down: the health warns with Ceph's own reason
+# (OSD_DOWN) and the OSDs warn (1 of 2 up). The monitor stopped: no answer
+# from any call — health, quorum and OSDs fail. A LIVE scenario: without
+# podman or the image it says so and SKIPs (77).
+name: ceph-live
+description: |-
+  Scenario: hlth's ceph adapter live against a Ceph 19 cluster (one mon, one mgr, two memstore OSDs) in podman — HEALTH_OK, quorum and OSDs pass; an OSD stopped warns with OSD_DOWN and 1 of 2 up; the monitor stopped fails every call.
+runner: shell
+variables:
+  WORK: ''   # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+kinds: [integration]
+audience: live
+needs:
+  - "podman (rootless)"
+  - "podman image quay.io/ceph/ceph:v19.2.3 (podman pull; not pulled by the scenario)"
+tasks:
+- name: the-cluster-runs
+  command: >-
+    bash "${FIXTURES}/live/products.sh" available ceph || { echo "ceph-live: podman or the image is not here — SKIP"; exit 77; };
+    set -e; L="${WORK}/live"; mkdir -p "${AO_DATA}" "${AO_HOME}/config/hlth";
+    bash "${FIXTURES}/live/products.sh" start ceph "$L";
+    printf '%s\n' 'node: ao01' 'node_adapter: {enabled: false}' 'secrets: {enabled: false}' "ceph: {command: [podman, exec, $(cat "$L/ceph.container"), ceph]}" > "${AO_HOME}/config/hlth/hlth.yaml"
+- name: a-healthy-cluster-passes
+  depends_on: [the-cluster-runs]
+  command: >-
+    set -e;
+    rc=0; aoex hlth check --scope ao --component ceph > "${WORK}/up.txt" 2>&1 || rc=$?; cat "${WORK}/up.txt"; test "$rc" -eq 0;
+    grep -q '^      pass health  HEALTH_OK$' "${WORK}/up.txt";
+    grep -q '^      pass quorum  1 of 1 monitors in quorum' "${WORK}/up.txt";
+    grep -q '^      pass osds  2 of 2 OSDs up, 2 in$' "${WORK}/up.txt"
+- name: an-osd-down
+  depends_on: [a-healthy-cluster-passes]
+  command: >-
+    set -e; L="${WORK}/live";
+    bash "${FIXTURES}/live/products.sh" exec "$L" ceph bash -c 'kill "$(cat /var/run/ceph/osd.1.pid)"; sleep 1; ceph osd down 1 > /dev/null 2>&1 || true';
+    for i in $(seq 30); do h=$(bash "${FIXTURES}/live/products.sh" exec "$L" ceph ceph health 2>/dev/null || true); case "$h" in *OSD_DOWN*|*"osds down"*) break ;; esac; sleep 1; done;
+    rc=0; aoex hlth check --scope ao --component ceph > "${WORK}/osd.txt" 2>&1 || rc=$?; cat "${WORK}/osd.txt"; test "$rc" -eq 1;
+    grep -q '^      warn health  OSD_DOWN: 1 osds down' "${WORK}/osd.txt";
+    grep -q '^      warn osds  1 of 2 OSDs up, 2 in$' "${WORK}/osd.txt";
+    grep -q '^      pass quorum  1 of 1 monitors in quorum' "${WORK}/osd.txt"
+- name: the-monitor-down
+  depends_on: [an-osd-down]
+  command: >-
+    set -e; L="${WORK}/live";
+    bash "${FIXTURES}/live/products.sh" exec "$L" ceph bash -c 'kill "$(cat /var/run/ceph/mon.a.pid)"';
+    sleep 2; rc=0; aoex hlth check --scope ao --component ceph > "${WORK}/mon.txt" 2>&1 || rc=$?; cat "${WORK}/mon.txt"; test "$rc" -eq 2;
+    grep -q '^      fail health  ceph health: no answer' "${WORK}/mon.txt";
+    grep -q '^      fail quorum  no quorum answer' "${WORK}/mon.txt";
+    grep -q '^      fail osds  no OSD answer' "${WORK}/mon.txt"
+- name: the-cluster-is-gone
+  depends_on: [the-monitor-down]
+  command: >-
+    set -e; L="${WORK}/live"; n=$(cat "$L/ceph.container");
+    bash "${FIXTURES}/live/products.sh" stop "$L";
+    test -z "$(podman ps -a --filter "name=^${n}\$" --format '{{.Names}}')"
+edges:
+- from: the-cluster-runs
+  to: a-healthy-cluster-passes
+- from: a-healthy-cluster-passes
+  to: an-osd-down
+- from: an-osd-down
+  to: the-monitor-down
+- from: the-monitor-down
+  to: the-cluster-is-gone

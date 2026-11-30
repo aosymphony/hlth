@@ -8,6 +8,7 @@
 # against a stand-in rather than the real component.
 alerts-to-notifier  single-fake  wf/alerts-to-notifier.yaml
 build-cache-size    single       wf/build-cache-size.yaml
+ceph-live           single       wf/ceph-live.yaml
 ceph-mon-fs         single       wf/ceph-mon-fs.yaml
 check-probes        single       wf/check-probes.yaml
 disk-health         single-fake  wf/disk-health.yaml

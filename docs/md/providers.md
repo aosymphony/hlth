@@ -23,8 +23,9 @@ topic: providers
 
 - Live (`state: live`, the versions marked tested): the scenarios start the real product in rootless podman on the loopback (`specs/test/cli/fixtures/live/products.sh`) and remove it at the end; without podman or an image they SKIP.
 - `keycloak`, `pomerium`, `haproxy`, `wikijs`: scenario `login-path-live` — Keycloak 26.8, Wiki.js 2.5 (its setup finalized), Pomerium 0.33 in front of that Wiki.js, HAProxy 3.2 in front of Keycloak with one dead server; Keycloak stopped fails its readiness and HAProxy's backends.
+- `ceph`: scenario `ceph-live` — a Ceph 19.2 cluster of one monitor, one manager and two OSDs on memstore in one container; an OSD stopped warns with Ceph's reason (OSD_DOWN), the monitor stopped fails every call.
 - `postgresql` (adapter `formations`): scenario `formation-live` — a pg_auto_failover 2.2 formation of a monitor and two PostgreSQL 18 nodes; the standby stopped warns (wait_primary), the monitor stopped warns.
 - `hashicorp-vault`, `kubernetes` (provider health): scenario `providers-live` — HashiCorp Vault 1.20 in dev mode and a Kubernetes 1.31 API server (k3s, no agent); the token accepted, a wrong one refused by the product, TLS read against the cluster's CA, Vault stopped fails on reach.
 - `gitlab` (provider health): scenario `gitlab-live` — GitLab CE 18.5 (Omnibus, some minutes to start), a read_api token of root accepted, a wrong one refused.
 - `katello`: live against a Foreman 5.0.1 + Katello 5.0.1 server ([`orcharhino-health.md`](orcharhino-health.md)).
-- Partial (proven against recorded answers or a stand-in only): `linux` (the drives' SMART / NVMe health, multipath, InfiniBand and md arrays need the hardware), `ceph` (no Ceph cluster runs in a rootless container; the nodes' cluster is not a test target), `servicenow` (SaaS).
+- Partial (proven against recorded answers or a stand-in only): `linux` (the drives' SMART / NVMe health, multipath, InfiniBand and md arrays need the hardware), `servicenow` (SaaS).

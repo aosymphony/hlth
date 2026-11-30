@@ -22,6 +22,9 @@
 #              in <dir>/kubernetes.token, its CA in <dir>/kubernetes-ca.pem: kubernetes.port
 #   gitlab     GitLab CE 18.5 (Omnibus, no monitoring), a read_api personal access token of
 #              root made by gitlab-rails in <dir>/gitlab.token; gitlab.port (some minutes to start)
+#   ceph       a Ceph 19 cluster in one container of its own network: one monitor `a`, one
+#              manager, two OSDs on memstore (no device, no privilege), auth off, size 1 —
+#              HEALTH_OK once up; the daemons' pids in /var/run/ceph/<daemon>.pid inside
 #   pgaf       a pg_auto_failover formation `default` in one container: the monitor and
 #              two PostgreSQL nodes (node1 primary, node2 standby), trust on the loopback
 #              inside; pgaf.port (node1's port, published)
@@ -39,11 +42,12 @@ VAULT_IMAGE="${VAULT_IMAGE:-docker.io/hashicorp/vault:1.20}"
 K3S_IMAGE="${K3S_IMAGE:-docker.io/rancher/k3s:v1.31.4-k3s1}"
 PGAF_IMAGE="${PGAF_IMAGE:-localhost/ao-kc-pgaf:18.7-2.2}"
 GITLAB_IMAGE="${GITLAB_IMAGE:-docker.io/gitlab/gitlab-ce:18.5.2-ce.0}"
+CEPH_IMAGE="${CEPH_IMAGE:-quay.io/ceph/ceph:v19.2.3}"
 
 image_of() {
   case "$1" in
     keycloak) echo "$KEYCLOAK_IMAGE" ;; wikijs) echo "$WIKIJS_IMAGE" ;; pomerium) echo "$POMERIUM_IMAGE" ;;
-    haproxy) echo "$HAPROXY_IMAGE" ;; vault) echo "$VAULT_IMAGE" ;; kubernetes) echo "$K3S_IMAGE" ;; pgaf) echo "$PGAF_IMAGE" ;; gitlab) echo "$GITLAB_IMAGE" ;;
+    haproxy) echo "$HAPROXY_IMAGE" ;; vault) echo "$VAULT_IMAGE" ;; kubernetes) echo "$K3S_IMAGE" ;; pgaf) echo "$PGAF_IMAGE" ;; gitlab) echo "$GITLAB_IMAGE" ;; ceph) echo "$CEPH_IMAGE" ;;
     *) echo "products.sh: no product $1" >&2; exit 2 ;;
   esac
 }
@@ -178,6 +182,54 @@ CFG
     podman exec "$(cat "$dir/gitlab.container")" gitlab-rails runner \
       "u=User.find_by_username('root'); t=u.personal_access_tokens.create!(name: 'ao-probe', scopes: ['read_api'], expires_at: 2.days.from_now); t.set_token('$tok'); t.save!" > /dev/null
     printf '%s' "$tok" > "$dir/gitlab.token"; chmod 600 "$dir/gitlab.token"
+    ;;
+  ceph)
+    cat > "$dir/ceph.sh" <<'SH'
+set -e
+fsid=$(cat /proc/sys/kernel/random/uuid)
+mkdir -p /etc/ceph /var/lib/ceph/mon/ceph-a /var/lib/ceph/mgr/ceph-x /var/log/ceph /var/run/ceph
+cat > /etc/ceph/ceph.conf <<CONF
+[global]
+fsid = $fsid
+mon_host = [v2:127.0.0.1:3300,v1:127.0.0.1:6789]
+public_network = 127.0.0.0/8
+auth_cluster_required = none
+auth_service_required = none
+auth_client_required = none
+auth_allow_insecure_global_id_reclaim = false
+mon_data_avail_warn = 1
+osd_objectstore = memstore
+memstore_device_bytes = 268435456
+osd_pool_default_size = 1
+osd_pool_default_min_size = 1
+mon_allow_pool_size_one = true
+mon_warn_on_pool_no_redundancy = false
+osd_crush_chooseleaf_type = 0
+ms_bind_ipv6 = false
+CONF
+monmaptool --create --addv a '[v2:127.0.0.1:3300,v1:127.0.0.1:6789]' --fsid "$fsid" /tmp/monmap > /dev/null
+ceph-mon --mkfs -i a --monmap /tmp/monmap
+ceph-mon -i a --pid-file /var/run/ceph/mon.a.pid
+for i in $(seq 60); do ceph -s > /dev/null 2>&1 && break; sleep 1; done
+ceph-mgr -i x --pid-file /var/run/ceph/mgr.x.pid
+for n in 0 1; do
+  id=$(ceph osd create)
+  mkdir -p /var/lib/ceph/osd/ceph-$id
+  ceph-osd -i $id --mkfs > /dev/null 2>&1
+  ceph-osd -i $id --pid-file /var/run/ceph/osd.$id.pid
+done
+touch /var/run/ceph/started
+sleep infinity
+SH
+    run "$dir" ceph -v "$dir/ceph.sh:/ceph.sh:ro,Z" --entrypoint bash "$img" /ceph.sh
+    c="$(cat "$dir/ceph.container")"
+    for _ in $(seq 120); do
+      h="$(podman exec "$c" ceph health 2>/dev/null || true)"
+      o="$(podman exec "$c" ceph osd stat 2>/dev/null || true)"
+      [ "$h" = HEALTH_OK ] && podman exec "$c" test -e /var/run/ceph/started && grep -q '2 osds: 2 up' <<<"$o" && break
+      sleep 1
+    done
+    [ "$h" = HEALTH_OK ] || { echo "ceph did not reach HEALTH_OK ($h)" >&2; exit 1; }
     ;;
   pgaf)
     port="$(ports 1)"

@@ -93,7 +93,8 @@ P = [
     ]),
     ("ceph", "Ceph", "the Ceph project", "storage", "object", [],
      "the Ceph cluster under AO — its health, monitor quorum and OSDs", [], [],
-     [adapter("ceph", "`health`, `quorum`, `osds`", "`ceph health`, `ceph quorum_status`, `ceph osd stat`")]),
+     [adapter("ceph", "`health`, `quorum`, `osds`", "`ceph health`, `ceph quorum_status`, `ceph osd stat`",
+             "scenario ceph-live runs a Ceph 19.2 cluster (one monitor, one manager, two memstore OSDs) in podman — HEALTH_OK, an OSD down (OSD_DOWN), the monitor down")]),
     ("postgresql", "PostgreSQL", "PostgreSQL Global Development Group", "database", "relational", [],
      "the PostgreSQL formations AO keeps its state in (pg_auto_failover) — monitor, primary, standbys, pooler", [], [],
      [adapter("formations", "`monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`", "the formation's pg_auto_failover state and the pooler's state",
@@ -140,6 +141,7 @@ P = [
 # the versions a live scenario ran against (marked tested; a part that is not
 # live drops the mark)
 TESTED = {
+    "ceph": ["Ceph 19.2 Squid (tested)"],
     "postgresql": ["PostgreSQL 18.7 with pg_auto_failover 2.2 (tested)"],
     "keycloak": ["Keycloak 26.8 (tested)"],
     "pomerium": ["Pomerium 0.33 (tested)"],

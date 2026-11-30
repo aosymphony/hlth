@@ -1,0 +1,37 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh hlth example show-hsm
+#
+# THE NODE'S PKCS#11 TOKENS, READ ONLY: `show hsm` loads the PKCS#11 module
+# and lists every slot's token — label, serial, flags, the PIN retry state —
+# and whether the named key is there, without a PIN and without changing
+# anything. The default module is p11-kit's trust module, on every RHEL and
+# Debian host: its token `System Trust` (the system's CA store) is a token
+# like an HSM's, read the same way; a node with a Nitrokey names its own
+# module (OpenSC) and the label `ao-unseal`. The findings judge the token as
+# an unseal device: the trust token has no user PIN, so `user-pin` fails
+# (exit 2) — the example asserts the token found. Without the module the
+# example SKIPs.
+name: show-hsm
+kind: atomic
+group: survey
+description: |-
+  The node's PKCS#11 tokens read without a PIN (show hsm --output json): label, serial, flags, PIN retry state — here p11-kit's System Trust token; SKIP without the module.
+runner: shell
+variables:
+  MODULE: '/usr/lib64/pkcs11/p11-kit-trust.so'  # --pkcs11-module: the PKCS#11 module to load
+  TOKEN: 'System Trust'                       # --token-label: the token to look at
+  WORK: ''                                    # the run's scratch (bound by the sandbox)
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+tasks:
+- name: read-the-tokens
+  command: >-
+    test -r "${MODULE}" || { echo "show-hsm: no PKCS#11 module at ${MODULE} — SKIP"; exit 77; };
+    mkdir -p "${WORK}"; rc=0; aoex hlth show hsm --pkcs11-module "${MODULE}" --token-label "${TOKEN}" --output json > "${WORK}/hsm.json" || rc=$?; cat "${WORK}/hsm.json";
+    test "$rc" -le 2 && python3 -c 'import json,sys; f=json.load(open(sys.argv[1]))["facts"]; t=[s["token"] for s in f["slots"] if s.get("token_present") and s["token"]["label"]==sys.argv[2]];
+    assert len(t)==1 and t[0]["flags"]["token_initialized"], f; v=json.load(open(sys.argv[1]));
+    assert [x["level"] for x in v["findings"] if x["check"]=="token"]==["ok"], v["findings"]' "${WORK}/hsm.json" "${TOKEN}"

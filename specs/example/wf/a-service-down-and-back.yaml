@@ -1,0 +1,65 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh hlth example a-service-down-and-back
+#
+# THE HEALTH OF ONE SERVICE, FROM A FAIL TO ITS REPORT: a scratch estate
+# whose hlth.yaml probes one port. `check` probes it now (nothing written):
+# nobody listens, it fails. `serve --once` is one round of the agent: the
+# fail is held in its state and its ledger. `status` shows the estate, from
+# the state file when no agent answers at --url; `explain` walks the fail
+# down to its probe. A listener comes up; the next rounds recover; `report`
+# counts one failure and its time to repair.
+name: a-service-down-and-back
+kind: complex
+group: survey
+description: |-
+  One probed port in a scratch estate: check fails it now, serve --once holds it, status shows the estate, explain walks the fail to its probe; a listener comes up, the next rounds recover and report counts one failure with its MTTR.
+runner: shell
+variables:
+  WORK: ''        # the run's scratch (bound by the sandbox)
+  WINDOW: '1d'    # --window: the report's period
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+tasks:
+- name: a-scratch-estate
+  # one port probe; no agent at --url (port 9): the commands read the state file
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth"; port=$(aoex util acquire port); echo "$port" > "${WORK}/port";
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n' "$port" > "${AO_HOME}/config/hlth/hlth.yaml"
+- name: check-now
+  depends_on: [a-scratch-estate]
+  # exit 2: the port does not answer; nothing is written
+  command: >-
+    rc=0; aoex hlth check --scope ao > "${WORK}/check.txt" || rc=$?; cat "${WORK}/check.txt";
+    test "$rc" -eq 2 && grep -q '^      fail up  ' "${WORK}/check.txt" && test ! -e "${AO_DATA}/hlth/state.json"
+- name: one-round-of-the-agent
+  depends_on: [check-now]
+  command: >-
+    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2 && test -s "${AO_DATA}/hlth/state.json"
+- name: status-and-explain
+  depends_on: [one-round-of-the-agent]
+  command: >-
+    set -e; rc=0; aoex hlth status --scope ao --url http://127.0.0.1:9 > "${WORK}/status.txt" 2> /dev/null || rc=$?; cat "${WORK}/status.txt"; test "$rc" -eq 2;
+    aoex hlth explain --scope ao --check svc --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null; cat "${WORK}/explain.txt";
+    grep -q 'probe: port 127.0.0.1:' "${WORK}/explain.txt"
+- name: back-and-reported
+  depends_on: [status-and-explain]
+  # a listener on the port; three rounds recover the check; the report counts the failure
+  command: >-
+    set -e; PORT="$(cat "${WORK}/port")" python3 -c 'import http.server,os; http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler).serve_forever()' & s=$!;
+    trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
+    for i in 1 2 3; do aoex hlth serve --once > /dev/null || true; sleep 1; done;
+    aoex hlth report --scope ao --window "${WINDOW}" --url http://127.0.0.1:9 > "${WORK}/report.txt" 2> /dev/null; cat "${WORK}/report.txt";
+    grep -qE '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s' "${WORK}/report.txt"
+edges:
+- from: a-scratch-estate
+  to: check-now
+- from: check-now
+  to: one-round-of-the-agent
+- from: one-round-of-the-agent
+  to: status-and-explain
+- from: status-and-explain
+  to: back-and-reported

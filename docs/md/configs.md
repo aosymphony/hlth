@@ -61,7 +61,7 @@ topic: configs
 
 | Setting | Default | What it does |
 |---|---|---|
-| `hlth.node.failed-units.ignore` (`AO_HLTH_FAILED_UNITS_IGNORE`) | `none` | failed units that are not AO's concern, separated by commas or blanks, `*` `?` glob: no check `failed-unit:<unit>`, only named in `failed-units`; `none` = every failed unit reported |
+| `hlth.node.failed-units.ignore` (`AO_HLTH_NODE_FAILED_UNITS_IGNORE`) | `none` | failed units that are not AO's concern, separated by commas or blanks, `*` `?` glob: no check `failed-unit:<unit>`, only named in `failed-units`; `none` = every failed unit reported |
 | `hlth.tls.ca-bundle` (`AO_HLTH_TLS_CA_BUNDLE`) | empty | the estate's CA certificates (one PEM file, absolute path), trusted by every certificate check, provider tls check and provider login call beside the system's store and the entry's `ca_file` |
 
 - The ignore list and the allow-list differ: an accepted unit stays visible with its reason, owner and review date; an ignored one is dropped. The shipped allow-list already accepts `pmlogger_farm.service` and `yggdrasil.service`.

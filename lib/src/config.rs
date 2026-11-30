@@ -158,42 +158,71 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_DISK_FAIL_PCT", "hlth.disk.fail-pct"),
     ("AO_HLTH_INODE_WARN_PCT", "hlth.inode.warn-pct"),
     ("AO_HLTH_INODE_FAIL_PCT", "hlth.inode.fail-pct"),
-    ("AO_HLTH_MEM_WARN_PCT", "hlth.memory.warn-pct"),
-    ("AO_HLTH_MEM_FAIL_PCT", "hlth.memory.fail-pct"),
+    ("AO_HLTH_MEMORY_WARN_PCT", "hlth.memory.warn-pct"),
+    ("AO_HLTH_MEMORY_FAIL_PCT", "hlth.memory.fail-pct"),
     ("AO_HLTH_LOAD_WARN", "hlth.load.warn"),
     ("AO_HLTH_LOAD_FAIL", "hlth.load.fail"),
     ("AO_HLTH_CLOCK_WARN_MS", "hlth.clock.warn-ms"),
     ("AO_HLTH_CLOCK_FAIL_MS", "hlth.clock.fail-ms"),
-    ("AO_HLTH_CERT_WARN_DAYS", "hlth.certificate.warn-days"),
-    ("AO_HLTH_CERT_FAIL_DAYS", "hlth.certificate.fail-days"),
+    ("AO_HLTH_CERTIFICATE_WARN_DAYS", "hlth.certificate.warn-days"),
+    ("AO_HLTH_CERTIFICATE_FAIL_DAYS", "hlth.certificate.fail-days"),
     ("AO_HLTH_TOKEN_WARN_DAYS", "hlth.token.warn-days"),
-    ("AO_HLTH_BACKUP_GRACE_H", "hlth.backup.grace-hours"),
-    ("AO_HLTH_BACKUP_FAIL_H", "hlth.backup.fail-hours"),
-    ("AO_HLTH_CERTSYNC_WARN_MIN", "hlth.certsync.warn-minutes"),
+    ("AO_HLTH_BACKUP_GRACE_HOURS", "hlth.backup.grace-hours"),
+    ("AO_HLTH_BACKUP_FAIL_HOURS", "hlth.backup.fail-hours"),
+    ("AO_HLTH_CERTSYNC_WARN_MINUTES", "hlth.certsync.warn-minutes"),
     ("AO_HLTH_UNIT_RESTART_WARN", "hlth.unit.restart-warn"),
     ("AO_HLTH_HOLD_FAIL", "hlth.hold.fail"),
     ("AO_HLTH_HOLD_RECOVER", "hlth.hold.recover"),
-    ("AO_HLTH_SILENT_INTERVALS", "hlth.peer.silent-intervals"),
-    ("AO_HLTH_INTERVAL_CHEAP_S", "hlth.interval.cheap-seconds"),
-    ("AO_HLTH_INTERVAL_REQUEST_S", "hlth.interval.request-seconds"),
-    ("AO_HLTH_INTERVAL_HOURLY_S", "hlth.interval.hourly-seconds"),
-    ("AO_HLTH_PROBE_TIMEOUT_S", "hlth.probe.timeout-seconds"),
-    ("AO_HLTH_FM_TASK_RUNNING_WARN_H", "hlth.foreman.task-running-warn-hours"),
-    ("AO_HLTH_FM_TASK_PAUSED_FAIL", "hlth.foreman.task-paused-fail"),
-    ("AO_HLTH_FM_TASK_ERRORS_WARN", "hlth.foreman.task-errors-warn"),
-    ("AO_HLTH_FM_TASK_ERRORS_FAIL", "hlth.foreman.task-errors-fail"),
-    ("AO_HLTH_FM_MANIFEST_WARN_DAYS", "hlth.foreman.manifest-warn-days"),
-    ("AO_HLTH_FM_MANIFEST_FAIL_DAYS", "hlth.foreman.manifest-fail-days"),
-    ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "hlth.foreman.capsule-sync-warn-hours"),
-    ("AO_HLTH_BLK_WEAR_WARN_PCT", "hlth.disk-health.wear-warn-pct"),
-    ("AO_HLTH_BLK_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
+    ("AO_HLTH_PEER_SILENT_INTERVALS", "hlth.peer.silent-intervals"),
+    ("AO_HLTH_INTERVAL_CHEAP_SECONDS", "hlth.interval.cheap-seconds"),
+    ("AO_HLTH_INTERVAL_REQUEST_SECONDS", "hlth.interval.request-seconds"),
+    ("AO_HLTH_INTERVAL_HOURLY_SECONDS", "hlth.interval.hourly-seconds"),
+    ("AO_HLTH_PROBE_TIMEOUT_SECONDS", "hlth.probe.timeout-seconds"),
+    ("AO_HLTH_FOREMAN_TASK_RUNNING_WARN_HOURS", "hlth.foreman.task-running-warn-hours"),
+    ("AO_HLTH_FOREMAN_TASK_PAUSED_FAIL", "hlth.foreman.task-paused-fail"),
+    ("AO_HLTH_FOREMAN_TASK_ERRORS_WARN", "hlth.foreman.task-errors-warn"),
+    ("AO_HLTH_FOREMAN_TASK_ERRORS_FAIL", "hlth.foreman.task-errors-fail"),
+    ("AO_HLTH_FOREMAN_MANIFEST_WARN_DAYS", "hlth.foreman.manifest-warn-days"),
+    ("AO_HLTH_FOREMAN_MANIFEST_FAIL_DAYS", "hlth.foreman.manifest-fail-days"),
+    ("AO_HLTH_FOREMAN_CAPSULE_SYNC_WARN_HOURS", "hlth.foreman.capsule-sync-warn-hours"),
+    ("AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT", "hlth.disk-health.wear-warn-pct"),
+    ("AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
     ("AO_HLTH_CEPH_MON_FS_WARN_PCT", "hlth.ceph-mon.fs-warn-pct"),
-    ("AO_HLTH_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
+    ("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
     ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
 ];
 
 /// The settings whose value is text, not a number.
-pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_FAILED_UNITS_IGNORE", "AO_HLTH_TLS_CA_BUNDLE"];
+/// THE RENAMED THRESHOLD VARIABLES: (former name, variable, release that
+/// refuses the former name) — the catalogue's `env_legacy`, a unit test keeps
+/// them equal. The variable wins; the former name is read with a warning
+/// until its release (`aoex cfgs migrate envs` renames it in hlth.env).
+pub const FORMER: &[(&str, &str, &str)] = &[
+    ("AO_HLTH_BACKUP_FAIL_H", "AO_HLTH_BACKUP_FAIL_HOURS", "v1.1.39"),
+    ("AO_HLTH_BACKUP_GRACE_H", "AO_HLTH_BACKUP_GRACE_HOURS", "v1.1.39"),
+    ("AO_HLTH_CERT_FAIL_DAYS", "AO_HLTH_CERTIFICATE_FAIL_DAYS", "v1.1.39"),
+    ("AO_HLTH_CERT_WARN_DAYS", "AO_HLTH_CERTIFICATE_WARN_DAYS", "v1.1.39"),
+    ("AO_HLTH_CERTSYNC_WARN_MIN", "AO_HLTH_CERTSYNC_WARN_MINUTES", "v1.1.39"),
+    ("AO_HLTH_BLK_WEAR_FAIL_PCT", "AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT", "v1.1.39"),
+    ("AO_HLTH_BLK_WEAR_WARN_PCT", "AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT", "v1.1.39"),
+    ("AO_HLTH_FM_CAPSULE_SYNC_WARN_H", "AO_HLTH_FOREMAN_CAPSULE_SYNC_WARN_HOURS", "v1.1.39"),
+    ("AO_HLTH_FM_MANIFEST_FAIL_DAYS", "AO_HLTH_FOREMAN_MANIFEST_FAIL_DAYS", "v1.1.39"),
+    ("AO_HLTH_FM_MANIFEST_WARN_DAYS", "AO_HLTH_FOREMAN_MANIFEST_WARN_DAYS", "v1.1.39"),
+    ("AO_HLTH_FM_TASK_ERRORS_FAIL", "AO_HLTH_FOREMAN_TASK_ERRORS_FAIL", "v1.1.39"),
+    ("AO_HLTH_FM_TASK_ERRORS_WARN", "AO_HLTH_FOREMAN_TASK_ERRORS_WARN", "v1.1.39"),
+    ("AO_HLTH_FM_TASK_PAUSED_FAIL", "AO_HLTH_FOREMAN_TASK_PAUSED_FAIL", "v1.1.39"),
+    ("AO_HLTH_FM_TASK_RUNNING_WARN_H", "AO_HLTH_FOREMAN_TASK_RUNNING_WARN_HOURS", "v1.1.39"),
+    ("AO_HLTH_INTERVAL_CHEAP_S", "AO_HLTH_INTERVAL_CHEAP_SECONDS", "v1.1.39"),
+    ("AO_HLTH_INTERVAL_HOURLY_S", "AO_HLTH_INTERVAL_HOURLY_SECONDS", "v1.1.39"),
+    ("AO_HLTH_INTERVAL_REQUEST_S", "AO_HLTH_INTERVAL_REQUEST_SECONDS", "v1.1.39"),
+    ("AO_HLTH_MEM_FAIL_PCT", "AO_HLTH_MEMORY_FAIL_PCT", "v1.1.39"),
+    ("AO_HLTH_MEM_WARN_PCT", "AO_HLTH_MEMORY_WARN_PCT", "v1.1.39"),
+    ("AO_HLTH_FAILED_UNITS_IGNORE", "AO_HLTH_NODE_FAILED_UNITS_IGNORE", "v1.1.39"),
+    ("AO_HLTH_SILENT_INTERVALS", "AO_HLTH_PEER_SILENT_INTERVALS", "v1.1.39"),
+    ("AO_HLTH_PROBE_TIMEOUT_S", "AO_HLTH_PROBE_TIMEOUT_SECONDS", "v1.1.39"),
+];
+
+pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_TLS_CA_BUNDLE"];
 
 /// A list setting's value: names separated by commas or blanks.
 pub fn split_list(raw: &str) -> Vec<String> {
@@ -210,7 +239,7 @@ impl Thresholds {
         for (name, _) in SETTINGS {
             let Some(raw) = pairs.get(*name).map(|v| v.trim()).filter(|v| !v.is_empty()) else { continue };
             match *name {
-                "AO_HLTH_FAILED_UNITS_IGNORE" => {
+                "AO_HLTH_NODE_FAILED_UNITS_IGNORE" => {
                     // `none` (the catalogue's default: a text setting is never empty) = no unit ignored
                     t.failed_units_ignore = if raw.eq_ignore_ascii_case("none") { Vec::new() } else { split_list(raw) };
                     continue;
@@ -234,35 +263,35 @@ impl Thresholds {
                 "AO_HLTH_DISK_FAIL_PCT" => t.disk_fail_pct = num,
                 "AO_HLTH_INODE_WARN_PCT" => t.inode_warn_pct = num,
                 "AO_HLTH_INODE_FAIL_PCT" => t.inode_fail_pct = num,
-                "AO_HLTH_MEM_WARN_PCT" => t.mem_warn_pct = num,
-                "AO_HLTH_MEM_FAIL_PCT" => t.mem_fail_pct = num,
+                "AO_HLTH_MEMORY_WARN_PCT" => t.mem_warn_pct = num,
+                "AO_HLTH_MEMORY_FAIL_PCT" => t.mem_fail_pct = num,
                 "AO_HLTH_LOAD_WARN" => t.load_warn = num,
                 "AO_HLTH_LOAD_FAIL" => t.load_fail = num,
                 "AO_HLTH_CLOCK_WARN_MS" => t.clock_warn_ms = num,
                 "AO_HLTH_CLOCK_FAIL_MS" => t.clock_fail_ms = num,
-                "AO_HLTH_CERT_WARN_DAYS" => t.cert_warn_days = num,
-                "AO_HLTH_CERT_FAIL_DAYS" => t.cert_fail_days = num,
+                "AO_HLTH_CERTIFICATE_WARN_DAYS" => t.cert_warn_days = num,
+                "AO_HLTH_CERTIFICATE_FAIL_DAYS" => t.cert_fail_days = num,
                 "AO_HLTH_TOKEN_WARN_DAYS" => t.token_warn_days = num,
-                "AO_HLTH_BACKUP_GRACE_H" => t.backup_grace_h = num,
-                "AO_HLTH_BACKUP_FAIL_H" => t.backup_fail_h = num,
-                "AO_HLTH_CERTSYNC_WARN_MIN" => t.certsync_warn_min = num,
+                "AO_HLTH_BACKUP_GRACE_HOURS" => t.backup_grace_h = num,
+                "AO_HLTH_BACKUP_FAIL_HOURS" => t.backup_fail_h = num,
+                "AO_HLTH_CERTSYNC_WARN_MINUTES" => t.certsync_warn_min = num,
                 "AO_HLTH_UNIT_RESTART_WARN" => t.unit_restart_warn = int()?,
                 "AO_HLTH_HOLD_FAIL" => t.hold_fail = int()?.max(1) as u32,
                 "AO_HLTH_HOLD_RECOVER" => t.hold_recover = int()?.max(1) as u32,
-                "AO_HLTH_SILENT_INTERVALS" => t.silent_intervals = int()?.max(1) as u32,
-                "AO_HLTH_INTERVAL_CHEAP_S" => t.interval_cheap_s = int()?.max(1),
-                "AO_HLTH_INTERVAL_REQUEST_S" => t.interval_request_s = int()?.max(1),
-                "AO_HLTH_INTERVAL_HOURLY_S" => t.interval_hourly_s = int()?.max(1),
-                "AO_HLTH_PROBE_TIMEOUT_S" => t.probe_timeout_s = int()?.max(1),
-                "AO_HLTH_FM_TASK_RUNNING_WARN_H" => t.fm_task_running_warn_h = num,
-                "AO_HLTH_FM_TASK_PAUSED_FAIL" => t.fm_task_paused_fail = int()?.max(1),
-                "AO_HLTH_FM_TASK_ERRORS_WARN" => t.fm_task_errors_warn = int()?.max(1),
-                "AO_HLTH_FM_TASK_ERRORS_FAIL" => t.fm_task_errors_fail = int()?.max(1),
-                "AO_HLTH_FM_MANIFEST_WARN_DAYS" => t.fm_manifest_warn_days = num,
-                "AO_HLTH_FM_MANIFEST_FAIL_DAYS" => t.fm_manifest_fail_days = num,
-                "AO_HLTH_FM_CAPSULE_SYNC_WARN_H" => t.fm_capsule_sync_warn_h = num,
-                "AO_HLTH_BLK_WEAR_WARN_PCT" => t.blk_wear_warn_pct = num,
-                "AO_HLTH_BLK_WEAR_FAIL_PCT" => t.blk_wear_fail_pct = num,
+                "AO_HLTH_PEER_SILENT_INTERVALS" => t.silent_intervals = int()?.max(1) as u32,
+                "AO_HLTH_INTERVAL_CHEAP_SECONDS" => t.interval_cheap_s = int()?.max(1),
+                "AO_HLTH_INTERVAL_REQUEST_SECONDS" => t.interval_request_s = int()?.max(1),
+                "AO_HLTH_INTERVAL_HOURLY_SECONDS" => t.interval_hourly_s = int()?.max(1),
+                "AO_HLTH_PROBE_TIMEOUT_SECONDS" => t.probe_timeout_s = int()?.max(1),
+                "AO_HLTH_FOREMAN_TASK_RUNNING_WARN_HOURS" => t.fm_task_running_warn_h = num,
+                "AO_HLTH_FOREMAN_TASK_PAUSED_FAIL" => t.fm_task_paused_fail = int()?.max(1),
+                "AO_HLTH_FOREMAN_TASK_ERRORS_WARN" => t.fm_task_errors_warn = int()?.max(1),
+                "AO_HLTH_FOREMAN_TASK_ERRORS_FAIL" => t.fm_task_errors_fail = int()?.max(1),
+                "AO_HLTH_FOREMAN_MANIFEST_WARN_DAYS" => t.fm_manifest_warn_days = num,
+                "AO_HLTH_FOREMAN_MANIFEST_FAIL_DAYS" => t.fm_manifest_fail_days = num,
+                "AO_HLTH_FOREMAN_CAPSULE_SYNC_WARN_HOURS" => t.fm_capsule_sync_warn_h = num,
+                "AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT" => t.blk_wear_warn_pct = num,
+                "AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT" => t.blk_wear_fail_pct = num,
                 "AO_HLTH_CEPH_MON_FS_WARN_PCT" => t.ceph_mon_fs_warn_pct = num,
                 _ => {}
             }
@@ -285,15 +314,24 @@ impl Thresholds {
     }
 
     /// The estate's thresholds: `$AO_HOME/config/hlth/hlth.env`, the process
-    /// environment over it.
+    /// environment over it; a renamed variable ([`FORMER`]) under its former
+    /// name only while it lasts, with a warning.
     pub fn load(ao_home: &Path) -> Result<Thresholds, String> {
-        let mut pairs = read_env_file(&ao_home.join("config/hlth/hlth.env"));
+        let file = read_env_file(&ao_home.join("config/hlth/hlth.env"));
+        Thresholds::from_pairs(&Self::pairs_from(&file, &|k| std::env::var(k).ok()))
+    }
+
+    /// The settings' pairs: each variable from the environment (`env`), else
+    /// the file; a renamed one under its former name after both.
+    pub fn pairs_from(file: &BTreeMap<String, String>, env: &dyn Fn(&str) -> Option<String>) -> BTreeMap<String, String> {
+        let get = |k: &str| env(k).or_else(|| file.get(k).cloned());
+        let mut pairs = BTreeMap::new();
         for (name, _) in SETTINGS {
-            if let Ok(v) = std::env::var(name) {
+            if let Some(v) = fndn_prim::envname::lookup_in(FORMER, get, name) {
                 pairs.insert(name.to_string(), v);
             }
         }
-        Thresholds::from_pairs(&pairs)
+        pairs
     }
 }
 
@@ -827,11 +865,11 @@ mod tests {
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_HOLD_FAIL", "1.5")])).unwrap_err().contains("whole"));
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_DISK_FAIL_PCT", "30")])).unwrap_err().contains("disk"));
         // the text settings: a list, an absolute path
-        let t = Thresholds::from_pairs(&pairs(&[("AO_HLTH_FAILED_UNITS_IGNORE", "yggdrasil.service, pmlogger_farm.service ao-lab-*"), ("AO_HLTH_TLS_CA_BUNDLE", "/etc/ao/ca.pem")])).unwrap();
+        let t = Thresholds::from_pairs(&pairs(&[("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "yggdrasil.service, pmlogger_farm.service ao-lab-*"), ("AO_HLTH_TLS_CA_BUNDLE", "/etc/ao/ca.pem")])).unwrap();
         assert_eq!(t.failed_units_ignore, ["yggdrasil.service", "pmlogger_farm.service", "ao-lab-*"]);
         assert_eq!(t.tls_ca_bundle, "/etc/ao/ca.pem");
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_TLS_CA_BUNDLE", "ca.pem")])).unwrap_err().contains("absolute"));
-        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_FAILED_UNITS_IGNORE", "none")])).unwrap().failed_units_ignore.is_empty());
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "none")])).unwrap().failed_units_ignore.is_empty());
     }
 
     #[test]
@@ -880,6 +918,33 @@ mod tests {
             })
             .collect();
         assert_eq!(Thresholds::from_pairs(&pairs).unwrap(), Thresholds::default());
+    }
+
+    #[test]
+    fn a_former_variable_is_read_until_its_release() {
+        let file: BTreeMap<String, String> = [("AO_HLTH_MEM_WARN_PCT", "15"), ("AO_HLTH_MEMORY_FAIL_PCT", "6"), ("AO_HLTH_MEM_FAIL_PCT", "1")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let env = |k: &str| (k == "AO_HLTH_SILENT_INTERVALS").then(|| "4".to_string());
+        let p = Thresholds::pairs_from(&file, &env);
+        assert_eq!(p.get("AO_HLTH_MEMORY_WARN_PCT").map(String::as_str), Some("15"), "the former name, nothing else set");
+        assert_eq!(p.get("AO_HLTH_MEMORY_FAIL_PCT").map(String::as_str), Some("6"), "the variable wins over its former name");
+        assert_eq!(p.get("AO_HLTH_PEER_SILENT_INTERVALS").map(String::as_str), Some("4"));
+        assert!(!p.contains_key("AO_HLTH_MEM_WARN_PCT"));
+    }
+
+    #[test]
+    fn the_former_names_are_the_catalogue() {
+        let cat: serde_yaml::Value = serde_yaml::from_str(include_str!("../../specs/configs/settings.yaml")).unwrap();
+        let mut want: Vec<(String, String, String)> = cat["settings"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter(|s| s["env_legacy"].is_mapping())
+            .map(|s| (s["env_legacy"]["name"].as_str().unwrap().to_string(), s["env"].as_str().unwrap().to_string(), s["env_legacy"]["until"].as_str().unwrap().to_string()))
+            .collect();
+        let mut have: Vec<(String, String, String)> = FORMER.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
+        want.sort();
+        have.sort();
+        assert_eq!(have, want);
     }
 
     #[test]

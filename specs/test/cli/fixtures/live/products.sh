@@ -10,7 +10,8 @@
 #   products.sh exec <dir> <product> <cmd>…   run a command in that product's container
 #
 # Products and what <dir> receives:
-#   keycloak   Keycloak 26 (start-dev, health on):  keycloak.http  keycloak.mgmt (ports)
+#   keycloak   Keycloak 26 (start-dev, health on), an account `probe` of the master realm with
+#              its password in <dir>/keycloak.password (0600):  keycloak.http  keycloak.mgmt (ports)
 #   wikijs     Wiki.js 2 on SQLite, its setup finalized (an admin made): wikijs.port
 #   pomerium   Pomerium in front of the Wiki.js of <dir> (start wikijs first; a public
 #              route, a route behind the login): pomerium.port
@@ -82,9 +83,15 @@ start)
   case "$p" in
   keycloak)
     read -r http mgmt <<<"$(ports 2)"
-    run "$dir" keycloak -p "127.0.0.1:$http:8080" -p "127.0.0.1:$mgmt:9000" "$img" start-dev --health-enabled=true
+    # an account that can log in (the master realm's first one), its password made here
+    ( umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$dir/keycloak.password" )
+    run "$dir" keycloak -p "127.0.0.1:$http:8080" -p "127.0.0.1:$mgmt:9000" -e KC_BOOTSTRAP_ADMIN_USERNAME=probe -e KC_BOOTSTRAP_ADMIN_PASSWORD="$(cat "$dir/keycloak.password")" "$img" start-dev --health-enabled=true
     echo "$http" > "$dir/keycloak.http"; echo "$mgmt" > "$dir/keycloak.mgmt"
     until_ok 120 curl -fs "http://127.0.0.1:$mgmt/health/ready" || { echo "keycloak did not become ready" >&2; exit 1; }
+    # plain http from outside the container: the master realm asks for HTTPS there by default
+    podman exec -e PW="$(cat "$dir/keycloak.password")" "$(cat "$dir/keycloak.container")" sh -c \
+      'c=/tmp/kcadm.config; /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user probe --password "$PW" --config $c > /dev/null 2>&1 && /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE --config $c; r=$?; rm -f $c; exit $r' \
+      || { echo "keycloak: the master realm did not take sslRequired=NONE" >&2; exit 1; }
     ;;
   wikijs)
     port="$(ports 1)"

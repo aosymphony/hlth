@@ -19,6 +19,8 @@ fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.38", features = ["fleet"] }
 # THE HTTP LEG (fndn-http): every probe's HTTP request, in-process
 fndn-http = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.38" }
+# THE TLS LEG (fndn-tls): the chain an endpoint presents, read in one handshake (the certificate probe)
+fndn-tls = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.38" }
 # THE HSM CHECK: PKCS#11 token facts without a PIN, the PIN retry state, the findings (fndn-pkcs11, cryptoki)
 fndn-pkcs11 = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.38" }
 # the connections as the families find them (prvd_conn::Resolver: family-local, shared, legacy_dirs)
@@ -33,4 +35,6 @@ command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.38"
 
 [dev-dependencies]
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.38", features = ["fixtures"] }
+# an OpenSSL s_server on loopback and a throw-away PKI: the certificate probe's handshake, proven
+fndn-tls = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.38", features = ["testkit"] }
 tempfile = "3"

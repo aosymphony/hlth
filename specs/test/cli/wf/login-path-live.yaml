@@ -8,13 +8,17 @@
 # /health/ready, a Wiki.js page directly and through Pomerium's public route,
 # Pomerium's entry, HAProxy's entry port and its stats CSV — one of its two
 # servers is a dead port, so the backends warn (1 of 2 servers not up).
+# THE LOGIN JOURNEY walks against that Keycloak: the entry is its
+# authorization endpoint (the account console's client), the journey follows
+# the redirects, sends the login form with the cookies Keycloak set and
+# ends on the console's page — a wrong password is Keycloak's refusal, named.
 # Keycloak stopped: its readiness fails, HAProxy's health check marks the
 # server down and the backends fail (2 of 2 not up), the verdict fails; the
 # Wiki.js pages still pass. A LIVE scenario: without podman or an
 # image it says so and SKIPs (77).
 name: login-path-live
 description: |-
-  Scenario: hlth's adapters keycloak, wikijs, pomerium and haproxy live against Keycloak 26, Wiki.js 2, Pomerium and HAProxy 3 in podman — ready, page, entry, port and backends read from the products; Keycloak stopped fails its readiness and HAProxy's backends while the Wiki.js pages still pass.
+  Scenario: hlth's adapters keycloak, wikijs, pomerium and haproxy live against Keycloak 26, Wiki.js 2, Pomerium and HAProxy 3 in podman — ready, page, entry, port and backends read from the products; the login journey logs the account probe in at that Keycloak (redirects followed, its cookies kept) and names its refusal of a wrong password; Keycloak stopped fails its readiness and HAProxy's backends while the Wiki.js pages still pass.
 runner: shell
 variables:
   WORK: ''   # the scratch. Required.
@@ -58,8 +62,24 @@ tasks:
     aoex hlth check --scope ao --component haproxy --json > "${WORK}/hap.json" 2> /dev/null || true;
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=[x for k,x in v["checks"].items() if k.endswith("haproxy:backends")];
     assert len(c)==1 and c[0][0]["status"]=="warn" and c[0][0]["observedValue"]==1, c' "${WORK}/hap.json"
-- name: keycloak-stopped
+- name: the-login-journey
   depends_on: [the-adapters-read-them]
+  command: >-
+    set -e; L="${WORK}/live"; kc="http://127.0.0.1:$(cat "$L/keycloak.http")"; y="${AO_HOME}/config/hlth/hlth.yaml";
+    cp "$y" "${WORK}/hlth.yaml.adapters";
+    echo "journeys: {login: {enabled: true, account: probe, expect: '<title>', url: '$kc/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=$kc/realms/master/account/&response_type=code&scope=openid&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256'}}" >> "$y";
+    install -m 600 "$L/keycloak.password" "${AO_HOME}/config/hlth/probe.password";
+    rc=0; aoex hlth check --scope ao --component journey --json > "${WORK}/journey.json" 2> /dev/null || rc=$?; test "$rc" -eq 0;
+    ( umask 077; echo 'not-the-password' > "${AO_HOME}/config/hlth/probe.password" );
+    rc=0; aoex hlth check --scope ao --component journey --json > "${WORK}/journey-wrong.json" 2> /dev/null || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; w,kc,pw=sys.argv[1],sys.argv[2],open(sys.argv[3]).read().strip();
+    c=lambda n: [x for k,x in json.load(open(w+"/"+n+".json"))["checks"].items() if k.endswith("journey:login")][0][0];
+    ok=c("journey"); assert ok["status"]=="pass" and "account probe logged in through "+kc in ok["output"] and ok["observedUnit"]=="s", ok;
+    no=c("journey-wrong"); assert no["status"]=="fail" and "Keycloak refused the login of account probe" in no["output"], no;
+    assert pw not in open(w+"/journey.json").read() and "not-the-password" not in open(w+"/journey-wrong.json").read()' "${WORK}" "$kc" "$L/keycloak.password";
+    rm -f "${AO_HOME}/config/hlth/probe.password"; cp "${WORK}/hlth.yaml.adapters" "$y"
+- name: keycloak-stopped
+  depends_on: [the-login-journey]
   command: >-
     set -e; L="${WORK}/live"; podman stop -t 2 "$(cat "$L/keycloak.container")" > /dev/null;
     for i in $(seq 30); do csv=$(curl -fs "http://127.0.0.1:$(cat "$L/haproxy.stats")/stats;csv" || true); grep -q '^keycloak,kc1,.*,DOWN' <<<"$csv" && break; sleep 1; done;
@@ -78,6 +98,8 @@ edges:
 - from: the-products-run
   to: the-adapters-read-them
 - from: the-adapters-read-them
+  to: the-login-journey
+- from: the-login-journey
   to: keycloak-stopped
 - from: keycloak-stopped
   to: the-products-are-gone

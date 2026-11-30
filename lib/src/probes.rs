@@ -3,7 +3,7 @@
 //! certificate · secret · backup · token (quorum is the adapters' — Ceph,
 //! the formations). The parsers are pure (tested with recorded answers);
 //! the runners only read: a connect, `systemctl show`, a GET, `statvfs`,
-//! `openssl`, `stat`.
+//! a TLS handshake (fndn-tls: the chain an endpoint presents), `stat`.
 //!
 //! PROBES NEVER READ SECRET CONTENTS INTO A RESULT: the secret probe stats;
 //! the token probe hands the credential to fndn-http in memory and keeps only
@@ -158,15 +158,10 @@ pub fn parse_not_after(text: &str) -> Option<DateTime<Utc>> {
     NaiveDateTime::parse_from_str(&s, "%b %d %H:%M:%S %Y").ok().map(|n| n.and_utc())
 }
 
-/// `Verify return code: 0 (ok)` → Some(0).
-pub fn parse_verify(text: &str) -> Option<i64> {
-    text.lines().find_map(|l| l.trim().strip_prefix("Verify return code:")).and_then(|r| r.split_whitespace().next()).and_then(|c| c.parse().ok())
-}
-
 /// THE TRUST of a certificate check and of a call to a provider: the
 /// system's store, plus the CA files named — a connection's own `ca_file`
-/// and the estate's bundle (setting hlth.tls.ca-bundle). `openssl s_client
-/// -CAfile` and curl's `cacert` REPLACE the system's store, so a named CA
+/// and the estate's bundle (setting hlth.tls.ca-bundle). A handshake's root
+/// store and an HTTP call's CA file REPLACE the system's store, so a named CA
 /// is handed over as one bundle of both (a file of this process, removed
 /// when the trust is dropped): an endpoint under a public CA still verifies
 /// when the estate's CA is named beside it, and a chain neither trusts
@@ -220,9 +215,17 @@ impl Trust {
     pub fn strict(&self) -> bool {
         !self.named.is_empty()
     }
-    /// `-CAfile <bundle>` for openssl, nothing for the system's store.
-    pub fn openssl_args(&self) -> Vec<String> {
-        self.bundle.as_ref().map(|b| vec!["-CAfile".to_string(), b.display().to_string()]).unwrap_or_default()
+    /// The root store a handshake verifies against: the bundle (the system's
+    /// store and the named CAs); with no CA named the system's store, and
+    /// where the node has none the webpki roots.
+    pub fn roots(&self) -> fndn_tls::rustls::RootCertStore {
+        let pem = self.bundle.clone().or_else(system_bundle).and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+        let (roots, taken) = fndn_tls::peer::roots_from_pem(&pem);
+        if taken == 0 && self.bundle.is_none() {
+            fndn_tls::webpki_roots()
+        } else {
+            roots
+        }
     }
     /// The bundle a call verifies against (empty: the system's store).
     pub fn bundle(&self) -> String {
@@ -251,26 +254,49 @@ fn write_private(bytes: &[u8]) -> Option<PathBuf> {
     Some(p)
 }
 
-/// The name check of a handshake: `-verify_ip` for an address, else `-verify_hostname`.
-pub fn verify_name_args(sni: &str) -> Vec<String> {
-    let bare = sni.trim_start_matches('[').trim_end_matches(']');
-    if bare.parse::<std::net::IpAddr>().is_ok() {
-        exec::argv(&["-verify_ip", bare])
-    } else {
-        exec::argv(&["-verify_hostname", sni])
+/// The verify code of a presented chain, in the numbers of `openssl
+/// verify(1)` (the vocabulary of [`verify_reason`]; 0: chain and name verified).
+pub fn verify_code(peer: &fndn_tls::peer::Peer, name_is_address: bool) -> i64 {
+    use fndn_tls::peer::{validity, Fault};
+    let self_issued = |c: Option<&fndn_tls::rustls::pki_types::CertificateDer<'_>>| c.and_then(validity).is_some_and(|v| v.self_issued);
+    match &peer.fault {
+        None => 0,
+        Some(Fault::Expired) => 10,
+        Some(Fault::NotYetValid) => 9,
+        // a certificate that signs itself (a CA certificate served as the leaf reads as "other" to the verifier)
+        Some(Fault::UnknownIssuer | Fault::Other(_)) if peer.chain.len() == 1 && self_issued(peer.chain.first()) => 18,
+        Some(Fault::UnknownIssuer) if peer.chain.len() > 1 && self_issued(peer.chain.last()) => 19,
+        Some(Fault::UnknownIssuer) => 20,
+        Some(Fault::NameMismatch) if name_is_address => 64,
+        Some(Fault::NameMismatch) => 62,
+        Some(Fault::BadSignature) => 7,
+        Some(Fault::Revoked) => 23,
+        Some(Fault::Other(_)) => 1,
     }
 }
 
-/// The `openssl s_client` argv of an endpoint's handshake under a trust: the
-/// server name sent and verified, the trust's bundle.
-pub fn s_client_argv(endpoint: &str, sni: &str, trust: &Trust, starttls: &str) -> Vec<String> {
-    let mut a = exec::argv(&["openssl", "s_client", "-connect", endpoint, "-servername", sni.trim_start_matches('[').trim_end_matches(']')]);
-    a.extend(verify_name_args(sni));
-    a.extend(trust.openssl_args());
-    if !starttls.is_empty() {
-        a.extend(exec::argv(&["-starttls", starttls]));
-    }
-    a
+/// `notAfter=Nov 30 12:00:00 2026 GMT` — an end date as `openssl x509
+/// -enddate` prints it (what [`parse_not_after`] reads).
+pub fn not_after_line(unix_s: i64) -> Option<String> {
+    DateTime::<Utc>::from_timestamp(unix_s, 0).map(|d| format!("notAfter={} GMT", d.format("%b %d %H:%M:%S %Y")))
+}
+
+/// THE CERTIFICATE AN ENDPOINT PRESENTS: one TLS handshake (fndn-tls, the
+/// fleet's provider; `starttls` names a protocol that upgrades in place)
+/// under a trust, the server name `sni` sent and verified. The answer: the
+/// leaf's end date ([`not_after_line`]) and the verify code of chain and
+/// name ([`verify_code`]) — a chain that does not verify is still read.
+/// `Err`: no certificate was presented, and why.
+pub fn endpoint_certificate(endpoint: &str, sni: &str, trust: &Trust, starttls: &str, limit: Duration) -> Result<(String, Option<i64>), String> {
+    use fndn_tls::peer::{peer, PeerOpts, StartTls};
+    let starttls = StartTls::parse(starttls).ok_or_else(|| format!("starttls `{starttls}` is not known ({})", StartTls::NAMES.join(", ")))?;
+    let bare = sni.trim_start_matches('[').trim_end_matches(']');
+    let p = peer(endpoint, bare, trust.roots(), &PeerOpts { timeout: limit, starttls }).map_err(|e| {
+        let e = e.to_string();
+        e.strip_prefix(&format!("{endpoint}: ")).map(str::to_string).unwrap_or(e)
+    })?;
+    let end = p.leaf_validity().and_then(|v| not_after_line(v.not_after)).ok_or("the certificate presented has no end date that reads")?;
+    Ok((end, Some(verify_code(&p, bare.parse::<std::net::IpAddr>().is_ok()))))
 }
 
 /// Expiry (and, for an endpoint, the chain and the name) of a certificate.
@@ -293,13 +319,10 @@ pub fn certificate(c: &config::Certificate, t: &Thresholds, now: DateTime<Utc>) 
             return Check::new("certificates", &format!("cert:{}", c.endpoint), Status::Fail, "certificate", &c.endpoint).output(format!("{}: not verifiable — {p}", c.endpoint));
         }
         strict = trust.strict();
-        let o = exec::run(&s_client_argv(&c.endpoint, &sni, &trust, &c.starttls), Some(b""), limit);
-        let verify = parse_verify(&o.stdout);
-        let x = exec::run(&exec::argv(&["openssl", "x509", "-noout", "-enddate"]), Some(o.stdout.as_bytes()), limit);
-        if !x.ok() {
-            return Check::new("certificates", &format!("cert:{}", c.endpoint), Status::Fail, "certificate", &c.endpoint).output(format!("{}: no certificate — {}", c.endpoint, if o.ok() { x.why() } else { o.why() }));
+        match endpoint_certificate(&c.endpoint, &sni, &trust, &c.starttls, limit) {
+            Ok((end, verify)) => (c.endpoint.clone(), end, verify),
+            Err(why) => return Check::new("certificates", &format!("cert:{}", c.endpoint), Status::Fail, "certificate", &c.endpoint).output(format!("{}: no certificate — {why}", c.endpoint)),
         }
-        (c.endpoint.clone(), x.stdout, verify)
     };
     certificate_check(&target, &pem, verify, strict, t, now)
 }
@@ -307,13 +330,16 @@ pub fn certificate(c: &config::Certificate, t: &Thresholds, now: DateTime<Utc>) 
 /// What an `openssl verify` code means (the ones a probe meets).
 pub fn verify_reason(code: i64) -> &'static str {
     match code {
+        1 => "the chain does not verify",
         2 => "unable to get the issuer certificate",
+        7 => "certificate signature failure — the CA of that name did not sign it",
         9 => "certificate is not yet valid",
         10 => "certificate has expired",
         18 => "self-signed certificate",
         19 => "self-signed certificate in the chain",
         20 => "unable to get local issuer certificate — no trusted CA issued it",
         21 => "unable to verify the first certificate",
+        23 => "certificate revoked",
         62 => "hostname mismatch — the certificate does not name the server",
         64 => "IP address mismatch",
         _ => "see openssl verify(1)",
@@ -643,8 +669,8 @@ mod tests {
         let strict = certificate_check("ao01:443", "notAfter=Nov 25 12:00:00 2027 GMT", Some(19), true, &t(), now);
         assert_eq!(strict.status, Status::Fail);
         assert_eq!(certificate_check("x", "garbage", None, false, &t(), now).status, Status::Fail);
-        assert_eq!(parse_verify("    Verify return code: 21 (unable to verify)"), Some(21));
-        assert_eq!(parse_verify("nothing"), None);
+        assert_eq!(not_after_line(1_796_040_000).as_deref(), Some("notAfter=Nov 30 12:00:00 2026 GMT"));
+        assert_eq!(parse_not_after(&not_after_line(1_577_923_200).unwrap()).unwrap().timestamp(), 1_577_923_200, "a one-digit day reads back");
         // the reason is said; a name mismatch is not a chain problem
         let unverified = certificate_check("auth.example.org:443", "notAfter=Nov 25 12:00:00 2027 GMT", Some(20), true, &t(), now);
         assert!(unverified.output.contains("chain not verified (code 20: unable to get local issuer certificate"), "{}", unverified.output);
@@ -660,7 +686,8 @@ mod tests {
         std::fs::write(&ca, "-----BEGIN CERTIFICATE-----\nESTATE\n-----END CERTIFICATE-----\n").unwrap();
         // nothing named: the system's store as it is, no file, not strict
         let none = Trust::new(&["", "  "]);
-        assert!(none.openssl_args().is_empty() && none.bundle().is_empty() && !none.strict() && none.problem.is_none());
+        assert!(none.bundle().is_empty() && !none.strict() && none.problem.is_none());
+        assert!(!none.roots().is_empty(), "the system's store, else the webpki roots");
         // named (twice: once): one bundle of the system's store and the CA, 0600, gone when dropped
         let ca_s = ca.display().to_string();
         let tr = Trust::new(&[&ca_s, &ca_s]);
@@ -674,19 +701,13 @@ mod tests {
         }
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&b).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(tr.openssl_args(), vec!["-CAfile".to_string(), b.display().to_string()]);
+        assert!(tr.roots().len() <= none.roots().len() + 1, "the bundle's certificates, nothing else");
         drop(tr);
         assert!(!b.exists(), "the bundle is removed with the trust");
         // a named CA that is not there is a problem, never a silent system-only trust
         let bad = Trust::new(&["/nonexistent/ca.pem"]);
         assert!(bad.problem.as_deref().unwrap().contains("/nonexistent/ca.pem"));
         assert!(bad.strict());
-        // the name is verified: a host by name, an address by address
-        assert_eq!(verify_name_args("auth.example.org"), vec!["-verify_hostname", "auth.example.org"]);
-        assert_eq!(verify_name_args("192.168.201.18"), vec!["-verify_ip", "192.168.201.18"]);
-        assert_eq!(verify_name_args("[::1]"), vec!["-verify_ip", "::1"]);
-        let a = s_client_argv("auth.example.org:443", "auth.example.org", &Trust::default(), "");
-        assert!(a.contains(&"-verify_hostname".to_string()) && !a.contains(&"-CAfile".to_string()));
     }
 
     #[test]

@@ -466,14 +466,7 @@ impl Api for Live {
     }
     fn cert(&self, hostport: &str) -> Result<(String, Option<i64>), String> {
         let host = hostport.rsplit_once(':').map(|(h, _)| h).unwrap_or(hostport);
-        let o = exec::run(&probes::s_client_argv(hostport, host, &self.trust, ""), Some(b""), self.limit);
-        let verify = probes::parse_verify(&o.stdout);
-        let x = exec::run(&exec::argv(&["openssl", "x509", "-noout", "-enddate"]), Some(o.stdout.as_bytes()), self.limit);
-        if x.ok() {
-            Ok((x.stdout, verify))
-        } else {
-            Err(if o.ok() { x.why() } else { o.why() })
-        }
+        probes::endpoint_certificate(hostport, host, &self.trust, "", self.limit)
     }
 }
 

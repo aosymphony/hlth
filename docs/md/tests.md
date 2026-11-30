@@ -16,15 +16,15 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 20 cases in 20 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 14 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 159 |
-| integration tests | `#[test]` in the crates' `tests/` | 0 |
+| unit tests | `#[test]` in the crates' `src/` | 160 |
+| integration tests | `#[test]` in the crates' `tests/` | 4 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 10 | 0 | 0 |
-| `hlth-lib` | 149 | 0 | 0 |
+| `hlth-lib` | 150 | 4 | 0 |
 
 ## 2. The commands and their tests
 
@@ -51,6 +51,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `rollup_takes_the_worst_and_names_it` | test | rollup takes the worst and names it |
 | `check` | unit | `hlth-lib` `rollup_ignores_accepted_failures` | test | rollup ignores accepted failures |
 | `check` | unit | 8 more in `hlth-lib` | test | |
+| `check` | integration | `hlth-lib` `the_check_an_operator_reads` | test | the check an operator reads |
 | `check` | cli, integration | `ceph-live` | live-unverified | hlth's ceph adapter live against a Ceph 19 cluster (one mon, one mgr, two memstore OSDs) in podman — HEALTH_OK, quorum and OSDs pass |
 | `check` | cli, integration | `formation-live` | live-unverified | hlth's formations adapter live against a pg_auto_failover formation (monitor + two PostgreSQL 18 nodes) in podman — healthy passes |
 | `check` | cli, integration | `gitlab-live` | live-unverified | hlth provider health live against GitLab CE 18.5 in podman — reach and the read-only login (GET /api/v4/user) with a read_api token accepted, a wrong token refused (HTTP 401) |

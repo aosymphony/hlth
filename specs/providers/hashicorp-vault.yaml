@@ -10,7 +10,9 @@ vendor: "HashiCorp (IBM)"
 what: "can AO reach a Vault and is its token accepted"
 class: secrets
 version: 0.1.0
-state: partial
+supports:
+  - "HashiCorp Vault 1.20 (tested)"
+state: live
 licence: MPL-2.0
 connections: [vault]
 contributes:
@@ -20,5 +22,5 @@ contributes:
     crate: hlth-lib
     operations: [reach, login]
     edition: tiny
-    state: partial
-    note: "a prvd connection of type `vault` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /v1/auth/token/lookup-self with the token, read-only); proven against a stand-in answering like the product (scenario provider-health) — no instance was probed"
+    state: live
+    note: "a prvd connection of type `vault` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /v1/auth/token/lookup-self with the token, read-only); proven live: scenario providers-live starts HashiCorp Vault 1.20 (dev server) in podman — the token accepted, a wrong one refused (HTTP 403), the server stopped fails on reach; the provider tree and verdict against a stand-in (scenario provider-health)"

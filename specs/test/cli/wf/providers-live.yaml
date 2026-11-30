@@ -1,0 +1,81 @@
+# AO workflow — scenario: providers-live
+#
+# PROVIDER HEALTH AGAINST THE REAL PRODUCTS: HashiCorp Vault (dev server)
+# and a Kubernetes API server (k3s, no agent, a static token), each in
+# rootless podman on the loopback (fixtures/live/products.sh), removed at
+# the end. The estate's prvd connections name them (type vault: address and
+# token file; type kubernetes: server, the cluster's CA and token file);
+# `aoex hlth check --scope provider` reaches each, reads the Kubernetes
+# API's certificate against the cluster's CA (tls) and logs in with the
+# type's known read-only call (Vault: lookup-self; Kubernetes: GET /api).
+# A Vault connection with a wrong token and a Kubernetes connection with a
+# wrong token are refused by the products (HTTP 403 / 401) — login fails;
+# no token's value appears in any output. Vault stopped: its reach fails and
+# its login is not tried. A LIVE scenario: without podman or an image it
+# says so and SKIPs (77).
+name: providers-live
+description: |-
+  Scenario: hlth provider health live against HashiCorp Vault (dev) and a Kubernetes API server (k3s) in podman — reach, TLS against the cluster CA and the read-only login of each; wrong tokens refused by the products; Vault stopped fails on reach; no token value in any output.
+runner: shell
+variables:
+  WORK: ''   # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+kinds: [integration]
+audience: live
+needs:
+  - "podman (rootless, pasta)"
+  - "podman images docker.io/hashicorp/vault:1.20, docker.io/rancher/k3s:v1.31.4-k3s1 (podman pull; not pulled by the scenario)"
+  - "curl"
+tasks:
+- name: the-products-run
+  command: >-
+    bash "${FIXTURES}/live/products.sh" available vault kubernetes || { echo "providers-live: podman or an image is not here — SKIP"; exit 77; };
+    set -e; L="${WORK}/live"; mkdir -p "${WORK}/secrets" "${AO_DATA}" "${AO_HOME}/config/hlth" "${AO_HOME}/config/connections/vault" "${AO_HOME}/config/connections/kubernetes";
+    for p in vault kubernetes; do bash "${FIXTURES}/live/products.sh" start "$p" "$L"; done;
+    printf 'not-the-token' > "${WORK}/secrets/wrong.token"; chmod 600 "${WORK}/secrets/wrong.token";
+    cp -r "${FIXTURES}/providers/home/prvd" "${AO_HOME}/";
+    printf '%s\n' "address: http://127.0.0.1:$(cat "$L/vault.port")" 'auth: token' "token_file: $L/vault.token" > "${AO_HOME}/config/connections/vault/dev.yaml";
+    printf '%s\n' "address: http://127.0.0.1:$(cat "$L/vault.port")" 'auth: token' "token_file: ${WORK}/secrets/wrong.token" > "${AO_HOME}/config/connections/vault/refused.yaml";
+    printf '%s\n' "server: https://127.0.0.1:$(cat "$L/kubernetes.port")" "ca_file: $L/kubernetes-ca.pem" "token_file: $L/kubernetes.token" > "${AO_HOME}/config/connections/kubernetes/k3s.yaml";
+    printf '%s\n' "server: https://127.0.0.1:$(cat "$L/kubernetes.port")" "ca_file: $L/kubernetes-ca.pem" "token_file: ${WORK}/secrets/wrong.token" > "${AO_HOME}/config/connections/kubernetes/refused.yaml";
+    printf '{"assets": []}\n' > "${WORK}/moni-grid.json";
+    printf '%s\n' 'node: ao01' 'node_adapter: {enabled: false}' 'secrets: {enabled: false}' 'providers:' "  catalogue: ${AO_HOME}/prvd/specs/catalogs/providers.yaml" "  moni: {file: ${WORK}/moni-grid.json}" > "${AO_HOME}/config/hlth/hlth.yaml"
+- name: reach-tls-and-login
+  depends_on: [the-products-run]
+  command: >-
+    set -e; L="${WORK}/live"; v=$(cat "$L/vault.port"); k=$(cat "$L/kubernetes.port");
+    rc=0; aoex hlth check --scope provider > "${WORK}/up.txt" 2>&1 || rc=$?; cat "${WORK}/up.txt"; test "$rc" -eq 2;
+    grep -q '^      pass registry  4 providers registered' "${WORK}/up.txt"; grep -q '^      pass moni  ' "${WORK}/up.txt";
+    grep -q "^      pass reach  127.0.0.1:$v answers" "${WORK}/up.txt";
+    grep -q '^      pass login  vault/dev: the credentials are accepted (HTTP 200)' "${WORK}/up.txt";
+    grep -q '^      fail login  vault/refused: the credentials are refused (HTTP 403)' "${WORK}/up.txt";
+    grep -q "^      pass tls  127.0.0.1:$k: expires " "${WORK}/up.txt";
+    grep -q '^      pass login  kubernetes/k3s: the credentials are accepted (HTTP 200)' "${WORK}/up.txt";
+    grep -q '^      fail login  kubernetes/refused: the credentials are refused (HTTP 401)' "${WORK}/up.txt";
+    for f in "$L/vault.token" "$L/kubernetes.token"; do ! grep -rqF "$(cat "$f")" "${WORK}/up.txt" "${AO_DATA}" || exit 1; done
+- name: vault-stopped
+  depends_on: [reach-tls-and-login]
+  command: >-
+    set -e; L="${WORK}/live"; podman stop -t 2 "$(cat "$L/vault.container")" > /dev/null;
+    rc=0; aoex hlth check --scope provider > "${WORK}/down.txt" 2>&1 || rc=$?; cat "${WORK}/down.txt"; test "$rc" -eq 2;
+    grep -q '^      fail reach  vault/dev cannot be reached' "${WORK}/down.txt";
+    grep -q '^      fail login  vault/dev: not tried — the endpoint cannot be reached' "${WORK}/down.txt";
+    grep -q '^      pass login  kubernetes/k3s: the credentials are accepted (HTTP 200)' "${WORK}/down.txt"
+- name: the-products-are-gone
+  depends_on: [vault-stopped]
+  command: >-
+    set -e; L="${WORK}/live"; names=$(cat "$L"/*.container);
+    bash "${FIXTURES}/live/products.sh" stop "$L";
+    for n in $names; do test -z "$(podman ps -a --filter "name=^${n}\$" --format '{{.Names}}')"; done
+edges:
+- from: the-products-run
+  to: reach-tls-and-login
+- from: reach-tls-and-login
+  to: vault-stopped
+- from: vault-stopped
+  to: the-products-are-gone

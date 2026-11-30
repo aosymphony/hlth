@@ -11,7 +11,9 @@ what: "the PostgreSQL formations AO keeps its state in (pg_auto_failover) — mo
 class: database
 subclass: relational
 version: 0.1.0
-state: partial
+supports:
+  - "PostgreSQL 18.7 with pg_auto_failover 2.2 (tested)"
+state: live
 licence: MPL-2.0
 contributes:
   - point: hlth.adapter@1
@@ -20,5 +22,5 @@ contributes:
     crate: hlth-lib
     operations: [check]
     edition: tiny
-    state: partial
-    note: "the adapter `formations` of hlth.yaml — `monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`; read through the formation's pg_auto_failover state and the pooler's state; proven by unit tests on recorded command output and answers; no run against the service is on record"
+    state: live
+    note: "the adapter `formations` of hlth.yaml — `monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`; read through the formation's pg_auto_failover state and the pooler's state; proven live: scenario formation-live runs a pg_auto_failover 2.2 formation (monitor + two PostgreSQL 18 nodes) in podman — healthy, the standby stopped (wait_primary), the monitor stopped; the parsers are unit-tested on recorded answers"

@@ -1,0 +1,81 @@
+# AO workflow — scenario: formation-live
+#
+# THE FORMATIONS ADAPTER AGAINST A REAL pg_auto_failover FORMATION: the
+# monitor and two PostgreSQL 18 nodes (pg_auto_failover 2.2) in one rootless
+# podman container (fixtures/live/products.sh pgaf), removed at the end.
+# hlth.yaml's formation `default` reads the monitor through its `command`
+# (`pg_autoctl show state --json`, run in the container) and probes the
+# published port of node1 as its pooler. A healthy formation passes: the
+# monitor answers (2 nodes), node1 is primary, the standby is in sync.
+# node2 stopped (pg_autoctl stop): the monitor sees the standby unhealthy and
+# moves node1 to wait_primary — primary and standbys warn, the formation
+# keeps its primary. The monitor stopped: the monitor check warns (no
+# answer) and the pooler port still answers. A LIVE scenario: without podman
+# or the image it says so and SKIPs (77).
+name: formation-live
+description: |-
+  Scenario: hlth's formations adapter live against a pg_auto_failover formation (monitor + two PostgreSQL 18 nodes) in podman — healthy passes; the standby stopped warns on primary (wait_primary) and standbys; the monitor stopped warns, the pooler port still answers.
+runner: shell
+variables:
+  WORK: ''   # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+kinds: [integration]
+audience: live
+needs:
+  - "podman (rootless, pasta)"
+  - "podman image localhost/ao-kc-pgaf:18.7-2.2 (built from op/ao fleet/nodes/install/kc-cluster/pgaf.Containerfile; not built by the scenario)"
+tasks:
+- name: the-formation-runs
+  command: >-
+    bash "${FIXTURES}/live/products.sh" available pgaf || { echo "formation-live: podman or the image is not here — SKIP"; exit 77; };
+    set -e; L="${WORK}/live"; mkdir -p "${AO_DATA}" "${AO_HOME}/config/hlth";
+    bash "${FIXTURES}/live/products.sh" start pgaf "$L";
+    printf '%s\n' 'node: ao01' 'node_adapter: {enabled: false}' 'secrets: {enabled: false}' 'formations:'
+    "- {name: default, pooler: '127.0.0.1:$(cat "$L/pgaf.port")', command: [podman, exec, $(cat "$L/pgaf.container"), pg_autoctl, show, state, --pgdata, /tmp/mon, --json]}"
+    > "${AO_HOME}/config/hlth/hlth.yaml"
+- name: a-healthy-formation-passes
+  depends_on: [the-formation-runs]
+  command: >-
+    set -e;
+    rc=0; aoex hlth check --scope ao --component pg-default > "${WORK}/up.txt" 2>&1 || rc=$?; cat "${WORK}/up.txt"; test "$rc" -eq 0;
+    grep -q '^      pass monitor  formation default: the monitor answers (2 node(s))' "${WORK}/up.txt";
+    grep -q '^      pass primary  node1 is primary$' "${WORK}/up.txt";
+    grep -q '^      pass standbys  1 of 1 standby(s) in sync$' "${WORK}/up.txt";
+    grep -q '^      pass pooler  ' "${WORK}/up.txt"
+- name: the-standby-stopped
+  depends_on: [a-healthy-formation-passes]
+  command: >-
+    set -e; L="${WORK}/live";
+    bash "${FIXTURES}/live/products.sh" exec "$L" pgaf pg_autoctl stop --pgdata /tmp/n2 > /dev/null;
+    for i in $(seq 90); do s=$(bash "${FIXTURES}/live/products.sh" exec "$L" pgaf pg_autoctl show state --pgdata /tmp/mon 2>/dev/null || true); grep -q 'wait_primary *| *wait_primary' <<<"$s" && break; sleep 1; done;
+    rc=0; aoex hlth check --scope ao --component pg-default > "${WORK}/standby.txt" 2>&1 || rc=$?; cat "${WORK}/standby.txt"; test "$rc" -eq 1;
+    grep -q '^      warn primary  node1 is primary and waits for a standby (wait_primary)' "${WORK}/standby.txt";
+    grep -q '^      warn standbys  0 of 1 standby(s) in sync — node2 ' "${WORK}/standby.txt"
+- name: the-monitor-stopped
+  depends_on: [the-standby-stopped]
+  command: >-
+    set -e; L="${WORK}/live";
+    bash "${FIXTURES}/live/products.sh" exec "$L" pgaf pg_autoctl stop --pgdata /tmp/mon > /dev/null;
+    rc=0; aoex hlth check --scope ao --component pg-default > "${WORK}/mon.txt" 2>&1 || rc=$?; cat "${WORK}/mon.txt"; test "$rc" -eq 1;
+    grep -q '^      warn monitor  formation default: the monitor does not answer' "${WORK}/mon.txt";
+    grep -q '^      pass pooler  ' "${WORK}/mon.txt"
+- name: the-formation-is-gone
+  depends_on: [the-monitor-stopped]
+  command: >-
+    set -e; L="${WORK}/live"; n=$(cat "$L/pgaf.container");
+    bash "${FIXTURES}/live/products.sh" stop "$L";
+    test -z "$(podman ps -a --filter "name=^${n}\$" --format '{{.Names}}')"
+edges:
+- from: the-formation-runs
+  to: a-healthy-formation-passes
+- from: a-healthy-formation-passes
+  to: the-standby-stopped
+- from: the-standby-stopped
+  to: the-monitor-stopped
+- from: the-monitor-stopped
+  to: the-formation-is-gone

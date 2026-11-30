@@ -11,7 +11,9 @@ what: "the HAProxy in front of AO — its ports, backends and the certificate sy
 class: network
 subclass: load-balancers
 version: 0.1.0
-state: partial
+supports:
+  - "HAProxy 3.2 (tested)"
+state: live
 licence: MPL-2.0
 contributes:
   - point: hlth.adapter@1
@@ -20,5 +22,5 @@ contributes:
     crate: hlth-lib
     operations: [check]
     edition: tiny
-    state: partial
-    note: "the adapter `haproxy` of hlth.yaml — `port:<addr>`, `backends`, `cert-sync`; read through a TCP connect per port, the stats CSV and the age of the certificate sync; proven by unit tests on recorded command output and answers; no run against the service is on record"
+    state: live
+    note: "the adapter `haproxy` of hlth.yaml — `port:<addr>`, `backends`, `cert-sync`; read through a TCP connect per port, the stats CSV and the age of the certificate sync; proven live: scenario login-path-live starts Keycloak 26.8, Wiki.js 2.5, Pomerium 0.33 and HAProxy 3.2 in podman — the entry port and the stats CSV of a backend with one server down, then both (the certificate sync's age is a file's, unit-tested); the parsers are unit-tested on recorded answers"

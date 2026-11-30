@@ -1,0 +1,83 @@
+# AO workflow — scenario: login-path-live
+#
+# THE ADAPTERS OF AO'S LOGIN PATH AGAINST THE REAL PRODUCTS: Keycloak 26,
+# Wiki.js 2 (its setup finalized), Pomerium in front of that Wiki.js and
+# HAProxy in front of Keycloak, each in rootless podman on the loopback
+# (fixtures/live/products.sh), removed at the end. `aoex hlth check --scope
+# ao` reads them through the adapters of hlth.yaml: Keycloak's management
+# /health/ready, a Wiki.js page directly and through Pomerium's public route,
+# Pomerium's entry, HAProxy's entry port and its stats CSV — one of its two
+# servers is a dead port, so the backends warn (1 of 2 servers not up).
+# Keycloak stopped: its readiness fails, HAProxy's health check marks the
+# server down and the backends fail (2 of 2 not up), the verdict fails; the
+# Wiki.js pages still pass. A LIVE scenario: without podman or an
+# image it says so and SKIPs (77).
+name: login-path-live
+description: |-
+  Scenario: hlth's adapters keycloak, wikijs, pomerium and haproxy live against Keycloak 26, Wiki.js 2, Pomerium and HAProxy 3 in podman — ready, page, entry, port and backends read from the products; Keycloak stopped fails its readiness and HAProxy's backends while the Wiki.js pages still pass.
+runner: shell
+variables:
+  WORK: ''   # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+kinds: [integration]
+audience: live
+needs:
+  - "podman (rootless, pasta)"
+  - "podman images quay.io/keycloak/keycloak:26.8.2, ghcr.io/requarks/wiki:2.5.315, docker.io/pomerium/pomerium:v0.33.6, docker.io/library/haproxy:3.2 (podman pull; not pulled by the scenario)"
+  - "curl"
+tasks:
+- name: the-products-run
+  command: >-
+    bash "${FIXTURES}/live/products.sh" available keycloak wikijs pomerium haproxy || { echo "login-path-live: podman or an image is not here — SKIP"; exit 77; };
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth" "${AO_DATA}"; L="${WORK}/live";
+    for p in keycloak wikijs pomerium haproxy; do bash "${FIXTURES}/live/products.sh" start "$p" "$L"; done;
+    printf '%s\n' 'node: ao01' 'node_adapter: {enabled: false}' 'secrets: {enabled: false}'
+    "keycloak: {urls: ['kc1=http://127.0.0.1:$(cat "$L/keycloak.mgmt")']}"
+    "pomerium: {urls: ['pom1=http://127.0.0.1:$(cat "$L/pomerium.port")/']}"
+    "haproxy: {stats: 'http://127.0.0.1:$(cat "$L/haproxy.stats")/stats;csv', ports: ['127.0.0.1:$(cat "$L/haproxy.port")']}"
+    "wikijs: {urls: ['wiki1=http://127.0.0.1:$(cat "$L/wikijs.port")', 'via-pomerium=http://127.0.0.1:$(cat "$L/pomerium.port")'], page: /en/home, expect: '<title>'}"
+    > "${AO_HOME}/config/hlth/hlth.yaml"
+- name: the-adapters-read-them
+  depends_on: [the-products-run]
+  command: >-
+    set -e; L="${WORK}/live";
+    rc=0; aoex hlth check --scope ao > "${WORK}/up.txt" 2>&1 || rc=$?; cat "${WORK}/up.txt"; test "$rc" -eq 1;
+    grep -q "^      pass ready:kc1  http://127.0.0.1:$(cat "$L/keycloak.mgmt")/health/ready: HTTP 200" "${WORK}/up.txt";
+    grep -q '^      pass ready  1 of 1 ready$' "${WORK}/up.txt";
+    grep -q "^      pass entry:pom1  http://127.0.0.1:$(cat "$L/pomerium.port")/: HTTP 200" "${WORK}/up.txt";
+    grep -q "^      pass page:wiki1  http://127.0.0.1:$(cat "$L/wikijs.port")/en/home: HTTP 200" "${WORK}/up.txt";
+    grep -q "^      pass page:via-pomerium  http://127.0.0.1:$(cat "$L/pomerium.port")/en/home: HTTP 200" "${WORK}/up.txt";
+    grep -q '^      pass serving  2 of 2 ready$' "${WORK}/up.txt";
+    grep -q "^      pass port:127.0.0.1:$(cat "$L/haproxy.port")  127.0.0.1:$(cat "$L/haproxy.port") answers" "${WORK}/up.txt";
+    grep -q '^      warn backends  1 of 2 server(s) not up: keycloak/kc2 DOWN' "${WORK}/up.txt";
+    aoex hlth check --scope ao --component haproxy --json > "${WORK}/hap.json" 2> /dev/null || true;
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=[x for k,x in v["checks"].items() if k.endswith("haproxy:backends")];
+    assert len(c)==1 and c[0][0]["status"]=="warn" and c[0][0]["observedValue"]==1, c' "${WORK}/hap.json"
+- name: keycloak-stopped
+  depends_on: [the-adapters-read-them]
+  command: >-
+    set -e; L="${WORK}/live"; podman stop -t 2 "$(cat "$L/keycloak.container")" > /dev/null;
+    for i in $(seq 30); do csv=$(curl -fs "http://127.0.0.1:$(cat "$L/haproxy.stats")/stats;csv" || true); grep -q '^keycloak,kc1,.*,DOWN' <<<"$csv" && break; sleep 1; done;
+    rc=0; aoex hlth check --scope ao > "${WORK}/down.txt" 2>&1 || rc=$?; cat "${WORK}/down.txt"; test "$rc" -eq 2;
+    grep -q '^      fail ready:kc1  .*no answer' "${WORK}/down.txt";
+    grep -q '^      fail ready  0 of 1 ready — not: kc1$' "${WORK}/down.txt";
+    grep -q '^      fail backends  2 of 2 server(s) not up: keycloak/kc1 DOWN, keycloak/kc2 DOWN' "${WORK}/down.txt";
+    grep -q '^      pass serving  2 of 2 ready$' "${WORK}/down.txt"
+- name: the-products-are-gone
+  depends_on: [keycloak-stopped]
+  command: >-
+    set -e; L="${WORK}/live"; names=$(cat "$L"/*.container);
+    bash "${FIXTURES}/live/products.sh" stop "$L";
+    for n in $names; do test -z "$(podman ps -a --filter "name=^${n}\$" --format '{{.Names}}')"; done
+edges:
+- from: the-products-run
+  to: the-adapters-read-them
+- from: the-adapters-read-them
+  to: keycloak-stopped
+- from: keycloak-stopped
+  to: the-products-are-gone

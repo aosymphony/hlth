@@ -67,14 +67,21 @@ T = "tiny"
 UNIT = "proven by unit tests on recorded command output and answers; no run against the service is on record"
 
 
-def adapter(name, checks, how):
+def adapter(name, checks, how, live=""):
+    """`live`: the run against the real product (a scenario of this
+    repository that starts it in podman) — the contribution is then live."""
+    if live:
+        return (ADAPTER, name, L, ["check"], T, "live", f"the adapter `{name}` of hlth.yaml — {checks}; read through {how}; proven live: {live}; the parsers are unit-tested on recorded answers")
     return (ADAPTER, name, L, ["check"], T, "partial", f"the adapter `{name}` of hlth.yaml — {checks}; read through {how}; {UNIT}")
 
 
-def login(ctype, call):
-    return (PROBE, ctype, L, ["reach", "login"], T, "partial",
-            f"a prvd connection of type `{ctype}` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login ({call}, read-only); "
-            f"proven against a stand-in answering like the product (scenario provider-health) — no instance was probed")
+def login(ctype, call, live=""):
+    """`live`: the run against the real product (a scenario of this
+    repository that starts it in podman) — the contribution is then live."""
+    head = (f"a prvd connection of type `{ctype}` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login ({call}, read-only); ")
+    if live:
+        return (PROBE, ctype, L, ["reach", "login"], T, "live", head + f"proven live: {live}; the provider tree and verdict against a stand-in (scenario provider-health)")
+    return (PROBE, ctype, L, ["reach", "login"], T, "partial", head + "proven against a stand-in answering like the product (scenario provider-health) — no instance was probed")
 
 
 # (provider, title, vendor, class, subclass, also, what hlth does with it, supports, connections, [contributions])
@@ -89,19 +96,24 @@ P = [
      [adapter("ceph", "`health`, `quorum`, `osds`", "`ceph health`, `ceph quorum_status`, `ceph osd stat`")]),
     ("postgresql", "PostgreSQL", "PostgreSQL Global Development Group", "database", "relational", [],
      "the PostgreSQL formations AO keeps its state in (pg_auto_failover) — monitor, primary, standbys, pooler", [], [],
-     [adapter("formations", "`monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`", "the formation's pg_auto_failover state and the pooler's state")]),
+     [adapter("formations", "`monitor`, `primary`, `standbys`, `pooler` per formation `pg-<formation>`", "the formation's pg_auto_failover state and the pooler's state",
+             "scenario formation-live runs a pg_auto_failover 2.2 formation (monitor + two PostgreSQL 18 nodes) in podman — healthy, the standby stopped (wait_primary), the monitor stopped")]),
     ("keycloak", "Keycloak", "the Keycloak project (CNCF)", "identity", "", [],
      "the Keycloak members of AO's login path — is each ready", [], [],
-     [adapter("keycloak", "`ready:<node>` and the rule over the members", "a GET of each member's readiness endpoint")]),
+     [adapter("keycloak", "`ready:<node>` and the rule over the members", "a GET of each member's readiness endpoint",
+             "scenario login-path-live starts Keycloak 26.8, Wiki.js 2.5, Pomerium 0.33 and HAProxy 3.2 in podman — Keycloak ready, then stopped")]),
     ("pomerium", "Pomerium", "Pomerium Inc.", "identity", "", [],
      "the Pomerium entry points of AO's login path — does each answer", [], [],
-     [adapter("pomerium", "`entry:<node>` and the rule over the members", "a GET of each entry (an answer below HTTP 500 passes)")]),
+     [adapter("pomerium", "`entry:<node>` and the rule over the members", "a GET of each entry (an answer below HTTP 500 passes)",
+             "scenario login-path-live starts Keycloak 26.8, Wiki.js 2.5, Pomerium 0.33 and HAProxy 3.2 in podman — Pomerium's entry serving the Wiki.js behind it")]),
     ("haproxy", "HAProxy", "HAProxy Technologies and the HAProxy project", "network", "load-balancers", [],
      "the HAProxy in front of AO — its ports, backends and the certificate sync", [], [],
-     [adapter("haproxy", "`port:<addr>`, `backends`, `cert-sync`", "a TCP connect per port, the stats CSV and the age of the certificate sync")]),
+     [adapter("haproxy", "`port:<addr>`, `backends`, `cert-sync`", "a TCP connect per port, the stats CSV and the age of the certificate sync",
+             "scenario login-path-live starts Keycloak 26.8, Wiki.js 2.5, Pomerium 0.33 and HAProxy 3.2 in podman — the entry port and the stats CSV of a backend with one server down, then both (the certificate sync's age is a file's, unit-tested)")]),
     ("wikijs", "Wiki.js", "requarks.io", "other", "", [],
      "the Wiki.js instances serving AO's documentation (class other: a wiki, no class names it) — does each serve a page", [], [],
-     [adapter("wikijs", "`page:<instance>`, `serving`", "a GET of a page per instance")]),
+     [adapter("wikijs", "`page:<instance>`, `serving`", "a GET of a page per instance",
+             "scenario login-path-live starts Keycloak 26.8, Wiki.js 2.5, Pomerium 0.33 and HAProxy 3.2 in podman — a page of an installed Wiki.js, directly and through Pomerium")]),
     ("katello", "Red Hat Satellite · Foreman with Katello · orcharhino", "Red Hat · The Foreman project · ATIX AG", "other", "", [],
      "the health of a Foreman / Katello server and its smart proxies, read-only — status, services, Pulp, Candlepin, tasks, manifest, capsule sync",
      ["Foreman 5.0.1 with Katello 5.0.1, pulpcore 3.105 (tested)", "orcharhino 6.x / 7.x", "Red Hat Satellite 6.13–6.17"], ["katello"], [
@@ -113,14 +125,30 @@ P = [
      [login("servicenow", "GET /api/now/table/sys_properties?sysparm_limit=1 with basic auth")]),
     ("hashicorp-vault", "HashiCorp Vault", "HashiCorp (IBM)", "secrets", "", [],
      "can AO reach a Vault and is its token accepted", [], ["vault"],
-     [login("vault", "GET /v1/auth/token/lookup-self with the token")]),
+     [login("vault", "GET /v1/auth/token/lookup-self with the token",
+            "scenario providers-live starts HashiCorp Vault 1.20 (dev server) in podman — the token accepted, a wrong one refused (HTTP 403), the server stopped fails on reach")]),
     ("gitlab", "GitLab", "GitLab Inc.", "identity", "", ["workflow"],
      "can AO reach a GitLab and is its token accepted", [], ["gitlab"],
      [login("gitlab", "GET /api/v4/user with the private token")]),
     ("kubernetes", "Kubernetes", "CNCF", "container", "orchestrator", ["workload"],
      "can AO reach a Kubernetes API and is its token accepted", [], ["kubernetes"],
-     [login("kubernetes", "GET /api with the bearer token")]),
+     [login("kubernetes", "GET /api with the bearer token",
+            "scenario providers-live starts a Kubernetes 1.31 API server (k3s) in podman — TLS against the cluster's CA, the token accepted, a wrong one refused (HTTP 401)")]),
 ]
+
+# the versions a live scenario ran against (marked tested; a part that is not
+# live drops the mark)
+TESTED = {
+    "postgresql": ["PostgreSQL 18.7 with pg_auto_failover 2.2 (tested)"],
+    "keycloak": ["Keycloak 26.8 (tested)"],
+    "pomerium": ["Pomerium 0.33 (tested)"],
+    "haproxy": ["HAProxy 3.2 (tested)"],
+    "wikijs": ["Wiki.js 2.5 (tested)"],
+    "hashicorp-vault": ["HashiCorp Vault 1.20 (tested)"],
+    "kubernetes": ["Kubernetes 1.31 — k3s (tested)"],
+}
+P = [row[:7] + (row[7] + TESTED.get(row[0], []),) + row[8:] for row in P]
+
 
 HEAD = """# hlth's manifest part for this provider (ao/docs/md/provider-concept.md
 # §2.3): what hlth does with the outside system for ITS purpose — reading its

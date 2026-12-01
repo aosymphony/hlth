@@ -60,7 +60,7 @@ topic: checks
 | haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
 | wikijs | `page:<instance>`, `serving` | one instance failing | none serving |
 | gui | `estate`, `daemon:<family>` | a daemon's own warn | the supervisor gone, a worker in backoff, a running daemon not live |
-| gui | `accounts` | a person record in `$AO_DATA/ao/users.toml` without a password and without a provider link (no login can use it; `aoex user check accounts`, `aoex user bind account`) | — |
+| gui | `accounts` | the account store (`AO_USERS_FILE`, else `$AO_DATA/ao/users.toml`) judged by user's own read-only check, the rule of `aoex user check accounts`: a record without a password and without a provider link, a password no hash matches, a link without its record or to a provider the identity file lacks → WARN with the names; a store that does not parse → FAIL; none, or not readable by hlth → no check (`aoex user bind account`) | — |
 | engines | `daemon:wfen`, `daemon:wlen` | the engine's own warn | not live |
 | journey | `login` | — | a hop refuses, or longer than 10 s |
 

@@ -43,6 +43,8 @@ pub mod providers;
 pub mod report;
 pub mod status;
 #[cfg(test)]
+mod prim_accounts_diff;
+#[cfg(test)]
 pub(crate) mod testnet;
 
 pub use check::{Answer, Check};

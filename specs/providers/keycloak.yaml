@@ -10,7 +10,9 @@ vendor: "the Keycloak project (CNCF)"
 what: "the Keycloak members of AO's login path — is each ready"
 class: identity
 version: 0.1.0
-state: partial
+supports:
+  - "Keycloak 26.8 (tested)"
+state: live
 licence: MPL-2.0
 contributes:
   - point: hlth.adapter@1
@@ -19,5 +21,5 @@ contributes:
     crate: hlth-lib
     operations: [check]
     edition: tiny
-    state: partial
-    note: "the adapter `keycloak` of hlth.yaml — `ready:<node>` and the rule over the members; read through a GET of each member's readiness endpoint; proven by unit tests on recorded command output and answers; no run against the service is on record"
+    state: live
+    note: "the adapter `keycloak` of hlth.yaml — `ready:<node>` and the rule over the members; read through a GET of each member's readiness endpoint; proven live: scenario login-path-live starts Keycloak 26.8, Wiki.js 2.5, Pomerium 0.33 and HAProxy 3.2 in podman — Keycloak ready, then stopped; the parsers are unit-tested on recorded answers"

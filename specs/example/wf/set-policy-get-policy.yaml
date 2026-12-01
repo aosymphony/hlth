@@ -1,0 +1,46 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh hlth example set-policy-get-policy
+#
+# A PARAMETER POLICY of `hlth check`: the cheap probes as the
+# health+json answer, stored under a name and read back — `aoex hlth check
+# --policy <name>` runs with it. A dry run writes nothing; the set writes
+# version 1.
+name: set-policy-get-policy
+kind: atomic
+group: govern
+card: set policy
+description: |-
+  Store a parameter policy for `hlth check` (--class cheap --json true): a dry run writes nothing, the set writes version 1, get policy reads it back as JSON.
+runner: shell
+variables:
+  NAME: 'cheap-json'                                  # --name: the policy's name
+  DESCRIPTION: 'the cheap probes as health+json'   # --description
+  WORK: ''                                            # the run's scratch (bound by the sandbox)
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+tasks:
+- name: a-dry-run-writes-nothing
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_DATA}"; unset AO_OUTPUT AO_MODE;
+    aoex hlth set policy --command check --name "${NAME}" --class cheap --json true --dry-run true > "${WORK}/dry.txt"; cat "${WORK}/dry.txt";
+    grep -q 'would be set as version 1' "${WORK}/dry.txt"; test ! -e "${AO_DATA}/hlth/policies/check/${NAME}.yaml"
+- name: set-policy
+  depends_on: [a-dry-run-writes-nothing]
+  command: >-
+    set -e; unset AO_OUTPUT AO_MODE;
+    aoex hlth set policy --command check --name "${NAME}" --description "${DESCRIPTION}" --class cheap --json true > "${WORK}/set.txt"; cat "${WORK}/set.txt";
+    grep -q 'set as version 1' "${WORK}/set.txt"
+- name: get-policy
+  depends_on: [set-policy]
+  command: >-
+    set -e; unset AO_OUTPUT AO_MODE; aoex hlth get policy --name "${NAME}" --json true > "${WORK}/get.json";
+    python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["policies"][0]; assert p["version"]==1 and p["command"]=="check" and p["parameters"]=={"class":"cheap","json":"true"}, p' "${WORK}/get.json"
+edges:
+- from: a-dry-run-writes-nothing
+  to: set-policy
+- from: set-policy
+  to: get-policy

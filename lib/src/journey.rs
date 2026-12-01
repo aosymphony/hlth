@@ -4,18 +4,27 @@
 //! when any hop refuses or the whole walk takes longer than its limit
 //! (10 s), and names the hop. Off by default (`journeys.login.enabled`).
 //!
-//! The password is read from its file for the POST only and handed to curl
-//! on stdin (never argv, never a check's output); the cookie jar lives in a
-//! private temporary directory removed afterwards. Read-only towards the
+//! The walk is fndn-http's (`Session`: followed redirects, the effective
+//! URL, a cookie jar in memory): no child process, no file. The password is
+//! read from its file for the POST only and goes to the login form's host
+//! alone — never argv, never a check's output; a redirect continues as a GET
+//! without it. https, or http to a loopback address (the fleet's HTTP
+//! rule): a password is not sent in the clear. Read-only towards the
 //! estate: a login and a GET — no object is written.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use fndn_http::{Request, Session, TlsOpts, Transport, Url};
+
 use crate::check::Check;
 use crate::config::LoginJourney;
-use crate::exec;
 use crate::status::Status;
+
+/// What the journey calls itself.
+pub const USER_AGENT: &str = "aoex-hlth journey";
+/// A page of the walk is read up to this size.
+pub const MAX_PAGE: u64 = 4 << 20;
 
 /// The Keycloak login form's action (`<form id="kc-form-login" … action="…">`),
 /// HTML entities undone.
@@ -28,14 +37,6 @@ pub fn form_action(html: &str) -> Option<String> {
     let rest = &tag[a..];
     let action = &rest[..rest.find('"')?];
     Some(action.replace("&amp;", "&"))
-}
-
-/// curl's `-w` trailer: `\n<code> <effective url>`.
-pub fn split_trailer(out: &str) -> (String, Option<u16>, String) {
-    let (body, trailer) = out.rsplit_once('\n').unwrap_or(("", out));
-    let mut w = trailer.splitn(2, ' ');
-    let code = w.next().and_then(|c| c.trim().parse().ok()).filter(|c: &u16| *c != 0);
-    (body.to_string(), code, w.next().unwrap_or("").trim().to_string())
 }
 
 fn origin(url: &str) -> String {
@@ -87,43 +88,59 @@ fn account(j: &LoginJourney) -> &str {
     }
 }
 
-fn esc(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+/// One answer of the walk: what the verdict reads — (body, HTTP code, the
+/// effective URL as a check may show it: secrets of its query out) —, the
+/// effective URL itself, and why there is no answer.
+type Answer = ((String, Option<u16>, String), Option<Url>, Option<String>);
+
+fn ask(session: &Session<'_>, req: Result<Request, fndn_http::Error>, j: &LoginJourney, limit: Duration) -> Answer {
+    let sent = req.and_then(|r| {
+        let r = r.header("User-Agent", USER_AGENT).timeout(limit).max_response(MAX_PAGE);
+        let r = if j.ca_file.is_empty() { r } else { r.tls(TlsOpts { ca_file: Some(PathBuf::from(&j.ca_file)), ..TlsOpts::default() }) };
+        session.send(r)
+    });
+    match sent {
+        Ok(w) => ((w.response.text(), Some(w.response.status), w.shown_url()), Some(w.url), None),
+        Err(e) => ((String::new(), None, String::new()), None, Some(e.to_string())),
+    }
 }
 
-/// Walk it.
+/// Walk it (the process's HTTP client).
 pub fn login(j: &LoginJourney, home: &Path) -> Check {
-    let limit = Duration::from_secs(j.limit_s.unwrap_or(10));
+    login_over(fndn_http::Http::blocking(), j, home)
+}
+
+/// Walk it over a transport (a test's).
+pub fn login_over(transport: &dyn Transport, j: &LoginJourney, home: &Path) -> Check {
+    let limit = Duration::from_secs(j.limit_s.unwrap_or(10).max(1));
     let pw_path: PathBuf = home.join(if j.password_file.is_empty() { "config/hlth/probe.password" } else { &j.password_file });
     let mk = |s: Status, o: String| Check::new("journey", "login", s, "journey", &j.url).output(o);
     let password = match std::fs::read_to_string(&pw_path) {
         Ok(p) => p.trim_end_matches(['\n', '\r']).to_string(),
         Err(e) => return mk(Status::Fail, format!("the probe account's password file $AO_HOME/{} is not readable: {}", pw_path.strip_prefix(home).unwrap_or(&pw_path).display(), e.kind())),
     };
-    let dir = std::env::temp_dir().join(format!("hlth-journey-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let jar = dir.join("jar");
-    let secs = limit.as_secs().max(1).to_string();
-    let base = |extra: &[&str]| {
-        let mut a = exec::argv(&["curl", "-sS", "-L", "--max-time", &secs, "-c", jar.to_str().unwrap_or(""), "-b", jar.to_str().unwrap_or(""), "-A", "aoex-hlth journey", "-w", "\n%{http_code} %{url_effective}"]);
-        if !j.ca_file.is_empty() {
-            a.extend(exec::argv(&["--cacert", &j.ca_file]));
-        }
-        a.extend(exec::argv(extra));
-        a
-    };
+    // one jar for the walk: the login's cookies lead back into the GUI
+    let session = Session::new(transport);
     let start = Instant::now();
-    let o = exec::run(&base(&[&j.url]), None, limit + Duration::from_secs(2));
-    let entry = split_trailer(&o.stdout);
+    let (entry, page, why) = ask(&session, Request::get(&j.url), j, limit);
     let after = form_action(&entry.0).map(|action| {
-        let cfg = format!("data-urlencode = \"username={}\"\ndata-urlencode = \"password={}\"\ndata = \"credentialId=\"\n", esc(account(j)), esc(&password));
-        let p = exec::run(&base(&["-K", "-", &action]), Some(cfg.as_bytes()), limit + Duration::from_secs(2));
-        split_trailer(&p.stdout)
+        // the form's action, read against the page it stands on
+        let target = page.as_ref().and_then(|p| p.join(&action).ok()).map(|u| u.to_string()).unwrap_or(action);
+        let form = [("username", account(j)), ("password", password.as_str()), ("credentialId", "")];
+        ask(&session, Request::post(&target).map(|r| r.form(&form)), j, limit)
     });
     let elapsed = start.elapsed();
-    let _ = std::fs::remove_dir_all(&dir);
+    let (after, why_after) = match after {
+        Some((a, _, w)) => (Some(a), w),
+        None => (None, None),
+    };
     let (s, out) = verdict(j, &entry, after.as_ref(), elapsed, limit);
-    let out = if entry.1.is_none() && !o.ok() { format!("{out} — {}", o.why()) } else { out };
+    // the transport's own word where a hop gave no answer (redacted by fndn-http)
+    let silent = entry.1.is_none() || after.as_ref().is_some_and(|a| a.1.is_none());
+    let out = match why.or(why_after) {
+        Some(w) if silent => format!("{out} — {w}"),
+        _ => out,
+    };
     mk(s, out).value((elapsed.as_millis() as u64) as f64 / 1000.0, "s")
 }
 
@@ -147,12 +164,6 @@ mod tests {
     }
 
     #[test]
-    fn trailers_split() {
-        assert_eq!(split_trailer("body\n200 https://x/"), ("body".into(), Some(200), "https://x/".into()));
-        assert_eq!(split_trailer("\n000 "), ("".into(), None, "".into()));
-    }
-
-    #[test]
     fn verdicts_name_the_hop() {
         let ten = Duration::from_secs(10);
         let ok = verdict(&j(), &ans(KC, Some(200), "https://kc.lan/realms/ao/protocol/openid-connect/auth"), Some(&ans("<title>AO</title>", Some(200), "https://ao.lan/")), Duration::from_secs(2), ten);
@@ -173,8 +184,91 @@ mod tests {
     #[test]
     fn no_password_no_walk() {
         let d = tempfile::tempdir().unwrap();
-        let c = login(&j(), d.path());
+        let m = fndn_http::Mock::new();
+        let c = login_over(&m, &j(), d.path());
         assert_eq!(c.status, Status::Fail);
         assert!(c.output.contains("password file"));
+        assert!(m.seen().is_empty(), "nothing is asked without the password");
+    }
+
+    const PW: &str = "s3cret&p w";
+
+    fn home() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("config/hlth")).unwrap();
+        std::fs::write(d.path().join("config/hlth/probe.password"), format!("{PW}\n")).unwrap();
+        d
+    }
+
+    /// The entry's answers: Pomerium's redirect to Keycloak, Keycloak's form.
+    fn to_the_form(m: &fndn_http::Mock) {
+        m.answer_with(302, &[("Location", "https://kc.lan/realms/ao/protocol/openid-connect/auth?client_id=gui"), ("Set-Cookie", "_csrf=c1; Path=/; Secure")], "");
+        m.answer_with(200, &[("Set-Cookie", "AUTH_SESSION_ID=s1; Path=/realms/ao/; Secure; HttpOnly")], KC.replace("https://ao.lan/realms", "/realms"));
+    }
+
+    #[test]
+    fn the_walk_logs_in_and_opens_the_gui() {
+        let (d, m) = (home(), fndn_http::Mock::new());
+        to_the_form(&m);
+        m.answer_with(302, &[("Location", "https://ao.lan/oauth2/callback?code=c0de"), ("Set-Cookie", "KEYCLOAK_IDENTITY=id; Path=/realms/ao/; Secure")], "");
+        m.answer_with(302, &[("Location", "/"), ("Set-Cookie", "_pomerium=tok; Path=/; Secure")], "");
+        m.answer(200, "<html><title>AO</title></html>");
+        let c = login_over(&m, &j(), d.path());
+        assert_eq!(c.status, Status::Pass, "{}", c.output);
+        assert!(c.output.contains("account probe logged in through https://ao.lan/"), "{}", c.output);
+        let seen = m.seen();
+        assert_eq!(seen.iter().map(|s| (s.method.as_str(), s.url.as_str())).collect::<Vec<_>>(), vec![
+            ("GET", "https://ao.lan/"),
+            ("GET", "https://kc.lan/realms/ao/protocol/openid-connect/auth?client_id=gui"),
+            // the form's relative action, read against Keycloak's page
+            ("POST", "https://kc.lan/realms/ao/login-actions/authenticate?session_code=a&execution=b"),
+            ("GET", "https://ao.lan/oauth2/callback?code=c0de"),
+            ("GET", "https://ao.lan/"),
+        ]);
+        assert_eq!(seen[2].body, b"username=probe&password=s3cret%26p+w&credentialId=", "the form, url-encoded");
+        assert_eq!(seen[2].header("content-type"), Some("application/x-www-form-urlencoded"));
+        assert_eq!(seen[2].header("cookie"), Some("AUTH_SESSION_ID=s1"), "Keycloak's session cookie goes back to Keycloak");
+        assert_eq!(seen[3].header("cookie"), Some("_csrf=c1"));
+        assert_eq!(seen[4].header("cookie"), Some("_csrf=c1; _pomerium=tok"), "the login's cookie opens the GUI");
+        assert!(seen.iter().all(|s| s.header("user-agent") == Some(USER_AGENT)));
+        // the password went to the form's host, in the body, once
+        let carries = |s: &fndn_http::Seen| String::from_utf8_lossy(&s.body).contains("s3cret") || s.url.contains("s3cret") || s.headers.iter().any(|(_, v)| v.contains("s3cret"));
+        assert_eq!(seen.iter().filter(|s| carries(s)).map(|s| s.url.as_str()).collect::<Vec<_>>(), vec![seen[2].url.as_str()]);
+        assert!(!c.output.contains("s3cret") && !format!("{c:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn the_walk_names_the_hop_that_refuses() {
+        let d = home();
+        // the entry does not answer
+        let m = fndn_http::Mock::new();
+        m.fail(fndn_http::Error::Connect { method: fndn_http::Method::Get, url: "https://ao.lan/".into(), why: "connection refused".into() });
+        let c = login_over(&m, &j(), d.path());
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.output.contains("HAProxy") && c.output.contains("connection refused"), "{}", c.output);
+        assert_eq!(m.seen().len(), 1, "no form, no POST");
+        // Keycloak answers the form again
+        let m = fndn_http::Mock::new();
+        to_the_form(&m);
+        m.answer(200, KC);
+        let c = login_over(&m, &j(), d.path());
+        assert!(c.status == Status::Fail && c.output.contains("refused the login of account probe"), "{}", c.output);
+        // Keycloak does not answer the POST
+        let m = fndn_http::Mock::new();
+        to_the_form(&m);
+        m.fail(fndn_http::Error::Timeout { method: fndn_http::Method::Post, url: "https://kc.lan/realms/ao/login-actions/authenticate".into(), after: Duration::from_secs(10) });
+        let c = login_over(&m, &j(), d.path());
+        assert!(c.output.contains("Keycloak does not answer the login") && c.output.contains("no answer within 10 s"), "{}", c.output);
+        // the login ends somewhere else than the GUI
+        let m = fndn_http::Mock::new();
+        to_the_form(&m);
+        m.answer(403, "forbidden");
+        let c = login_over(&m, &j(), d.path());
+        assert!(c.output.contains("did not open: HTTP 403 at https://kc.lan/"), "{}", c.output);
+        // a password is not sent in the clear: plain http on a remote host is refused before anything is asked
+        let m = fndn_http::Mock::new();
+        let c = login_over(&m, &LoginJourney { url: "http://ao.lan/".into(), ..j() }, d.path());
+        assert!(c.status == Status::Fail && c.output.contains("http is refused"), "{}", c.output);
+        assert!(m.seen().is_empty());
     }
 }

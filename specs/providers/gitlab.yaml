@@ -11,7 +11,9 @@ what: "can AO reach a GitLab and is its token accepted"
 class: identity
 also: [workflow]
 version: 0.1.0
-state: partial
+supports:
+  - "GitLab CE 18.5 (tested)"
+state: live
 licence: MPL-2.0
 connections: [gitlab]
 contributes:
@@ -21,5 +23,5 @@ contributes:
     crate: hlth-lib
     operations: [reach, login]
     edition: tiny
-    state: partial
-    note: "a prvd connection of type `gitlab` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /api/v4/user with the private token, read-only); proven against a stand-in answering like the product (scenario provider-health) — no instance was probed"
+    state: live
+    note: "a prvd connection of type `gitlab` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /api/v4/user with the private token, read-only); proven live: scenario gitlab-live starts GitLab CE 18.5 (Omnibus) in podman — a read_api token of root accepted, a wrong one refused (HTTP 401); the provider tree and verdict against a stand-in (scenario provider-health)"

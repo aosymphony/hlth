@@ -12,7 +12,9 @@ class: container
 subclass: orchestrator
 also: [workload]
 version: 0.1.0
-state: partial
+supports:
+  - "Kubernetes 1.31 — k3s (tested)"
+state: live
 licence: MPL-2.0
 connections: [kubernetes]
 contributes:
@@ -22,5 +24,5 @@ contributes:
     crate: hlth-lib
     operations: [reach, login]
     edition: tiny
-    state: partial
-    note: "a prvd connection of type `kubernetes` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /api with the bearer token, read-only); proven against a stand-in answering like the product (scenario provider-health) — no instance was probed"
+    state: live
+    note: "a prvd connection of type `kubernetes` is a provider of provider health: reach (TCP), TLS (the certificate's expiry) and login (GET /api with the bearer token, read-only); proven live: scenario providers-live starts a Kubernetes 1.31 API server (k3s) in podman — TLS against the cluster's CA, the token accepted, a wrong one refused (HTTP 401); the provider tree and verdict against a stand-in (scenario provider-health)"

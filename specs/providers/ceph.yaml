@@ -11,7 +11,9 @@ what: "the Ceph cluster under AO — its health, monitor quorum and OSDs"
 class: storage
 subclass: object
 version: 0.1.0
-state: partial
+supports:
+  - "Ceph 19.2 Squid (tested)"
+state: live
 licence: MPL-2.0
 contributes:
   - point: hlth.adapter@1
@@ -20,5 +22,5 @@ contributes:
     crate: hlth-lib
     operations: [check]
     edition: tiny
-    state: partial
-    note: "the adapter `ceph` of hlth.yaml — `health`, `quorum`, `osds`; read through `ceph health`, `ceph quorum_status`, `ceph osd stat`; proven by unit tests on recorded command output and answers; no run against the service is on record"
+    state: live
+    note: "the adapter `ceph` of hlth.yaml — `health`, `quorum`, `osds`; read through `ceph health`, `ceph quorum_status`, `ceph osd stat`; proven live: scenario ceph-live runs a Ceph 19.2 cluster (one monitor, one manager, two memstore OSDs) in podman — HEALTH_OK, an OSD down (OSD_DOWN), the monitor down; the parsers are unit-tested on recorded answers"

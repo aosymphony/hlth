@@ -675,7 +675,10 @@ pub fn pomerium(m: &config::Members, t: &Thresholds) -> Vec<Check> {
     out
 }
 
-/// HAProxy's stats CSV → the backends and servers not UP (`pxname/svname status`).
+/// HAProxy's stats CSV → the servers and those not UP (`pxname/svname
+/// status`). The FRONTEND and BACKEND rows are a proxy's aggregates, no
+/// server (found live against HAProxy 3.2: a backend of two servers, one
+/// down, read "1 of 3 server(s) not up").
 pub fn parse_haproxy_csv(text: &str) -> Option<(usize, Vec<String>)> {
     let mut lines = text.lines();
     let head = lines.next()?.trim_start_matches("# ");
@@ -685,7 +688,7 @@ pub fn parse_haproxy_csv(text: &str) -> Option<(usize, Vec<String>)> {
     let mut down = Vec::new();
     for l in lines.filter(|l| !l.trim().is_empty()) {
         let f: Vec<&str> = l.split(',').collect();
-        if f.len() <= ist || f[is] == "FRONTEND" {
+        if f.len() <= ist || f[is] == "FRONTEND" || f[is] == "BACKEND" {
             continue;
         }
         total += 1;
@@ -1218,7 +1221,9 @@ mod tests {
         assert!(members_rule("keycloak", "ready", &[m(Status::Pass, "a"), m(Status::Fail, "b")]).output.contains("not: b"));
         let csv = "# pxname,svname,qcur,status,x\nfe,FRONTEND,0,OPEN,\npomerium,ao01,0,UP,\npomerium,ao02,0,DOWN,\npomerium,BACKEND,0,UP,\n";
         let (n, down) = parse_haproxy_csv(csv).unwrap();
-        assert_eq!((n, down.clone()), (3, vec!["pomerium/ao02 DOWN".to_string()]));
+        assert_eq!((n, down.clone()), (2, vec!["pomerium/ao02 DOWN".to_string()]));
+        // a `listen stats` section: its FRONTEND and BACKEND rows, no server
+        assert_eq!(parse_haproxy_csv("# pxname,svname,status\nstats,FRONTEND,OPEN\nstats,BACKEND,UP\n"), Some((0, vec![])));
         assert_eq!(haproxy_stats_check("u", Some((n, down)), "").status, Status::Warn);
         assert_eq!(haproxy_stats_check("u", None, "refused").status, Status::Fail);
         assert!(parse_haproxy_csv("no header").is_none());

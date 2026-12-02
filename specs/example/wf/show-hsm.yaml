@@ -19,7 +19,7 @@ description: |-
 runner: shell
 variables:
   MODULE: '/usr/lib64/pkcs11/p11-kit-trust.so'  # --pkcs11-module: the PKCS#11 module to load
-  TOKEN: 'System Trust'                       # --token-label: the token to look at
+  TOKEN: 'System Trust'                       # --token-label: the token to look at  # safe-scan: allow a PKCS#11 token's label, no secret
   WORK: ''                                    # the run's scratch (bound by the sandbox)
 sandbox:
   env:

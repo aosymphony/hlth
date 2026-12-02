@@ -15,12 +15,12 @@ path = "src/main.rs"
 
 [dependencies]
 # the message catalogue's one parse and render (msgh_lib::Catalog)
-msgh-lib = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.41" }
+msgh-lib = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.42" }
 hlth-lib = { path = "../lib" }
 # `show hsm`: the module's facts read without a PIN (fndn-pkcs11, cryptoki)
-fndn-pkcs11 = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.41" }
+fndn-pkcs11 = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.42" }
 # THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.41", features = ["clap-bridge"] }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.42", features = ["clap-bridge"] }
 clap = { version = "4", features = ["derive", "env", "string"] }
 clap_mangen = "0.2"
 serde_json = "1"
@@ -32,4 +32,4 @@ tempfile = "3"
 
 [build-dependencies]
 # build.rs: the release it was built from (command_spec::release::stamp)
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.41" }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.42" }

@@ -576,7 +576,7 @@ pub struct Haproxy {
 pub struct Wikijs {
     /// `name=url` or `url` of every instance
     pub urls: Vec<String>,
-    /// the page read through the instance's pool (default `/`)
+    /// the page read through the instance's pool (default `/`); `{host}` = the instance URL's host
     #[serde(default)]
     pub page: String,
     /// text the page must contain (default `<title>`)

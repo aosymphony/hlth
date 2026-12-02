@@ -23,7 +23,7 @@ topic: configs
 | `keycloak` | every node's `/health/ready` |
 | `pomerium` | every node's entry |
 | `haproxy` | the entry ports, the stats CSV, the certificate sync's age |
-| `wikijs` | a page read through each instance's pool |
+| `wikijs` | a page read through each instance's pool: `urls` (`name=url` of every instance), `page` (default `/`; `{host}` = the instance URL's host — Wiki.js 3: `/_api/sites/{host}`), `expect` (default `<title>`; Wiki.js 3: `"hostname"`) |
 | `gui` | the GUI estate: running workers probed, sleeping ones never woken; `urls` for daemons outside the estate; the account store's records (`accounts`: names only, never a hash) |
 | `engines` | the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`) |
 | `certificates` | TLS endpoints (`endpoint`, `servername`, `ca_file`, `starttls`: `postgres`, `smtp`, `imap` or `pop3`) and PEM files (`file`); an endpoint's chain is verified against the system's store, its `ca_file` and the estate's bundle (`hlth.tls.ca-bundle`), and the certificate must name `servername` |

@@ -740,7 +740,7 @@ pub fn wikijs(w: &config::Wikijs, t: &Thresholds) -> Vec<Check> {
         .iter()
         .map(|u| {
             let (n, url) = config::named(u, "");
-            let full = format!("{}{}", url.trim_end_matches('/'), page);
+            let full = format!("{}{}", url.trim_end_matches('/'), wikijs_page(page, &url));
             probes::request("wikijs", &format!("page:{n}"), &full, expect, limit(t)).about(&n)
         })
         .collect();
@@ -748,6 +748,13 @@ pub fn wikijs(w: &config::Wikijs, t: &Thresholds) -> Vec<Check> {
     let mut out = members;
     out.push(rule);
     out
+}
+
+/// The page of one instance: `{host}` stands for the instance URL's host (Wiki.js 3 answers
+/// `/_api/sites/<host>` with the site of that host name).
+pub fn wikijs_page(page: &str, url: &str) -> String {
+    let host = url.split("://").last().unwrap_or(url).split(['/', ':']).next().unwrap_or("");
+    page.replace("{host}", host)
 }
 
 /// One worker of the estate supervisor's state file (`estate.json`).
@@ -895,6 +902,13 @@ pub fn gui_check(fam: &str, base: &str, health: &exec::Http, healthz: Option<&ex
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wikijs_page_names_the_instance_host() {
+        assert_eq!(wikijs_page("/_api/sites/{host}", "http://192.168.201.11:3081"), "/_api/sites/192.168.201.11");
+        assert_eq!(wikijs_page("/_api/sites/{host}", "https://wiki3.lan/"), "/_api/sites/wiki3.lan");
+        assert_eq!(wikijs_page("/en/home", "http://a:3000"), "/en/home");
+    }
 
     fn t() -> Thresholds {
         Thresholds::default()

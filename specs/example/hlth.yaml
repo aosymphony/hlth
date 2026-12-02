@@ -15,7 +15,8 @@ formations:
 keycloak: {urls: ['ao01=http://192.168.201.11:9000', 'ao02=http://192.168.201.12:9000', 'ao03=http://192.168.201.13:9000']}
 pomerium: {urls: ['ao01=https://192.168.201.11:8443/', 'ao02=https://192.168.201.12:8443/', 'ao03=https://192.168.201.13:8443/']}
 haproxy: {stats: 'http://127.0.0.1:8404/stats;csv', ports: ['127.0.0.1:443', '127.0.0.1:80'], certsync: /etc/haproxy/certs/ao.pem}
-wikijs: {urls: ['ao01=http://192.168.201.11:3000', 'ao02=http://192.168.201.12:3000', 'ao03=http://192.168.201.13:3000'], page: /en/home, expect: '<title>'}
+# Wiki.js 3 (:3081): the site of the instance's own address through its database pool ({host} = each URL's host)
+wikijs: {urls: ['ao01=http://192.168.201.11:3081', 'ao02=http://192.168.201.12:3081', 'ao03=http://192.168.201.13:3081'], page: '/_api/sites/{host}', expect: '"hostname"'}
 # the GUI estate: only RUNNING workers are probed (estate.json); a sleeping one is idle by design
 gui: {}
 engines: {urls: ['wfen=http://127.0.0.1:7701', 'wlen=http://127.0.0.1:7402']}

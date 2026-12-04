@@ -577,7 +577,7 @@ pub fn token_secret(env: &std::collections::BTreeMap<String, String>, var: &str,
     match (plain, by_ref) {
         (Some(_), Some(_)) => Err(format!("{var} is given by value and by reference ({var}_ref) — neither is used")),
         (Some(v), None) => Ok(v.clone()),
-        (None, Some(r)) if r.trim().starts_with("safe://") => resolver(r.trim()).map_err(|e| format!("{var}_ref: {e}")),
+        (None, Some(r)) if fndn_prim::secret::is_safe_ref(r) => resolver(r.trim()).map_err(|e| format!("{var}_ref: {e}")),
         (None, Some(_)) => Err(format!("{var}_ref is no safe:// reference")),
         (None, None) => Err(format!("{var} not set")),
     }

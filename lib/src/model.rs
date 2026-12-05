@@ -394,7 +394,7 @@ mod tests {
     fn c(comp: &str, check: &str, s: Status, about: &str) -> Check {
         Check::new(comp, check, s, "x", "t").about(about).output(format!("{comp} {check} {s}"))
     }
-    const OFFERS: &str = "offers:\n- id: observability\n  name: Observability\n  families: [obss, moni, obsv, ntfr]\n- id: nothing-here\n  name: Nope\n  families: [zzzz]\n";
+    const OFFERS: &str = "offers:\n- id: observability\n  name: Observability\n  families: [mobs, moni, obsv, ntfr]\n- id: nothing-here\n  name: Nope\n  families: [zzzz]\n";
     const USAGE: &str = "substrates:\n- family: ntfr\n  products:\n  - {family: moni, plane: rust}\n";
 
     fn model() -> Model {

@@ -1,0 +1,52 @@
+# AO workflow — scenario: node-fitness
+#
+# THE NODE'S FITNESS FOR NEW WORK on a fake /proc and /sys (AO_HLTH_HOST_ROOT): the node
+# adapter's fitness checks read the root's mount table, EDAC counters and cards. A clean tree
+# passes ro-mount and edac (the counters since boot said); the root file system mounted
+# read-only fails ro-mount, naming the mount, and makes the answer fail (exit 2). With
+# `node_adapter: {fitness: false}` no fitness check is made. These checks feed the admission
+# document the agent writes after each cheap pass (`$AO_DATA/hlth/admission.json`), the input
+# the workload engine admits steps by.
+name: node-fitness
+description: |-
+  Scenario: hlth check --component node on a fake /proc and /sys — a clean tree passes ro-mount and edac; the root mounted read-only fails ro-mount naming it (exit 2); fitness off makes no fitness check.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+    AO_HLTH_HOST_ROOT: $CASE_TMP/host
+tier: single
+audience: quick
+tasks:
+- name: a-clean-node
+  command: >-
+    set -e; H="${AO_HLTH_HOST_ROOT}"; mkdir -p "${WORK}" "${AO_HOME}/config/hlth" "$H/proc/self" "$H/sys/devices/system/edac/mc/mc0" "$H/sys/class/net";
+    echo 5 > "$H/sys/devices/system/edac/mc/mc0/ce_count"; echo 0 > "$H/sys/devices/system/edac/mc/mc0/ue_count";
+    printf '%s\n' '22 1 253:0 / / rw,relatime shared:1 - xfs /dev/mapper/rhel-root rw' '23 22 253:2 / /home rw,relatime shared:2 - xfs /dev/mapper/rhel-home rw' '24 22 0:21 / /proc rw - proc proc rw' > "$H/proc/self/mountinfo";
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/clean.json" || rc=$?; test "$rc" -le 1;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
+    r=c["node:ro-mount"][0]; assert r["status"]=="pass" and "no local file system read-only" in r["output"], r;
+    e=c["node:edac"][0]; assert e["status"]=="pass" and "(0 / 5 since boot)" in e["output"], e' "${WORK}/clean.json"
+- name: the-root-read-only
+  depends_on: [a-clean-node]
+  command: >-
+    set -e; H="${AO_HLTH_HOST_ROOT}";
+    sed -i '1s/ rw,relatime / ro,relatime /' "$H/proc/self/mountinfo";
+    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/ro.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
+    r=c["node:ro-mount"][0]; assert r["status"]=="fail" and "read-only: / (xfs /dev/mapper/rhel-root)" in r["output"], r;
+    assert "/home" not in r["output"], r' "${WORK}/ro.json"
+- name: fitness-off
+  depends_on: [the-root-read-only]
+  command: >-
+    set -e;
+    printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, fitness: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/off.json" || rc=$?; test "$rc" -le 1;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1])).get("checks",{});
+    assert "node:ro-mount" not in c and "node:edac" not in c, list(c)' "${WORK}/off.json"

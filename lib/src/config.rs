@@ -455,6 +455,12 @@ pub struct NodeAdapter {
     /// a resync; the file system on an array joins the disk checks
     #[serde(default = "yes")]
     pub md: bool,
+    /// check the node's fitness for new work (crate::fitness: EDAC, thermal
+    /// throttling, read-only mounts, pools, storage links, kernel I/O
+    /// errors, network errors and retransmits, InfiniBand, GPUs) and write
+    /// the admission document the workload engine reads
+    #[serde(default = "yes")]
+    pub fitness: bool,
     /// where the arrays are read (default /proc/mdstat; a recorded copy
     /// stands in for a test — `mdadm --detail` is then not asked)
     #[serde(default = "default_mdstat")]
@@ -488,7 +494,7 @@ pub struct NodeAdapter {
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), build_cache_size: true, mountinfo: default_mountinfo() }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, fitness: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), build_cache_size: true, mountinfo: default_mountinfo() }
     }
 }
 

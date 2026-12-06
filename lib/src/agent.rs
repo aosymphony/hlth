@@ -180,7 +180,8 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
                 if let Some(p) = crate::estate::inventory_path(&cfg.estate.inventory, &roots.home) {
                     match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| crate::estate::parse(&s)) {
                         Ok(inv) => {
-                            let plane = if cfg.estate.plane.trim().is_empty() { roots.data.join("cephfs/estate") } else { PathBuf::from(cfg.estate.plane.trim()) };
+                            // the estate store: the configured one, else the node's own tree (`aoex ao serve store` keeps it), else a shared file system's
+                            let plane = if cfg.estate.plane.trim().is_empty() { [roots.data.join("estate"), roots.data.join("cephfs/estate")].into_iter().find(|d| d.is_dir()).unwrap_or_else(|| roots.data.join("estate")) } else { PathBuf::from(cfg.estate.plane.trim()) };
                             out.extend(crate::estate::digests(&inv, &roots.home, &roots.data, &plane));
                         }
                         Err(e) => out.push(Check::new(crate::estate::COMPONENT, "declaration", Status::Warn, "digest", &p.display().to_string()).output(format!("the estate-wide files' declaration does not read: {e}"))),

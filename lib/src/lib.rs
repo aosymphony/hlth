@@ -32,6 +32,8 @@ pub mod ibsm;
 pub mod check;
 pub mod config;
 pub mod estate;
+/// The node's fitness for new work and the admission document (fndn-hostread).
+pub mod fitness;
 pub mod events;
 pub mod exec;
 pub mod hold;

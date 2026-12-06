@@ -19,6 +19,7 @@ hsm                 single-fake  wf/hsm.yaml
 ib-sm               single-fake  wf/ib-sm.yaml
 login-path-live     single       wf/login-path-live.yaml
 md-mirror           single       wf/md-mirror.yaml
+node-fitness        single       wf/node-fitness.yaml
 orcharhino-health   single-fake  wf/orcharhino-health.yaml
 provider-health     single-fake  wf/provider-health.yaml
 providers-live      single       wf/providers-live.yaml

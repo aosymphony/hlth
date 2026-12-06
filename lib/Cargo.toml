@@ -14,6 +14,8 @@ path = "src/lib.rs"
 
 [dependencies]
 fndn-health = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.47" }
+# THE NODE'S READINGS (the fitness checks and the admission document): the reader the workload engine's admission uses
+fndn-hostread = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.47" }
 fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.47" }
 # secrets by reference: the fleet's one grammar and resolution path (fndn_prim::secret, semantics owned by safe)
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.47", features = ["fleet"] }

@@ -33,7 +33,7 @@
 # A run that fails before its stop leaves nothing behind: a guard removes every
 # container of <dir> after LIVE_TTL seconds (default 1200). The images are not
 # pulled here (a scenario SKIPs without them); the pg_auto_failover image is built
-# from op/ao fleet/nodes/install/kc-cluster/pgaf.Containerfile.
+# from op/ao fleet/nodes/install/keycloak-cluster/pgaf.Containerfile.
 set -euo pipefail
 KEYCLOAK_IMAGE="${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.2}"
 WIKIJS_IMAGE="${WIKIJS_IMAGE:-ghcr.io/requarks/wiki:2.5.315}"

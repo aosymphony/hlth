@@ -28,7 +28,7 @@ kinds: [integration]
 audience: live
 needs:
   - "podman (rootless, pasta)"
-  - "podman image localhost/ao-kc-pgaf:18.7-2.2 (built from op/ao fleet/nodes/install/kc-cluster/pgaf.Containerfile; not built by the scenario)"
+  - "podman image localhost/ao-kc-pgaf:18.7-2.2 (built from op/ao fleet/nodes/install/keycloak-cluster/pgaf.Containerfile; not built by the scenario)"
 tasks:
 - name: the-formation-runs
   command: >-

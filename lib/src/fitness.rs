@@ -226,8 +226,10 @@ impl Fitness {
             let mut fail = Vec::new();
             let mut warn = Vec::new();
             let prev = self.gpu_ecc.insert(gp.index, gp.ecc_uncorrected.unwrap_or(0));
-            if gp.ecc_uncorrected.unwrap_or(0) > prev.unwrap_or(0) {
-                fail.push(format!("{} new uncorrected ECC errors", gp.ecc_uncorrected.unwrap_or(0) - prev.unwrap_or(0)));
+            // the first pass is the baseline: the count since boot is said, not judged
+            let base = prev.unwrap_or(gp.ecc_uncorrected.unwrap_or(0));
+            if gp.ecc_uncorrected.unwrap_or(0) > base {
+                fail.push(format!("{} new uncorrected ECC errors", gp.ecc_uncorrected.unwrap_or(0) - base));
             }
             if gp.remap_failure == Some(true) {
                 fail.push("row remapping failed".into());
@@ -404,7 +406,7 @@ mod tests {
         let r = hr::Root::at(d.path());
         let mut rec = BTreeMap::new();
         rec.insert(
-            "nvidia-smi".to_string(),
+            format!("nvidia-smi --query-gpu={} --format=csv,noheader,nounits", hr::gpu::NV_QUERY),
             "0, GPU-1, NVIDIA A100-SXM4-80GB, 00000000:3B:00.0, 0, 0, 81920, 0, 40, 60.0, 400.0, 3, 4, 16, 16, 0x0000000000000040, 0, 2, No, Disabled\n".to_string(),
         );
         let tools = hr::gpu::Recorded(rec);

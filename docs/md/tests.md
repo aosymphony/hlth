@@ -13,10 +13,10 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 20 cases in 20 scenario files |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 14 |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 21 cases in 21 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 15 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 163 |
+| unit tests | `#[test]` in the crates' `src/` | 166 |
 | integration tests | `#[test]` in the crates' `tests/` | 4 |
 
 ### Rust tests per crate
@@ -24,7 +24,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 10 | 0 | 0 |
-| `hlth-lib` | 153 | 4 | 0 |
+| `hlth-lib` | 156 | 4 | 0 |
 
 ## 2. The commands and their tests
 
@@ -43,6 +43,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | cli | `hsm` | asserted | hlth check --class request — check hsm on the published reading of the kit's helper ao-hsm-read (recorded Nitrokey answers): token, key and PIN ok pass, PIN count low warns (exit 1), PIN locked or no token fail (exit 2)… |
 | `check` | cli | `ib-sm` | asserted | hlth check --class request — check ib-sm through the kit's read-only helper (test mode, stand-in sminfo, sysfs and sudo): a master SM passes, a standby SM or no SM answering fails (exit 2), no active InfiniBand port no… |
 | `check` | cli | `md-mirror` | asserted | hlth check — the md probe on recorded /proc/mdstat: clean = pass, degraded = fail (exit 2), resync = warn, rebuild = fail, scrub = pass, inactive = fail |
+| `check` | cli | `node-fitness` | asserted | hlth check --component node on a fake /proc and /sys — a clean tree passes ro-mount and edac |
 | `check` | cli | `tls-trust` | asserted | hlth check — the certificate check's trust is the system store plus the CA named: the entry's ca_file or the estate's bundle verifies a private chain (pass), another CA does not (fail, code 20 or 21), none named is warn… |
 | `check` | unit | `aoex-hlth` `status_tree_shows_estate_node_component_check` | test | status tree shows estate node component check |
 | `check` | unit | `aoex-hlth` `explain_per_scope` | test | explain per scope |

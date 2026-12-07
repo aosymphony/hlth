@@ -855,7 +855,7 @@ pub fn accounts_check(data: &std::path::Path) -> Option<Check> {
             let named: Vec<String> = c.findings.iter().map(|f| format!("{} ({})", f.account, f.finding)).collect();
             Check::new("gui", "accounts", Status::Warn, "file", &target)
                 .value(c.findings.len() as u64, "unusable")
-                .output(format!("{} finding(s) of {} account record(s): {} — `aoex user check accounts` names each way out (`aoex user bind account --user <name> --provider <p>` for a record without a password and without a provider link)", c.findings.len(), c.accounts, named.join(" ")))
+                .output(format!("{} finding(s) of {} account record(s): {} — `aoex user check accounts` names each way out (`aoex user bind local-account --user <name> --provider <p>` for a record without a password and without a provider link)", c.findings.len(), c.accounts, named.join(" ")))
         }
     })
 }

@@ -7,8 +7,9 @@
 provider: wikijs
 title: "Wiki.js"
 vendor: "requarks.io"
-what: "the Wiki.js instances serving AO's documentation (class other: a wiki, no class names it) — does each serve a page"
-class: other
+what: "the Wiki.js instances serving AO's documentation — does each serve a page"
+class: documents
+subclass: wiki
 version: 0.1.0
 supports:
   - "Wiki.js 2.5 (tested)"

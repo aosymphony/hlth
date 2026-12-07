@@ -8,7 +8,8 @@ provider: katello
 title: "Red Hat Satellite · Foreman with Katello · orcharhino"
 vendor: "Red Hat · The Foreman project · ATIX AG"
 what: "the health of a Foreman / Katello server and its smart proxies, read-only — status, services, Pulp, Candlepin, tasks, manifest, capsule sync"
-class: other
+class: packages
+subclass: content
 version: 0.1.0
 supports:
   - "Foreman 5.0.1 with Katello 5.0.1, pulpcore 3.105 (tested)"

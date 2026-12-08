@@ -38,7 +38,8 @@ tasks:
   depends_on: [set-policy]
   command: >-
     set -e; unset AO_OUTPUT AO_MODE; aoex hlth get policy --name "${NAME}" --json true > "${WORK}/get.json";
-    python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["policies"][0]; assert p["version"]==1 and p["command"]=="check" and p["parameters"]=={"class":"cheap","json":"true"}, p' "${WORK}/get.json"
+    aoex util assert --file "${WORK}/get.json" --path policies.0.version --eq 1 && aoex util assert --file "${WORK}/get.json" --path policies.0.command --eq check;
+    aoex util assert --file "${WORK}/get.json" --path policies.0.parameters --len 2 && aoex util assert --file "${WORK}/get.json" --path policies.0.parameters.class --eq cheap && aoex util assert --file "${WORK}/get.json" --path policies.0.parameters.json --eq true
 edges:
 - from: a-dry-run-writes-nothing
   to: set-policy

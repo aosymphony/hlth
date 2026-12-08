@@ -25,15 +25,15 @@ tier: single
 tasks:
 - name: a-dry-run-writes-nothing
   command: >-
-    set -e; mkdir -p "${WORK}" "${AO_DATA}"; unset AO_OUTPUT AO_MODE;
-    aoex hlth set policy --command check --name "${NAME}" --class cheap --json true --dry-run true > "${WORK}/dry.txt"; cat "${WORK}/dry.txt";
-    grep -q 'would be set as version 1' "${WORK}/dry.txt"; test ! -e "${AO_DATA}/hlth/policies/check/${NAME}.yaml"
+    set -e; aoex util create directory --directory "${WORK}" && aoex util create directory --directory "${AO_DATA}"; unset AO_OUTPUT AO_MODE;
+    aoex hlth set policy --command check --name "${NAME}" --class cheap --json true --dry-run true > "${WORK}/dry.txt"; aoex util show file --file "${WORK}/dry.txt";
+    aoex util check text --file "${WORK}/dry.txt" --contains 'would be set as version 1'; aoex util check file --file "${AO_DATA}/hlth/policies/check/${NAME}.yaml" --exists false
 - name: set-policy
   depends_on: [a-dry-run-writes-nothing]
   command: >-
     set -e; unset AO_OUTPUT AO_MODE;
-    aoex hlth set policy --command check --name "${NAME}" --description "${DESCRIPTION}" --class cheap --json true > "${WORK}/set.txt"; cat "${WORK}/set.txt";
-    grep -q 'set as version 1' "${WORK}/set.txt"
+    aoex hlth set policy --command check --name "${NAME}" --description "${DESCRIPTION}" --class cheap --json true > "${WORK}/set.txt"; aoex util show file --file "${WORK}/set.txt";
+    aoex util check text --file "${WORK}/set.txt" --contains 'set as version 1'
 - name: get-policy
   depends_on: [set-policy]
   command: >-

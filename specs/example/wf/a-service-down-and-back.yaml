@@ -27,33 +27,33 @@ tasks:
 - name: a-scratch-estate
   # one port probe; no agent at --url (port 9): the commands read the state file
   command: >-
-    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth"; port=$(aoex util acquire port); echo "$port" > "${WORK}/port";
+    set -e; aoex util create directory --directory "${WORK}" && aoex util create directory --directory "${AO_HOME}/config/hlth"; port=$(aoex util acquire port); aoex util write file --file "${WORK}/port" --text "$port";
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n' "$port" > "${AO_HOME}/config/hlth/hlth.yaml"
 - name: check-now
   depends_on: [a-scratch-estate]
   # exit 2: the port does not answer; nothing is written
   command: >-
-    rc=0; aoex hlth check --scope ao > "${WORK}/check.txt" || rc=$?; cat "${WORK}/check.txt";
-    test "$rc" -eq 2 && grep -q '^      fail up  ' "${WORK}/check.txt" && test ! -e "${AO_DATA}/hlth/state.json"
+    rc=0; aoex hlth check --scope ao > "${WORK}/check.txt" || rc=$?; aoex util show file --file "${WORK}/check.txt";
+    aoex util check value --value "$rc" --eq 2 && aoex util check text --file "${WORK}/check.txt" --matches '^      fail up  ' && aoex util check file --file "${AO_DATA}/hlth/state.json" --exists false
 - name: one-round-of-the-agent
   depends_on: [check-now]
   command: >-
-    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2 && test -s "${AO_DATA}/hlth/state.json"
+    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; aoex util check value --value "$rc" --eq 2 && aoex util check file --file "${AO_DATA}/hlth/state.json" --min-bytes 1
 - name: status-and-explain
   depends_on: [one-round-of-the-agent]
   command: >-
-    set -e; rc=0; aoex hlth status --scope ao --url http://127.0.0.1:9 > "${WORK}/status.txt" 2> /dev/null || rc=$?; cat "${WORK}/status.txt"; test "$rc" -eq 2;
-    aoex hlth explain --scope ao --check svc --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null; cat "${WORK}/explain.txt";
-    grep -q 'probe: port 127.0.0.1:' "${WORK}/explain.txt"
+    set -e; rc=0; aoex hlth status --scope ao --url http://127.0.0.1:9 > "${WORK}/status.txt" 2> /dev/null || rc=$?; aoex util show file --file "${WORK}/status.txt"; aoex util check value --value "$rc" --eq 2;
+    aoex hlth explain --scope ao --check svc --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> /dev/null; aoex util show file --file "${WORK}/explain.txt";
+    aoex util check text --file "${WORK}/explain.txt" --matches 'probe: port 127.0.0.1:'
 - name: back-and-reported
   depends_on: [status-and-explain]
   # a listener on the port; three rounds recover the check; the report counts the failure
   command: >-
-    set -e; PORT="$(cat "${WORK}/port")" python3 -c 'import http.server,os; http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler).serve_forever()' & s=$!;
+    set -e; PORT="$(aoex util show file --file "${WORK}/port")" python3 -c 'import http.server,os; http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler).serve_forever()' & s=$!;
     trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
     for i in 1 2 3; do aoex hlth serve --once > /dev/null || true; sleep 1; done;
-    aoex hlth report --scope ao --window "${WINDOW}" --url http://127.0.0.1:9 > "${WORK}/report.txt" 2> /dev/null; cat "${WORK}/report.txt";
-    grep -qE '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s' "${WORK}/report.txt"
+    aoex hlth report --scope ao --window "${WINDOW}" --url http://127.0.0.1:9 > "${WORK}/report.txt" 2> /dev/null; aoex util show file --file "${WORK}/report.txt";
+    aoex util check text --file "${WORK}/report.txt" --matches '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s'
 edges:
 - from: a-scratch-estate
   to: check-now

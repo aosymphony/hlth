@@ -30,8 +30,8 @@ tier: single
 tasks:
 - name: read-the-tokens
   command: >-
-    test -r "${MODULE}" || { echo "show-hsm: no PKCS#11 module at ${MODULE} — SKIP"; exit 77; };
-    mkdir -p "${WORK}"; rc=0; aoex hlth show hsm --pkcs11-module "${MODULE}" --token-label "${TOKEN}" --output json > "${WORK}/hsm.json" || rc=$?; cat "${WORK}/hsm.json";
-    test "$rc" -le 2 && python3 -c 'import json,sys; f=json.load(open(sys.argv[1]))["facts"]; t=[s["token"] for s in f["slots"] if s.get("token_present") and s["token"]["label"]==sys.argv[2]];
+    aoex util check file --file "${MODULE}" --exists true || { echo "show-hsm: no PKCS#11 module at ${MODULE} — SKIP"; exit 77; };
+    aoex util create directory --directory "${WORK}"; rc=0; aoex hlth show hsm --pkcs11-module "${MODULE}" --token-label "${TOKEN}" --output json > "${WORK}/hsm.json" || rc=$?; aoex util show file --file "${WORK}/hsm.json";
+    aoex util check value --value "$rc" --le 2 && python3 -c 'import json,sys; f=json.load(open(sys.argv[1]))["facts"]; t=[s["token"] for s in f["slots"] if s.get("token_present") and s["token"]["label"]==sys.argv[2]];
     assert len(t)==1 and t[0]["flags"]["token_initialized"], f; v=json.load(open(sys.argv[1]));
     assert [x["level"] for x in v["findings"] if x["check"]=="token"]==["ok"], v["findings"]' "${WORK}/hsm.json" "${TOKEN}"

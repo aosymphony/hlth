@@ -1,24 +1,24 @@
 //! OLD VS NEW: the gui check's account-store reader (hlth's own line reader
 //! of `users.toml`, kept here only as the old side) against user's read-only
-//! check (`user_lib::account_check::check_store_file`) the check runs now.
+//! check (`usrl_lib::account_check::check_store_file`) the check runs now.
 //!
 //! Same: the records without a password and without a provider link (the
 //! old reader's only finding), the record and link counts.
-//! Expected divergences (the new side is user's whole rule, as `aoex user
+//! Expected divergences (the new side is user's whole rule, as `aoex usrm
 //! check accounts`): a password that is no PHC string, a provider link
 //! without its record, a link to a provider the identity file lacks; a
 //! store that does not parse is an error (the old reader guessed from the
-//! lines; a record op/user did not write — without `totp` — is one); `AO_USERS_FILE`
+//! lines; a record op/usrm did not write — without `totp` — is one); `AO_USERS_FILE`
 //! names the store (the old path was fixed).
 
 use std::path::Path;
 
-/// A store as op/user writes it: a local account with a PHC password, a
+/// A store as op/usrm writes it: a local account with a PHC password, a
 /// record a provider proves, a service account, a link to a namespaced name.
 pub(crate) const CLEAN: &str = "[policy]\nfactors = 2\n\n[[users]]\nname = \"aoemg\"\npassword = \"$pbkdf2-sha256$i=600000,l=32$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g\"\ntotp = \"SEED\"\n\n[[users]]\nname = \"anna\"\npassword = \"\"\ntotp = \"\"\n\n[[users]]\nname = \"pkmg/olga\"\npassword = \"\"\ntotp = \"\"\n\n[[services]]\nname = \"probe\"\nkey = \"k\"\n\n[external.anna]\nprovider = \"kc\"\n\n[external.\"pkmg/olga\"]\nprovider = \"kc\"\n";
 
 /// THE OLD SIDE: the reader the gui check had (a line reader of the form
-/// op/user writes, no TOML library) — person records (name, has a password)
+/// op/usrm writes, no TOML library) — person records (name, has a password)
 /// and the names its `[external.<name>]` tables link.
 fn old_parse_account_store(text: &str) -> (Vec<(String, bool)>, Vec<String>) {
     let unquote = |s: &str| s.trim().trim_matches('"').to_string();
@@ -57,13 +57,13 @@ fn old_unusable(text: &str) -> (Vec<String>, usize) {
     (bad, users.len())
 }
 
-fn new_check(dir: &Path, text: &str) -> user_lib::account_check::AccountCheck {
+fn new_check(dir: &Path, text: &str) -> usrl_lib::account_check::AccountCheck {
     let f = dir.join("users.toml");
     std::fs::write(&f, text).unwrap();
-    user_lib::account_check::check_store_file(&f, &dir.join("identity.yaml")).expect("a store").expect("it parses")
+    usrl_lib::account_check::check_store_file(&f, &dir.join("identity.yaml")).expect("a store").expect("it parses")
 }
 
-fn new_kind(c: &user_lib::account_check::AccountCheck, kind: &str) -> Vec<String> {
+fn new_kind(c: &usrl_lib::account_check::AccountCheck, kind: &str) -> Vec<String> {
     let mut v: Vec<String> = c.findings.iter().filter(|f| f.finding == kind).map(|f| f.account.clone()).collect();
     v.sort();
     v
@@ -104,6 +104,6 @@ fn the_expected_divergences() {
     let f = d.path().join("users.toml");
     std::fs::write(&f, "[[users]]\nname = \"x\"\npassword = \n").unwrap();
     // (a record without its totp field is no store user reads either: an error, as user's own loader)
-    assert!(user_lib::account_check::check_store_file(&f, &d.path().join("identity.yaml")).unwrap().is_err());
+    assert!(usrl_lib::account_check::check_store_file(&f, &d.path().join("identity.yaml")).unwrap().is_err());
     assert_eq!(old_unusable("[[users]]\nname = \"x\"\npassword = \n").0, vec!["x"]);
 }

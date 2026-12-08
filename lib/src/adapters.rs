@@ -837,25 +837,25 @@ pub fn gui(g: &config::Gui, data: &std::path::Path, t: &Thresholds) -> Vec<Check
 }
 
 /// THE ACCOUNT STORE'S RECORDS of the estate whose data root is `data`
-/// (`user_lib::users_file_in`: `AO_USERS_FILE`, else `<data>/ao/users.toml`),
-/// judged by user's own read-only check — the rule `aoex user check
-/// accounts` runs (`user_lib::account_check::check_store_file`: no session
+/// (`usrl_lib::users_file_in`: `AO_USERS_FILE`, else `<data>/ao/users.toml`),
+/// judged by user's own read-only check — the rule `aoex usrm check
+/// accounts` runs (`usrl_lib::account_check::check_store_file`: no session
 /// plane opened, nothing written, no hash leaves it): a finding (a record
 /// no login can use, a password no hash matches, a link without its record
 /// or to a provider the identity file lacks) → WARN with the names; none →
 /// PASS; no store, or one this account cannot read → none (local mode); a
 /// store that does not parse → FAIL.
 pub fn accounts_check(data: &std::path::Path) -> Option<Check> {
-    let path = user_lib::users_file_in(data);
+    let path = usrl_lib::users_file_in(data);
     let target = path.display().to_string();
-    Some(match user_lib::account_check::check_store_file(&path, &user_lib::identity::default_identity_path())? {
+    Some(match usrl_lib::account_check::check_store_file(&path, &usrl_lib::identity::default_identity_path())? {
         Err(e) => Check::new("gui", "accounts", Status::Fail, "file", &target).output(e),
         Ok(c) if c.findings.is_empty() => Check::new("gui", "accounts", Status::Pass, "file", &target).value(c.accounts as u64, "accounts").output(format!("{} account record(s), {} proven by a provider, every one usable", c.accounts, c.linked)),
         Ok(c) => {
             let named: Vec<String> = c.findings.iter().map(|f| format!("{} ({})", f.account, f.finding)).collect();
             Check::new("gui", "accounts", Status::Warn, "file", &target)
                 .value(c.findings.len() as u64, "unusable")
-                .output(format!("{} finding(s) of {} account record(s): {} — `aoex user check accounts` names each way out (`aoex user bind local-account --user <name> --provider <p>` for a record without a password and without a provider link)", c.findings.len(), c.accounts, named.join(" ")))
+                .output(format!("{} finding(s) of {} account record(s): {} — `aoex usrm check accounts` names each way out (`aoex usrm bind local-account --user <name> --provider <p>` for a record without a password and without a provider link)", c.findings.len(), c.accounts, named.join(" ")))
         }
     })
 }
@@ -1136,7 +1136,7 @@ mod tests {
         let c = accounts_check(d.path()).unwrap();
         assert_eq!(c.status, Status::Warn, "{c:?}");
         let o = format!("{c:?}");
-        assert!(o.contains("bs29 (no-credential)") && o.contains("aoex user check accounts"), "{o}");
+        assert!(o.contains("bs29 (no-credential)") && o.contains("aoex usrm check accounts"), "{o}");
         assert!(!o.contains("pbkdf2") && !o.contains("SEED"), "no hash, no seed: {o}");
         std::fs::write(&f, "users = [").unwrap();
         assert_eq!(accounts_check(d.path()).unwrap().status, Status::Fail);

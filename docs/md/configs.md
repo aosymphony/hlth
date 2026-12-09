@@ -58,11 +58,12 @@ topic: configs
 - The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
 - `$AO_DATA/hlth/disk-health.json` is the drives' baseline (media errors and reallocated sectors per serial number, recorded at a drive's first reading, never raised by a run): deleting a drive's entry acknowledges a growth — the next run records the drive anew.
-- Two settings are not thresholds:
+- Three settings are not thresholds:
 
 | Setting | Default | What it does |
 |---|---|---|
 | `hlth.node.failed-units.ignore` (`AO_HLTH_NODE_FAILED_UNITS_IGNORE`) | `none` | failed units that are not AO's concern, separated by commas or blanks, `*` `?` glob: no check `failed-unit:<unit>`, only named in `failed-units`; `none` = every failed unit reported |
+| `hlth.net.ignore-ports` (`AO_HLTH_NET_IGNORE_PORTS`) | `none` (empty by default) | physical network ports, separated by commas or blanks, that are never judged for carrier or errors: a passing check `net-errors:<port>` says so; a down port that is not configured needs no entry |
 | `hlth.tls.ca-bundle` (`AO_HLTH_TLS_CA_BUNDLE`) | empty | the estate's CA certificates (one PEM file, absolute path), trusted by every certificate check, provider tls check and provider login call beside the system's store and the entry's `ca_file` |
 
 - The ignore list and the allow-list differ: an accepted unit stays visible with its reason, owner and review date; an ignored one is dropped. The shipped allow-list already accepts `pmlogger_farm.service` and `yggdrasil.service`.

@@ -599,6 +599,27 @@ settings:
       - { value: "yggdrasil.service", gives: "the Red Hat connector is not reported" }
       - { value: "yggdrasil.service, ao-lab-expose-*.socket", gives: "the connector and every lab expose socket are not reported" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.net.ignore-ports
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_NET_IGNORE_PORTS
+    label: network ports ignored
+    type: string
+    default: none
+    help: >-
+      Physical network ports (card names) whose carrier and error counters are
+      never judged, separated by commas or blanks. An ignored port gets a
+      passing check `net-errors:<port>` that says it is ignored. A port that
+      is not configured (no address, no bond or bridge, no network profile)
+      needs no entry: its missing carrier is not a finding anyway. `none`
+      (the default): every configured port is judged.
+    examples:
+      - { value: none, gives: "the default — every configured port is judged" }
+      - { value: "eno1np0", gives: "port eno1np0 is never judged" }
+      - { value: "eno1np0, eno2np1", gives: "ports eno1np0 and eno2np1 are never judged" }
+    applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.tls.ca-bundle
     group: security
     scope: estate

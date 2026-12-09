@@ -160,7 +160,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             // THE NODE'S FITNESS FOR NEW WORK (the workload engine's admission input)
             if cfg.node_adapter.enabled && cfg.node_adapter.fitness {
                 let log = crate::fitness::kernel_log(&mut crate::fitness::KMSG_SEQ.lock().unwrap_or_else(|e| e.into_inner()));
-                let (checks, _unknown) = crate::fitness::checks(&crate::fitness::root(), &roots.data, &fndn_hostread::gpu::HostTools, log);
+                let (checks, _unknown) = crate::fitness::checks(&crate::fitness::root(), &roots.data, &fndn_hostread::gpu::HostTools, log, &t.net_ignore_ports);
                 out.extend(checks);
             }
             if let Some(c) = &cfg.ceph {

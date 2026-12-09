@@ -102,6 +102,8 @@ pub struct Thresholds {
     pub ceph_mon_fs_warn_pct: f64,
     /// failed units that are not AO's concern: names or globs, never reported
     pub failed_units_ignore: Vec<String>,
+    /// physical network ports never judged for carrier or errors (names)
+    pub net_ignore_ports: Vec<String>,
     /// the estate's CA bundle (PEM): trusted by every certificate check
     /// beside the system store and a connection's own `ca_file`
     pub tls_ca_bundle: String,
@@ -145,6 +147,7 @@ impl Default for Thresholds {
             blk_wear_fail_pct: 100.0,
             ceph_mon_fs_warn_pct: 35.0,
             failed_units_ignore: Vec::new(),
+            net_ignore_ports: Vec::new(),
             tls_ca_bundle: String::new(),
         }
     }
@@ -189,11 +192,12 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
     ("AO_HLTH_CEPH_MON_FS_WARN_PCT", "hlth.ceph-mon.fs-warn-pct"),
     ("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
+    ("AO_HLTH_NET_IGNORE_PORTS", "hlth.net.ignore-ports"),
     ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
 ];
 
 /// The settings whose value is text, not a number.
-pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_TLS_CA_BUNDLE"];
+pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_NET_IGNORE_PORTS", "AO_HLTH_TLS_CA_BUNDLE"];
 
 /// A list setting's value: names separated by commas or blanks.
 pub fn split_list(raw: &str) -> Vec<String> {
@@ -213,6 +217,10 @@ impl Thresholds {
                 "AO_HLTH_NODE_FAILED_UNITS_IGNORE" => {
                     // `none` (the catalogue's default: a text setting is never empty) = no unit ignored
                     t.failed_units_ignore = if raw.eq_ignore_ascii_case("none") { Vec::new() } else { split_list(raw) };
+                    continue;
+                }
+                "AO_HLTH_NET_IGNORE_PORTS" => {
+                    t.net_ignore_ports = if raw.eq_ignore_ascii_case("none") { Vec::new() } else { split_list(raw) };
                     continue;
                 }
                 "AO_HLTH_TLS_CA_BUNDLE" => {

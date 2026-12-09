@@ -11,7 +11,10 @@
 //! - `thermal` — cores' thermal throttle events grown, or a core held under
 //!   half its maximum frequency = warn
 //! - `ro-mount` — a local file system mounted read-only that is not meant
-//!   to be (`/`, `/var`, `/home`, AO_DATA, every disk mount) = fail
+//!   to be (`/`, `/var`, `/home`, AO_DATA, every disk mount) = fail; judged
+//!   on the HOST's mounts (`/proc/1/mountinfo`, the agent's own sandbox
+//!   shows `/usr` and `/etc` read-only), `/proc/self/mountinfo` when PID 1's
+//!   table does not read
 //! - `pools` — a ZFS pool not ONLINE or a btrfs device missing = fail
 //! - `storage-links` — an iSCSI session not logged in, an FC port not
 //!   online, an NVMe controller not live = fail
@@ -19,7 +22,10 @@
 //!   servers not responding in the kernel log within the window = warn
 //!   (fail from 10)
 //! - `net-errors:<card>` — errors and drops against packets over the pass:
-//!   above 0.1 % warn, above 1 % fail; a physical card down = fail
+//!   above 0.1 % warn, above 1 % fail; a CONFIGURED physical card down = fail
+//!   (configured: bond/bridge member, IPv4 route, global IPv6 address,
+//!   NetworkManager profile, ifcfg file); a down card that is not configured
+//!   passes ("carrier not checked"); a card in `hlth.net.ignore-ports` passes
 //! - `tcp-retrans` — retransmitted segments above 1 % warn, above 5 % fail
 //! - `ib:<dev>/<port>` — symbol errors, link downed, receive errors grown
 //!   = warn (link downed = fail)
@@ -54,6 +60,8 @@ pub struct Fitness {
     kmsg_seq: Option<u64>,
     events: Vec<(f64, hr::kmsg::Event)>,
     gpu_ecc: BTreeMap<u32, u64>,
+    /// physical ports never judged (setting `hlth.net.ignore-ports`; empty by default)
+    pub ignore_ports: Vec<String>,
     /// what could not be read, said in the admission document
     pub unknown: Vec<String>,
 }
@@ -66,11 +74,38 @@ pub fn root() -> hr::Root {
 }
 
 /// THE CHECKS OF ONE PASS on the agent's own state.
-pub fn checks(root: &hr::Root, data: &Path, tools: &dyn hr::gpu::Tools, kernel_log: Option<Vec<String>>) -> (Vec<Check>, Vec<String>) {
+pub fn checks(root: &hr::Root, data: &Path, tools: &dyn hr::gpu::Tools, kernel_log: Option<Vec<String>>, ignore_ports: &[String]) -> (Vec<Check>, Vec<String>) {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let st = g.get_or_insert_with(Fitness::default);
+    st.ignore_ports = ignore_ports.to_vec();
     let out = st.pass(root, data, tools, kernel_log);
     (out, st.unknown.clone())
+}
+
+/// A physical port is CONFIGURED when something uses it: a bond or bridge
+/// (`master`), an IPv4 route row, an IPv6 address that is not link/host scope,
+/// a NetworkManager profile (`run/NetworkManager/devices/<ifindex>` has a
+/// `connection-uuid=` line) or an initscripts `ifcfg-<name>` file. A port that
+/// is none of these is unused: no carrier on it is no finding.
+pub fn port_configured(root: &hr::Root, name: &str, master: Option<&str>) -> bool {
+    if master.is_some() {
+        return true;
+    }
+    if root.proc("net/route").map(|t| t.lines().skip(1).any(|l| l.split_whitespace().next() == Some(name))).unwrap_or(false) {
+        return true;
+    }
+    // /proc/net/if_inet6: addr ifindex prefixlen scope flags name — scope 0x20 (link) and 0x10 (host) do not count
+    if root.proc("net/if_inet6").map(|t| t.lines().any(|l| { let f: Vec<&str> = l.split_whitespace().collect(); f.len() >= 6 && f[5] == name && !matches!(f[3], "20" | "10") })).unwrap_or(false) {
+        return true;
+    }
+    if let Some(idx) = root.sys(&format!("class/net/{name}/ifindex")).and_then(|t| t.trim().parse::<u64>().ok()) {
+        if let Ok(t) = std::fs::read_to_string(root.path(&format!("/run/NetworkManager/devices/{idx}"))) {
+            if t.lines().any(|l| l.trim_start().starts_with("connection-uuid=")) {
+                return true;
+            }
+        }
+    }
+    root.path(&format!("/etc/sysconfig/network-scripts/ifcfg-{name}")).exists()
 }
 
 /// What the last pass could not read.
@@ -126,16 +161,20 @@ impl Fitness {
         self.cpu = Some(cpu);
 
         // ── file systems: read-only, pools
-        let mounts = hr::fs::mounts(root);
+        // the HOST's mounts: PID 1's namespace (the agent's own unit sandbox — ProtectSystem — shows /usr, /etc read-only)
+        let (mounts, mount_view) = match root.proc("1/mountinfo").map(|t| hr::fs::parse_mountinfo(&t)).filter(|m| !m.is_empty()) {
+            Some(m) => (m, "/proc/1/mountinfo, the host's"),
+            None => (hr::fs::mounts(root), "/proc/self/mountinfo, the agent's own view"),
+        };
         if mounts.is_empty() {
-            self.unknown.push("mounts: /proc/self/mountinfo does not read".into());
+            self.unknown.push("mounts: neither /proc/1/mountinfo nor /proc/self/mountinfo reads".into());
         } else {
             let data_s = data.display().to_string();
             let must_rw = |m: &hr::fs::Mount| {
                 !m.is_virtual() && (["/", "/var", "/home", "/tmp", "/srv"].contains(&m.mount_point.as_str()) || data_s.starts_with(&m.mount_point) && m.mount_point != "/" || m.source.starts_with("/dev/") && !m.mount_point.starts_with("/boot") && !["iso9660", "squashfs", "erofs"].contains(&m.fstype.as_str()))
             };
             let ro: Vec<String> = mounts.iter().filter(|m| m.ro && must_rw(m)).map(|m| format!("{} ({} {})", m.mount_point, m.fstype, m.source)).collect();
-            out.push(c("ro-mount", if ro.is_empty() { Status::Pass } else { Status::Fail }, "mountinfo", if ro.is_empty() { "no local file system read-only".into() } else { format!("read-only: {}", ro.join(", ")) }));
+            out.push(c("ro-mount", if ro.is_empty() { Status::Pass } else { Status::Fail }, "mountinfo", if ro.is_empty() { format!("no local file system read-only ({mount_view})") } else { format!("read-only: {} ({mount_view})", ro.join(", ")) }));
         }
         let pools = hr::fs::pools(root);
         if !pools.is_empty() {
@@ -186,7 +225,16 @@ impl Fitness {
             let r = hr::net::rates(prev, &net);
             for i in net.ifaces.iter().filter(|i| i.physical) {
                 let ir = r.ifaces.iter().find(|x| x.name == i.name);
+                let target = format!("/sys/class/net/{}/statistics", i.name);
+                if self.ignore_ports.iter().any(|p| p == &i.name) {
+                    out.push(c(&format!("net-errors:{}", i.name), Status::Pass, &target, format!("{} ignored (setting hlth.net.ignore-ports)", i.name)));
+                    continue;
+                }
                 let down = i.oper_up == Some(false) && i.master.is_none();
+                if down && !port_configured(root, &i.name, i.master.as_deref()) {
+                    out.push(c(&format!("net-errors:{}", i.name), Status::Pass, &target, format!("{} is down and not configured (no address, no bond/bridge, no network profile) — carrier not checked", i.name)));
+                    continue;
+                }
                 let bad = ir.and_then(|x| x.bad_ratio).unwrap_or(0.0);
                 let st = if down || bad > 0.01 { Status::Fail } else if bad > 0.001 { Status::Warn } else { Status::Pass };
                 out.push(c(
@@ -398,6 +446,115 @@ mod tests {
         assert_eq!(doc.status, "fail");
         assert!(doc.findings.iter().any(|x| x.check == "node:edac"));
         assert!(second.iter().any(|c| c.check == "gpu:lost" && c.status == Status::Fail), "XID 79 with no GPU seen any more");
+    }
+
+    /// a physical port that is administratively up but has no carrier (eno1np0 of the nodes)
+    fn down_port(d: &tempfile::TempDir, name: &str, ifindex: u32) {
+        let put = |p: &str, t: &str| {
+            let f = d.path().join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, t).unwrap();
+        };
+        put(&format!("sys/class/net/{name}/operstate"), "down\n");
+        put(&format!("sys/class/net/{name}/carrier"), "0\n");
+        put(&format!("sys/class/net/{name}/ifindex"), &format!("{ifindex}\n"));
+        put(&format!("sys/class/net/{name}/mtu"), "1500\n");
+        put(&format!("sys/class/net/{name}/device/vendor"), "0x8086\n");
+        for k in ["rx_packets", "tx_packets", "rx_errors", "tx_errors", "rx_dropped", "tx_dropped", "rx_bytes", "tx_bytes", "rx_over_errors"] {
+            put(&format!("sys/class/net/{name}/statistics/{k}"), "0\n");
+        }
+    }
+
+    fn net_check(d: &tempfile::TempDir, f: &mut Fitness, name: &str) -> (Check, Vec<Check>) {
+        let r = hr::Root::at(d.path());
+        let tools = hr::gpu::Recorded::default();
+        f.pass(&r, Path::new("/x"), &tools, Some(vec![]));
+        let out = f.pass(&r, Path::new("/x"), &tools, Some(vec![]));
+        let ch = out.iter().find(|c| c.check == format!("net-errors:{name}")).unwrap_or_else(|| panic!("no net-errors:{name}")).clone();
+        (ch, out)
+    }
+
+    #[test]
+    fn a_down_port_that_is_not_configured_passes_without_a_carrier_check() {
+        let d = tree();
+        down_port(&d, "eno1np0", 2);
+        // NetworkManager manages it but there is no profile; the only IPv6 address is link-scope on another card
+        std::fs::create_dir_all(d.path().join("run/NetworkManager/devices")).unwrap();
+        std::fs::write(d.path().join("run/NetworkManager/devices/2"), "[device]\nmanaged=true\n").unwrap();
+        std::fs::write(d.path().join("proc/net/route"), "Iface\tDestination\tGateway\tFlags\nbond0\t00000000\t0100000A\t0003\n").unwrap();
+        std::fs::write(d.path().join("proc/net/if_inet6"), "fe80000000000000000000000000000a 02 40 20 80 eno1np0\n").unwrap();
+        let (ch, out) = net_check(&d, &mut Fitness::default(), "eno1np0");
+        assert_eq!(ch.status, Status::Pass, "{}", ch.output);
+        assert!(ch.output.contains("down and not configured") && ch.output.contains("carrier not checked"), "{}", ch.output);
+        let net_bad: Vec<_> = out.iter().filter(|c| c.check.starts_with("net-errors") && c.status != Status::Pass).collect();
+        assert!(net_bad.is_empty(), "{net_bad:?}");
+    }
+
+    #[test]
+    fn a_down_port_with_an_address_a_profile_or_a_master_still_fails() {
+        // an IPv4 route row
+        let d = tree();
+        down_port(&d, "eno1np0", 2);
+        std::fs::write(d.path().join("proc/net/route"), "Iface\tDestination\tGateway\tFlags\neno1np0\t0000000A\t00000000\t0001\n").unwrap();
+        let (ch, out) = net_check(&d, &mut Fitness::default(), "eno1np0");
+        assert_eq!(ch.status, Status::Fail);
+        assert!(ch.output.contains("no carrier"), "{}", ch.output);
+        assert!(admission("n", &out, &[], 1).findings.iter().any(|x| x.check == "node:net-errors:eno1np0"));
+        // a global IPv6 address
+        let d = tree();
+        down_port(&d, "eno1np0", 2);
+        std::fs::write(d.path().join("proc/net/if_inet6"), "20010db8000000000000000000000001 02 40 00 80 eno1np0\n").unwrap();
+        assert_eq!(net_check(&d, &mut Fitness::default(), "eno1np0").0.status, Status::Fail);
+        // a NetworkManager profile
+        let d = tree();
+        down_port(&d, "ens1f0np0", 5);
+        std::fs::create_dir_all(d.path().join("run/NetworkManager/devices")).unwrap();
+        std::fs::write(d.path().join("run/NetworkManager/devices/5"), "[device]\nmanaged=true\n\n[connection]\nconnection-uuid=3f0c0a52-0000-4000-8000-000000000001\n").unwrap();
+        let (ch, _) = net_check(&d, &mut Fitness::default(), "ens1f0np0");
+        assert_eq!(ch.status, Status::Fail, "{}", ch.output);
+        assert!(ch.output.contains("no carrier"));
+        // an initscripts file
+        let d = tree();
+        down_port(&d, "eno2np1", 3);
+        std::fs::create_dir_all(d.path().join("etc/sysconfig/network-scripts")).unwrap();
+        std::fs::write(d.path().join("etc/sysconfig/network-scripts/ifcfg-eno2np1"), "DEVICE=eno2np1\n").unwrap();
+        assert_eq!(net_check(&d, &mut Fitness::default(), "eno2np1").0.status, Status::Fail);
+    }
+
+    #[test]
+    fn a_port_named_in_the_ignore_setting_is_never_judged() {
+        let d = tree();
+        down_port(&d, "eno1np0", 2);
+        std::fs::write(d.path().join("proc/net/route"), "Iface\tDestination\tGateway\tFlags\neno1np0\t0000000A\t00000000\t0001\n").unwrap();
+        let mut f = Fitness { ignore_ports: vec!["eno1np0".into()], ..Default::default() };
+        let (ch, _) = net_check(&d, &mut f, "eno1np0");
+        assert_eq!(ch.status, Status::Pass, "{}", ch.output);
+        assert!(ch.output.contains("ignored (setting hlth.net.ignore-ports)"), "{}", ch.output);
+    }
+
+    #[test]
+    fn ro_mount_judges_the_hosts_mounts_and_falls_back_to_the_agents_own() {
+        let d = tree();
+        let r = hr::Root::at(d.path());
+        let tools = hr::gpu::Recorded::default();
+        // the agent's sandbox (ProtectSystem) shows /usr read-only, the host's PID 1 does not
+        std::fs::write(d.path().join("proc/self/mountinfo"), "22 1 253:0 / / rw,relatime - xfs /dev/mapper/rhel-root rw\n30 22 253:0 /usr /usr ro,relatime - xfs /dev/mapper/rhel-root rw\n").unwrap();
+        std::fs::create_dir_all(d.path().join("proc/1")).unwrap();
+        std::fs::write(d.path().join("proc/1/mountinfo"), "22 1 253:0 / / rw,relatime - xfs /dev/mapper/rhel-root rw\n").unwrap();
+        let out = Fitness::default().pass(&r, Path::new("/x"), &tools, Some(vec![]));
+        let ro = out.iter().find(|c| c.check == "ro-mount").unwrap();
+        assert_eq!(ro.status, Status::Pass, "{}", ro.output);
+        assert!(ro.output.contains("/proc/1/mountinfo"), "{}", ro.output);
+        // PID 1's table does not read: the agent's own view is used
+        std::fs::remove_file(d.path().join("proc/1/mountinfo")).unwrap();
+        let out = Fitness::default().pass(&r, Path::new("/x"), &tools, Some(vec![]));
+        let ro = out.iter().find(|c| c.check == "ro-mount").unwrap();
+        assert_eq!(ro.status, Status::Fail, "{}", ro.output);
+        assert!(ro.output.contains("/proc/self/mountinfo"), "{}", ro.output);
+        // an empty PID 1 table falls back as well
+        std::fs::write(d.path().join("proc/1/mountinfo"), "").unwrap();
+        let out = Fitness::default().pass(&r, Path::new("/x"), &tools, Some(vec![]));
+        assert_eq!(out.iter().find(|c| c.check == "ro-mount").unwrap().status, Status::Fail);
     }
 
     #[test]

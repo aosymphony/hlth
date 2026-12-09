@@ -483,6 +483,9 @@ mod tests {
         std::fs::write(d.path().join("run/NetworkManager/devices/2"), "[device]\nmanaged=true\n").unwrap();
         std::fs::write(d.path().join("proc/net/route"), "Iface\tDestination\tGateway\tFlags\nbond0\t00000000\t0100000A\t0003\n").unwrap();
         std::fs::write(d.path().join("proc/net/if_inet6"), "fe80000000000000000000000000000a 02 40 20 80 eno1np0\n").unwrap();
+        let r = hr::Root::at(d.path());
+        assert!(!port_configured(&r, "eno1np0", None), "no route, no global address, no profile, no ifcfg, no master: not configured (false)");
+        assert!(port_configured(&r, "eno1np0", Some("bond0")), "a bond's member is configured");
         let (ch, out) = net_check(&d, &mut Fitness::default(), "eno1np0");
         assert_eq!(ch.status, Status::Pass, "{}", ch.output);
         assert!(ch.output.contains("down and not configured") && ch.output.contains("carrier not checked"), "{}", ch.output);

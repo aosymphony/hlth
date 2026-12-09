@@ -16,7 +16,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 21 cases in 21 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 15 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 166 |
+| unit tests | `#[test]` in the crates' `src/` | 170 |
 | integration tests | `#[test]` in the crates' `tests/` | 4 |
 
 ### Rust tests per crate
@@ -24,7 +24,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 10 | 0 | 0 |
-| `hlth-lib` | 156 | 4 | 0 |
+| `hlth-lib` | 160 | 4 | 0 |
 
 ## 2. The commands and their tests
 
@@ -51,7 +51,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
 | `check` | unit | `hlth-lib` `rollup_takes_the_worst_and_names_it` | test | rollup takes the worst and names it |
 | `check` | unit | `hlth-lib` `rollup_ignores_accepted_failures` | test | rollup ignores accepted failures |
-| `check` | unit | 8 more in `hlth-lib` | test | |
+| `check` | unit | 9 more in `hlth-lib` | test | |
 | `check` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
 | `check` | integration | `hlth-lib` `the_check_an_operator_reads` | test | the check an operator reads |
 | `check` | cli, integration | `ceph-live` | live-unverified | hlth's ceph adapter live against a Ceph 19 cluster (one mon, one mgr, two memstore OSDs) in podman — HEALTH_OK, quorum and OSDs pass |

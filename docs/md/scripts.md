@@ -12,7 +12,7 @@ topic: scripts
 - `scripts/aoex.sh` delegates every verb to the fleet driver: [the entry point](../../../ao/docs/md/scripts.md#the-entry-point).
 
 ```sh
-scripts/aoex.sh hlth test cli          # the shell scenario suite
+aoex sdlc run test --family hlth          # the shell scenario suite
 scripts/aoex.sh hlth install host units  # the agent's unit (ao-hlth.service)
 ```
 

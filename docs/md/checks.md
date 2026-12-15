@@ -78,6 +78,9 @@ topic: checks
 
 - After every cheap pass the agent writes `$AO_DATA/hlth/admission.json` (0644): `node`, `at_ms`, `status` (the worst held status of the checks of the components `node` and `certificates` about this node, allow-listed ones not counted), `findings` (each warn or fail: `check`, `status`, `reading`) and `unknown` (what could not be read: no EDAC driver, no thermal throttle counters, a kernel log this account may not read).
 - The workload engine reads it before a step starts (wlen [architecture](../../../wlen/docs/md/architecture.md), every resource before a step starts): `fail` → no new step on the node, the running ones finish; `warn` → at most `wlen.health.warn-steps` steps at once; no document or one older than `wlen.health.max-age` → unknown, said — never healthy and never bad.
+- `limits` holds every judged file system's free space and inodes: `value`, `fail_below` (the level below which the node takes no new work) and `near` (within `hlth.admission.headroom-points` of it).
+- A step held on a node is no failed run, so the agent itself tells it (it is a system unit, not a job the workload engine holds): `hlth.admission.warn` when a file system is near the level, `hlth.admission.fail` when the node takes no new work — again every `hlth.admission.remind-hours` while it lasts —, `hlth.admission.pass` when either is over ([alerts](#alerts)). What was told is kept in `state.json`: a restart of the agent tells nothing twice.
+- moni's platform watch reads the same document: `node-admission-refused`, `node-admission-near@<check>`, `node-admission-unknown`.
 - A reading that is not there gives no check and stands in `unknown`; the fitness checks off (`node_adapter.fitness: false`) say so there.
 - `AO_HLTH_HOST_ROOT` points the fitness reader at a fake `/proc` and `/sys` tree (tests).
 
@@ -175,5 +178,8 @@ topic: checks
 - A published change is an event through ntfr, one set per scope: `hlth.ao.check.fail` (critical), `hlth.ao.check.warn` (warning), `hlth.ao.check.pass` (the recovery, a resolution), and the same for `hlth.provider.check.*`.
 - Labels: `scope`, `component`, `check`; AO's `node`; a provider's `provider`, `class`, `subclass`. Dedup key `hlth.<scope>:<about>:<key>`; the probe, the value and the reporter as fields.
 - A change between warn and fail resolves the open alert and raises the new one.
-- ntfr's shipped route `hlth-alertmanager` takes both scopes to every `alertmanager` channel of the central file; none configured, nothing is sent and nothing is said. Routes in hlth's `notify.toml` send each scope its own way ([`configs.md`](configs.md#notifications)).
+- ntfr's shipped route `hlth-alertmanager` takes both scopes to every `alertmanager` channel of the central file. Routes in hlth's `notify.toml` send each scope its own way ([`configs.md`](configs.md#notifications)).
+- `hlth.admission.fail` (critical), `hlth.admission.warn` (warning) and `hlth.admission.pass` (a resolution) say that the node takes no new work, or is near it; dedup key `hlth.admission:<node>:<admission or the check>`. ntfr's shipped route `hlth-admission` sends them to every channel of the central file, whatever its kind.
+- An event that goes to no channel is one line on stderr (the unit's journal).
+- The hourly check `hlth:alert-path` asks the notifier, without sending, where this node's `hlth.admission.fail` would go: no channel or no notifier is warn. With `AO_HLTH_NOTIFY=off` there is no such check.
 - A missing or slow notifier never slows a probe (a 5 s limit, one line on stderr).

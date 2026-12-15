@@ -24,6 +24,8 @@
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
 pub mod adapters;
+/// A node that takes no new work, or nears that limit, is told.
+pub mod admission;
 pub mod agent;
 pub mod allow;
 pub mod blk;

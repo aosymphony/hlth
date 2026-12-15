@@ -576,6 +576,40 @@ settings:
     examples:
       - { value: 35, gives: "the default" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.admission.headroom-points
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_ADMISSION_HEADROOM_POINTS
+    label: admission headroom
+    type: int
+    min: 0
+    max: 100
+    default: 5
+    help: >-
+      Percentage points above the fail level of a judged file system's free space or free inodes at which the node is near its admission limit and hlth.admission.warn is raised. With the default fail level of 10 % the event comes at 15 % free.
+    examples:
+      - { value: 5, gives: "the default" }
+      - { value: 0, gives: "no event before the limit" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.admission.remind-hours
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_ADMISSION_REMIND_HOURS
+    label: admission reminder h
+    type: int
+    min: 0
+    max: 168
+    default: 4
+    help: >-
+      Hours after which hlth.admission.fail is raised again while the node still takes no new work. 0 raises it once.
+    examples:
+      - { value: 4, gives: "the default" }
+      - { value: 0, gives: "once, no reminder" }
+    applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.node.failed-units.ignore
     group: resources
     scope: estate

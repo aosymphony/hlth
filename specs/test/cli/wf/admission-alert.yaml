@@ -1,0 +1,72 @@
+# AO workflow — scenario: admission-alert
+#
+# A NODE THAT TAKES NO NEW WORK IS TOLD. The agent (`serve --once`) judges the
+# file system of the scratch; the thresholds put its real free space where the
+# case needs it. The notifier is the real one (`aoex ntfr`), its one channel a
+# webhook to a stand-in (fixtures/post-sink.py), no alertmanager:
+#   1. no channel at all — the check hlth:alert-path warns that nobody would be
+#      told, and an event that goes nowhere is a line on stderr;
+#   2. the free space near the limit — hlth.admission.warn arrives, once;
+#   3. below the limit — the admission document says fail, hlth.admission.fail
+#      arrives; a second run is quiet, after the reminder's time it comes again;
+#   4. space is free again — the resolutions arrive.
+name: admission-alert
+description: |-
+  Scenario: hlth serve — a file system nears and crosses the level at which the node takes no new work: hlth.admission.warn, then hlth.admission.fail arrive at a stand-in webhook through the real notifier and its shipped route hlth-admission, the fail again after hlth.admission.remind-hours, the resolutions when space is free; with no channel hlth:alert-path warns and the lost event is said on stderr.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (post-sink.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_NOTIFY_CONFIG: $CASE_TMP/appl/config/ntfr/notify.toml
+    AO_NOTIFY_ROUTES_DIR: $CASE_TMP/appl/config
+    AO_NOTIFY_STATE: $CASE_TMP/work/notify-state.json
+    AO_HLTH_HOLD_FAIL: '1'
+    AO_HLTH_HOLD_RECOVER: '1'
+    AO_HLTH_DISK_WARN_PCT: '100'
+    AO_HLTH_INODE_WARN_PCT: '0'
+    AO_HLTH_INODE_FAIL_PCT: '0'
+tier: journey-fake
+audience: quick
+tasks:
+- name: nobody-to-tell
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth" "${AO_HOME}/config/ntfr";
+    aoex ntfr events > /dev/null 2>&1 || exit 77;
+    printf 'node: n1\nnode_adapter: {disks: ["%s"], failed_units: false, time_sync: false, md: false, fitness: false, disk_health: false, ib_sm: false, ceph_mon: false, build_cache_size: false}\nsecrets: {enabled: false}\n' "${WORK}" > "${AO_HOME}/config/hlth/hlth.yaml";
+    AO_HLTH_DISK_FAIL_PCT=0 aoex hlth serve --once > "${WORK}/none.out" 2> "${WORK}/none.err" || true;
+    grep -q 'hlth notify hlth.ao.check.warn: went to no channel' "${WORK}/none.err";
+    python3 -c 'import json,sys; st=json.load(open(sys.argv[1]+"/hlth/state.json")); c=st["checks"]["hlth:alert-path"][1];
+    assert c["status"]=="warn" and "told to nobody" in c["output"], c;
+    d=json.load(open(sys.argv[1]+"/hlth/admission.json")); l=[x for x in d["limits"] if ":disk:" in x["check"]];
+    assert len(l)==1, d; print(int(l[0]["value"]))' "${AO_DATA}" > "${WORK}/free"
+- name: near-then-no-work
+  depends_on: [nobody-to-tell]
+  command: >-
+    set -e; free=$(cat "${WORK}/free"); test "$free" -ge 4;
+    python3 "${FIXTURES}/post-sink.py" "${WORK}/port" "${WORK}/got" & s=$!; trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done;
+    printf '[channel.chat]\nkind = "webhook"\nurl = "http://127.0.0.1:%s/"\n' "$(cat "${WORK}/port")" > "${AO_NOTIFY_CONFIG}";
+    seen() { grep -c "$1" "${WORK}/got" || true; };
+    AO_HLTH_DISK_FAIL_PCT=$((free - 3)) aoex hlth serve --once > /dev/null 2>&1 || true;
+    test "$(seen admission.warn)" = 1; test "$(seen admission.fail)" = 0;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["hlth:alert-path"][1]; assert c["status"]=="pass" and "chat" in c["output"], c' "${AO_DATA}/hlth/state.json";
+    AO_HLTH_DISK_FAIL_PCT=$((free - 3)) aoex hlth serve --once > /dev/null 2>&1 || true;
+    test "$(seen admission.warn)" = 1;
+    AO_HLTH_DISK_FAIL_PCT=100 aoex hlth serve --once > /dev/null 2>&1 || true;
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="fail", d' "${AO_DATA}/hlth/admission.json";
+    test "$(seen admission.fail)" = 1; grep -q 'n1 takes no new work' "${WORK}/got";
+    AO_HLTH_DISK_FAIL_PCT=100 aoex hlth serve --once > /dev/null 2>&1 || true;
+    test "$(seen admission.fail)" = 1;
+    sleep 1; AO_HLTH_ADMISSION_REMIND_HOURS=0.0001 AO_HLTH_DISK_FAIL_PCT=100 aoex hlth serve --once > /dev/null 2>&1 || true;
+    test "$(seen admission.fail)" = 2; grep -q 'n1 still takes no new work after' "${WORK}/got";
+    AO_HLTH_ADMISSION_HEADROOM_POINTS=1 AO_HLTH_DISK_FAIL_PCT=0 aoex hlth serve --once > /dev/null 2>&1 || true;
+    test "$(seen admission.pass)" = 2; grep -q 'n1 takes new work again' "${WORK}/got";
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]!="fail", d' "${AO_DATA}/hlth/admission.json"
+edges:
+- from: nobody-to-tell
+  to: near-then-no-work

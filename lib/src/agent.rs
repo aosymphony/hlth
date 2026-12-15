@@ -63,6 +63,9 @@ pub struct State {
     pub secrets_present: Vec<String>,
     #[serde(default)]
     pub peers: BTreeMap<String, PeerSeen>,
+    /// what was told of the node's admission (no new work, a limit near)
+    #[serde(default)]
+    pub admission: crate::admission::Told,
     /// the last loop tick (live)
     pub tick: Option<DateTime<Utc>>,
     /// the roll-up model (derived at the start; not kept)
@@ -349,6 +352,10 @@ impl Agent {
         let now = Utc::now();
         let before = self.state.lock().unwrap().secrets_present.clone();
         let mut fresh = probe_class(cost, &self.cfg, &self.t, &self.roots, &before);
+        if cost == Cost::Hourly && self.notify {
+            // would the worst of this node's news reach anybody?
+            fresh.extend(events::alert_path(&self.cfg.node_name()));
+        }
         fresh.extend(remote_probes(&self.cfg, &self.t, cost));
         if cost == Cost::Cheap {
             // polled without the lock: a slow peer never blocks the answers
@@ -440,10 +447,14 @@ impl Agent {
         if cost == Cost::Cheap {
             let held: Vec<Check> = st.checks.values().map(|(_, c)| c.clone()).collect();
             let unknown = if self.cfg.node_adapter.enabled && self.cfg.node_adapter.fitness { crate::fitness::unknown() } else { vec!["the node's fitness checks are off (hlth.node.fitness)".to_string()] };
-            let doc = crate::fitness::admission(&node, &held, &unknown, now.timestamp_millis().max(0) as u64);
+            let mut doc = crate::fitness::admission(&node, &held, &unknown, now.timestamp_millis().max(0) as u64);
+            doc.limits = crate::admission::limits(&node, &held, &self.t);
             if let Err(e) = crate::fitness::write_admission(&crate::fitness::admission_path(&self.roots.state_dir()), &doc) {
                 eprintln!("hlth: the admission document was not written — {e}");
             }
+            // no new work on this node, or a file system near that: told, and told again
+            notices.extend(crate::admission::step(&mut st.admission, &doc, &self.t, now));
+            let _ = st.save(&State::path(&self.roots));
         }
         if let Err(e) = crate::report::append(&self.roots.ledger_file(), &ledger) {
             eprintln!("hlth: the ledger was not written — {e}");
@@ -709,8 +720,9 @@ mod tests {
         for _ in 0..3 {
             raised.extend(a.pass(Cost::Cheap));
         }
-        assert_eq!(raised.len(), 1, "the recovery after three runs");
-        assert!(raised[0].resolve);
+        // a failed check of the node stops its admission: told at once, over with the check
+        let of: Vec<(&str, bool)> = raised.iter().map(|n| (n.event.as_str(), n.resolve)).collect();
+        assert_eq!(of, [("hlth.admission.fail", false), ("hlth.ao.check.pass", true), ("hlth.admission.pass", true)], "the recovery after three runs");
         assert!(!a.state.lock().unwrap().checks.contains_key("node:failed-unit:x.service"));
     }
 

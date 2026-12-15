@@ -80,7 +80,7 @@ topic: checks
 - The workload engine reads it before a step starts (wlen [architecture](../../../wlen/docs/md/architecture.md), every resource before a step starts): `fail` → no new step on the node, the running ones finish; `warn` → at most `wlen.health.warn-steps` steps at once; no document or one older than `wlen.health.max-age` → unknown, said — never healthy and never bad.
 - `limits` holds every judged file system's free space and inodes: `value`, `fail_below` (the level below which the node takes no new work) and `near` (within `hlth.admission.headroom-points` of it).
 - A step held on a node is no failed run, so the agent itself tells it (it is a system unit, not a job the workload engine holds): `hlth.admission.warn` when a file system is near the level, `hlth.admission.fail` when the node takes no new work — again every `hlth.admission.remind-hours` while it lasts —, `hlth.admission.pass` when either is over ([alerts](#alerts)). What was told is kept in `state.json`: a restart of the agent tells nothing twice.
-- moni's platform watch reads the same document: `node-admission-refused@<node>`, `node-admission-near@<check>`, `node-admission-unknown@<node>`.
+- moni's platform watch reads the same document: `node-admission-refused`, `node-admission-near@<check>`, `node-admission-unknown`.
 - A reading that is not there gives no check and stands in `unknown`; the fitness checks off (`node_adapter.fitness: false`) say so there.
 - `AO_HLTH_HOST_ROOT` points the fitness reader at a fake `/proc` and `/sys` tree (tests).
 

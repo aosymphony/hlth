@@ -5,8 +5,13 @@
 //! by `$AO_HOME/config/hlth/notify.toml` over `$AO_HOME/config/ntfr/notify.toml`.
 //! ntfr's shipped route `hlth-alertmanager` sends every `hlth.*` event to
 //! every `alertmanager` channel of the central file (POST /api/v2/alerts);
-//! the recovery to pass resolves the alert (`endsAt`). No channel
-//! configured: nothing is sent and nothing is said.
+//! the recovery to pass resolves the alert (`endsAt`). An event that goes to
+//! no channel is one line on stderr, and the hourly check `hlth:alert-path`
+//! ([`alert_path`]) warns while the node's worst news would reach nobody.
+//!
+//! The admission events (`hlth.admission.*`, [`crate::admission`]) say that the
+//! node takes no new work; ntfr's shipped route `hlth-admission` sends them
+//! to every channel of every kind.
 //!
 //! Two sets of events, one per scope (`hlth.ao.check.*`, `hlth.provider.check.*`),
 //! labelled `scope`; a provider's carry `provider`, `class`, `subclass`.
@@ -39,6 +44,9 @@ pub const EVENTS: &[(&str, &str, &str)] = &[
     ("hlth.ao.check.fail", "critical", "a check of AO's platform turned fail (held for its runs)"),
     ("hlth.ao.check.warn", "warning", "a check of AO's platform turned warn: degraded but serving, or one failure from a fail"),
     ("hlth.ao.check.pass", "info", "a check of AO's platform recovered to pass; resolves its hlth.ao.check.warn / hlth.ao.check.fail"),
+    ("hlth.admission.fail", "critical", "the node takes no new work: the workload engine holds every new step on it; raised again every hlth.admission.remind-hours while it lasts"),
+    ("hlth.admission.warn", "warning", "the free space or the inodes of a judged file system are near the level at which the node takes no new work"),
+    ("hlth.admission.pass", "info", "the node takes new work again, or the file system is clear of the limit; resolves its hlth.admission.fail / hlth.admission.warn"),
     ("hlth.provider.check.fail", "critical", "a provider's check turned fail: unreachable, the login refused, its own health or its assets failing"),
     ("hlth.provider.check.warn", "warning", "a provider's check turned warn"),
     ("hlth.provider.check.pass", "info", "a provider's check recovered to pass; resolves its hlth.provider.check.warn / hlth.provider.check.fail"),
@@ -154,7 +162,51 @@ pub fn send(n: &Notice) -> Vec<String> {
         return Vec::new();
     }
     let nn = n.to_ntfr();
-    ntfr::send_within(&nn, timeout()).lines(&nn, STYLE)
+    let sent = ntfr::send_within(&nn, timeout());
+    let mut out = sent.lines(&nn, STYLE);
+    if !n.resolve && matches!(&sent, ntfr::Sent::Answered(r) if r.success && r.delivered.is_empty()) {
+        out.push(format!("hlth notify {}: went to no channel — `aoex ntfr routes --family hlth` says why", n.event));
+    }
+    out
+}
+
+/// THE ALERT PATH, checked before it is needed: the notifier is asked — a
+/// dry run, nothing is sent — where this node's `hlth.admission.fail` would
+/// go. No channel, or no notifier: the check `hlth:alert-path` is warn. A
+/// silent notifier is otherwise found the day its news was missed. `None`:
+/// hlth's events are switched off, or a cargo test names no notifier.
+pub fn alert_path(node: &str) -> Option<Check> {
+    if off() {
+        return None;
+    }
+    let env = |k: &str| std::env::var(k).ok();
+    let call = ntfr::notifier_with(&env, &fndn_prim::place::Roots::now()).ok()?;
+    let mut args = Notice { event: "hlth.admission.fail".into(), severity: "critical", title: format!("hlth: {node} takes no new work"), ..Default::default() }.args();
+    args.push("--dry-run".into());
+    let (ok, said) = path_of(&call.args(args).timeout(timeout()).run());
+    Some(Check::new("hlth", "alert-path", if ok { Status::Pass } else { Status::Warn }, "notifier", "aoex ntfr send --dry-run").output(said))
+}
+
+/// What the dry run's answer says: whether somebody would be told, and who.
+fn path_of(o: &fndn_prim::call::Outcome) -> (bool, String) {
+    use fndn_prim::call::Outcome;
+    let nobody = "a node that takes no new work would be told to nobody";
+    match o {
+        Outcome::Exited(e) => {
+            let v: serde_json::Value = serde_json::from_slice(&e.stdout).unwrap_or_default();
+            let to: Vec<&str> = v["channels"].as_array().map(|a| a.iter().filter_map(|c| c.as_str()).collect()).unwrap_or_default();
+            if !to.is_empty() {
+                (true, format!("alerts of this node go to {}", to.join(", ")))
+            } else if e.success() {
+                (false, format!("{nobody}: the notifier has no channel for it (`aoex ntfr channels`)"))
+            } else {
+                let err = String::from_utf8_lossy(&e.stderr_tail).trim().lines().last().unwrap_or("it gave no answer").to_string();
+                (false, format!("{nobody}: the notifier failed — {err}"))
+            }
+        }
+        Outcome::Absent(why) | Outcome::Failed(why) => (false, format!("{nobody}: no notifier — {why}")),
+        Outcome::TimedOut { after, .. } => (false, format!("{nobody}: the notifier did not answer within {} s", after.as_secs())),
+    }
 }
 
 #[cfg(test)]
@@ -170,7 +222,7 @@ mod tests {
 
     #[test]
     fn every_event_has_its_severity() {
-        assert_eq!(EVENTS.len(), 6);
+        assert_eq!(EVENTS.len(), 9);
         assert_eq!(severity_of("hlth.ao.check.fail"), "critical");
         assert_eq!(severity_of("hlth.ao.check.warn"), "warning");
         assert_eq!(severity_of("hlth.provider.check.fail"), "critical");

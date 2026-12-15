@@ -78,6 +78,7 @@ topic: configs
 
 - Every published change is an event through ntfr, one set per scope: `hlth.ao.check.fail`, `hlth.ao.check.warn`, `hlth.ao.check.pass` (resolving) for AO health, `hlth.provider.check.fail|warn|pass` for provider health ([`checks.md`](checks.md#alerts)).
 - ntfr's shipped route `hlth-alertmanager` sends both to every `alertmanager` channel of the central file.
+- ntfr's shipped route `hlth-admission` sends `hlth.admission.fail|warn|pass` (the node takes no new work, or is near it) to every channel of the central file.
 - Two routes in `$AO_HOME/config/hlth/notify.toml` send each scope its own way — AO health to the platform's on-call, provider health to the estate's operations (ServiceNow through ifsv):
 
 ```toml

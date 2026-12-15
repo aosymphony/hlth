@@ -104,6 +104,11 @@ pub struct Thresholds {
     pub failed_units_ignore: Vec<String>,
     /// physical network ports never judged for carrier or errors (names)
     pub net_ignore_ports: Vec<String>,
+    /// percentage points above the fail level of a file system's space or
+    /// inodes at which the node is NEAR its admission limit
+    pub admission_headroom: f64,
+    /// hours after which a node that still takes no new work is told again (0 = once)
+    pub admission_remind_h: f64,
     /// the estate's CA bundle (PEM): trusted by every certificate check
     /// beside the system store and a connection's own `ca_file`
     pub tls_ca_bundle: String,
@@ -146,6 +151,8 @@ impl Default for Thresholds {
             blk_wear_warn_pct: 80.0,
             blk_wear_fail_pct: 100.0,
             ceph_mon_fs_warn_pct: 35.0,
+            admission_headroom: 5.0,
+            admission_remind_h: 4.0,
             failed_units_ignore: Vec::new(),
             net_ignore_ports: Vec::new(),
             tls_ca_bundle: String::new(),
@@ -191,6 +198,8 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT", "hlth.disk-health.wear-warn-pct"),
     ("AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
     ("AO_HLTH_CEPH_MON_FS_WARN_PCT", "hlth.ceph-mon.fs-warn-pct"),
+    ("AO_HLTH_ADMISSION_HEADROOM_POINTS", "hlth.admission.headroom-points"),
+    ("AO_HLTH_ADMISSION_REMIND_HOURS", "hlth.admission.remind-hours"),
     ("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
     ("AO_HLTH_NET_IGNORE_PORTS", "hlth.net.ignore-ports"),
     ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
@@ -272,6 +281,8 @@ impl Thresholds {
                 "AO_HLTH_DISK_HEALTH_WEAR_WARN_PCT" => t.blk_wear_warn_pct = num,
                 "AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT" => t.blk_wear_fail_pct = num,
                 "AO_HLTH_CEPH_MON_FS_WARN_PCT" => t.ceph_mon_fs_warn_pct = num,
+                "AO_HLTH_ADMISSION_HEADROOM_POINTS" => t.admission_headroom = num,
+                "AO_HLTH_ADMISSION_REMIND_HOURS" => t.admission_remind_h = num,
                 _ => {}
             }
         }

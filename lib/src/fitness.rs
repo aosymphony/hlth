@@ -330,6 +330,22 @@ pub struct AdmissionDoc {
     pub status: String,
     pub findings: Vec<Finding>,
     pub unknown: Vec<String>,
+    /// the judged file systems with the level at which they stop admission
+    /// ([`crate::admission::limits`]; moni's platform watch reads them)
+    #[serde(default)]
+    pub limits: Vec<Limit>,
+}
+
+/// One judged reading and the level below which it stops admission.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Limit {
+    pub check: String,
+    pub value: f64,
+    pub unit: String,
+    pub fail_below: f64,
+    /// within `hlth.admission.headroom-points` of it
+    pub near: bool,
+    pub reading: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -356,6 +372,7 @@ pub fn admission(node: &str, checks: &[Check], unknown: &[String], at_ms: u64) -
         status: word(worst).to_string(),
         findings: mine.iter().filter(|c| c.status != Status::Pass).map(|c| Finding { check: format!("{}:{}", c.component, c.check), status: word(c.status).to_string(), reading: c.output.clone() }).collect(),
         unknown: unknown.to_vec(),
+        limits: Vec::new(),
     }
 }
 

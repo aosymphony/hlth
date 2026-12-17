@@ -60,7 +60,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | cli, integration | `gitlab-live` | live-unverified | hlth provider health live against GitLab CE 18.5 in podman — reach and the read-only login (GET /api/v4/user) with a read_api token accepted, a wrong token refused (HTTP 401) |
 | `check` | cli, integration | `login-path-live` | live-unverified | hlth's adapters keycloak, wikijs, pomerium and haproxy live against Keycloak 26, Wiki.js 2, Pomerium and HAProxy 3 in podman — ready, page, entry, port and backends read from the products |
 | `check` | cli, integration | `providers-live` | live-unverified | hlth provider health live against HashiCorp Vault (dev) and a Kubernetes API server (k3s) in podman — reach, TLS against the cluster CA and the read-only login of each |
-| `delete policy` | — | — | — | not tested yet |
+| `delete policy` | — | — | — | excluded by the test plan |
 | `explain` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
 | `explain` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `explain` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
@@ -112,12 +112,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 ## 3. Not tested yet
 
-A required kind without a test, and the rule that requires it.
-
-| command | missing | required because |
-|---|---|---|
-| `delete policy` | cli | every command |
-| `delete policy` | unit | a spec command of a family with Rust crates |
+Every command has every required kind.
 
 ## 4. Called, the result not checked
 
@@ -127,6 +122,7 @@ None.
 
 | command | reason |
 |---|---|
+| `delete policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 | `get policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 | `set policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 

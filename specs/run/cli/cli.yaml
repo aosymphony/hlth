@@ -68,13 +68,16 @@ commands:
         type: path
         value: CONFIG
         default: ''
-      json:
+      output:
         help: |-
-          The health+json answer instead of lines
-        value: JSON
+          The form of the answer: text or json (json: the
+          health+json answer instead of lines)
+        type: enum
+        value: OUTPUT
+        default: text
         possible_values:
-        - 'true'
-        - 'false'
+        - text
+        - json
   delete:
     about: Delete a named policy (`delete policy`)
     compiled: true
@@ -159,13 +162,15 @@ commands:
         type: string
         value: URL
         default: http://127.0.0.1:7899
-      json:
+      output:
         help: |-
-          JSON instead of text
-        value: JSON
+          The form of the answer: text or json
+        type: enum
+        value: OUTPUT
+        default: text
         possible_values:
-        - 'true'
-        - 'false'
+        - text
+        - json
   get:
     about: Show the stored parameter policies (`get policy`)
     compiled: true
@@ -194,11 +199,21 @@ commands:
               the command
             type: string
             value: COMMAND
+          output:
+            help: |-
+              The form of the answer: text, or json — one JSON
+              object (`{family, policies: […]}`)
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
           json:
             help: |-
-              Machine-readable: one JSON object (`{family, policies:
-              […]}`)
+              `--output json` in its former spelling (still taken)
             value: JSON
+            hidden: true
             possible_values:
             - 'true'
             - 'false'
@@ -242,13 +257,15 @@ commands:
         type: string
         value: URL
         default: http://127.0.0.1:7899
-      json:
+      output:
         help: |-
-          JSON instead of text
-        value: JSON
+          The form of the answer: text or json
+        type: enum
+        value: OUTPUT
+        default: text
         possible_values:
-        - 'true'
-        - 'false'
+        - text
+        - json
   serve:
     about: 'The health agent: the probe loop and the health+json answers'
     about_long: |-
@@ -259,7 +276,7 @@ commands:
       change through ntfr, keeps the state in
       `$AO_DATA/hlth/state.json`, polls the other nodes' agents, and
       answers GET /health/live, /health/ready, /health, /health/merged
-      (/healthz = live). `--once`: every class once, the answer
+      (/healthz = live). `--once true`: every class once, the answer
       printed, no listener.
     parameters:
       listen:
@@ -278,18 +295,23 @@ commands:
         default: ''
       once:
         help: |-
-          Every class once, then exit (no listener)
+          true = every class once, then exit (no listener)
+        type: enum
         value: ONCE
+        default: 'false'
         possible_values:
         - 'true'
         - 'false'
-      json:
+      output:
         help: |-
-          With --once: the health+json answer instead of lines
-        value: JSON
+          The form of the answer: text or json (json: with --once
+          true: the health+json answer instead of lines)
+        type: enum
+        value: OUTPUT
+        default: text
         possible_values:
-        - 'true'
-        - 'false'
+        - text
+        - json
   set:
     about: Set a parameter policy (`set policy`)
     compiled: true
@@ -358,13 +380,13 @@ commands:
             - class
             - component
             - config
-            - json
+            - output
           explain:
             about: Walk a fail down to the probe and its output, per scope
             parameters:
             - check
             - url
-            - json
+            - output
           report:
             about: |-
               Reporting per scope: availability, failures and MTTR over a
@@ -372,7 +394,7 @@ commands:
             parameters:
             - window
             - url
-            - json
+            - output
           serve:
             about: |-
               The health agent: the probe loop and the health+json answers
@@ -380,7 +402,7 @@ commands:
             - listen
             - config
             - once
-            - json
+            - output
           show hsm:
             about: |-
               The node's PKCS#11 tokens (HSMs, smart cards), read without a
@@ -398,7 +420,7 @@ commands:
             parameters:
             - url
             - node
-            - json
+            - output
   show:
     about: |-
       Show a reading of this node, read only: `show hsm` — the
@@ -480,10 +502,10 @@ commands:
       installation's declarations (each service's rule; an offer as
       healthy as its worst service; the deciding check named at every
       level); the allow-list's accepted failures listed with their
-      reasons. `--node`: this node's own `/health`, node → component
-      → check. Without an agent answering, the state the agent left
-      in `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1
-      warn, 2 fail, 3 no answer and no state.
+      reasons. `--node true`: this node's own `/health`, node →
+      component → check. Without an agent answering, the state the
+      agent left in `$AO_DATA/hlth/state.json` (said on stderr). Exit
+      0 pass, 1 warn, 2 fail, 3 no answer and no state.
     parameters:
       scope:
         help: |-
@@ -504,16 +526,21 @@ commands:
         default: http://127.0.0.1:7899
       node:
         help: |-
-          This node's answer only (node → component → check),
-          not the estate
+          true = this node's answer only (node → component →
+          check), not the estate
+        type: enum
         value: NODE
+        default: 'false'
         possible_values:
         - 'true'
         - 'false'
-      json:
+      output:
         help: |-
-          The health+json answer instead of the tree
-        value: JSON
+          The form of the answer: text or json (json: the
+          health+json answer instead of the tree)
+        type: enum
+        value: OUTPUT
+        default: text
         possible_values:
-        - 'true'
-        - 'false'
+        - text
+        - json

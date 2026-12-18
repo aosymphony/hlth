@@ -14,11 +14,11 @@ variables:
   SCOPE: 'all'  # The scope: all (both) | ao | provider — all | ao | provider
   WINDOW: '30d'  # The window back from now: 90m, 24h, 7d, 2w
   URL: 'http://127.0.0.1:7899'  # The agent (`http://<host>:<port>`)
-  JSON: 'false'  # JSON instead of text — true | false
+  OUTPUT: 'text'  # The form of the answer: text or json — text | json
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: report
   command: >-
-    aoex hlth report --scope "${SCOPE}" --window "${WINDOW}" --url "${URL}" --json "${JSON}"
+    aoex hlth report --scope "${SCOPE}" --window "${WINDOW}" --url "${URL}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

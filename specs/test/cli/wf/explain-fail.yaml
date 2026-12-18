@@ -29,7 +29,7 @@ tasks:
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
     dead=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$dead" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth serve --once true > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
     grep -q '^hlth@n1 fail — svc:down: 127.0.0.1:' "${WORK}/once.txt"; test -s "${AO_DATA}/hlth/state.json";
     aoex hlth explain --url http://127.0.0.1:9 > "${WORK}/explain.txt" 2> "${WORK}/explain.err";
     grep -q '^HLTH1008W' "${WORK}/explain.err";
@@ -41,5 +41,5 @@ tasks:
     grep -q '^      check down: fail' "${WORK}/explain.txt";
     grep -q "^        probe: port 127.0.0.1:$dead" "${WORK}/explain.txt";
     grep -q "^        output: 127.0.0.1:$dead does not answer" "${WORK}/explain.txt";
-    aoex hlth explain --url http://127.0.0.1:9 --check svc --json 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert v["status"]=="fail" and e["component"]=="svc" and e["check"]["probe"]["kind"]=="port" and e["service"]["name"]=="other", v';
+    aoex hlth explain --url http://127.0.0.1:9 --check svc --output json 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert v["status"]=="fail" and e["component"]=="svc" and e["check"]["probe"]["kind"]=="port" and e["service"]["name"]=="other", v';
     rc=0; aoex hlth explain --url http://127.0.0.1:9 --check nothing-here 2> "${WORK}/e.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1005E --check nothing-here' "${WORK}/e.err"

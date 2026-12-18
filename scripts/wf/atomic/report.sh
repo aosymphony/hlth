@@ -3,7 +3,7 @@
 # Reporting per scope: availability, failures and MTTR over a period
 # 1 step(s).
 # Optional (--flag, or environment variable): --workflow, --workload,
-# --scope, --window, --url, --json, --time-limit, --memory-limit
+# --scope, --window, --url, --output, --time-limit, --memory-limit
 # Generated from the wfen workflow by ao/gen-wf-scripts.py — edit the yaml.
 
 set -euo pipefail
@@ -13,7 +13,7 @@ WORKLOAD="${WORKLOAD:-wlen}"
 SCOPE="${SCOPE:-all}"
 WINDOW="${WINDOW:-30d}"
 URL="${URL:-http://127.0.0.1:7899}"
-JSON="${JSON:-false}"
+OUTPUT="${OUTPUT:-text}"
 TIME_LIMIT="${TIME_LIMIT:-}"
 MEMORY_LIMIT="${MEMORY_LIMIT:-}"
 
@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
     --scope) SCOPE="$2"; shift 2 ;;
     --window) WINDOW="$2"; shift 2 ;;
     --url) URL="$2"; shift 2 ;;
-    --json) JSON="$2"; shift 2 ;;
+    --output) OUTPUT="$2"; shift 2 ;;
     --time-limit) TIME_LIMIT="$2"; shift 2 ;;
     --memory-limit) MEMORY_LIMIT="$2"; shift 2 ;;
     -h | --help) grep "^# " "$0" | sed "s/^# //"; exit 0 ;;
@@ -35,6 +35,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: report"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex hlth report --scope "${SCOPE}" --window "${WINDOW}" --url "${URL}" --json "${JSON}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex hlth report --scope "${SCOPE}" --window "${WINDOW}" --url "${URL}" --output "${OUTPUT}"
 
 log "report complete."

@@ -28,7 +28,7 @@ aoex hlth status --scope provider
 aoex hlth explain --check ceph:quorum
 aoex hlth report --scope provider --window 7d
 aoex hlth check --class cheap --component node
-aoex hlth serve --once
+aoex hlth serve --once true
 ```
 
 ## Documentation

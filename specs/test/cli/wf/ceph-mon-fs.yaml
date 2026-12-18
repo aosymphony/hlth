@@ -41,7 +41,7 @@ tasks:
     "105 29 253:0 /var/cache/ao-build/home-ao-build $W/home/ao-build rw - xfs /dev/mapper/rhel-root rw" >> "${WORK}/moved.mountinfo";
     for s in on-mirror moved; do
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, mountinfo: %s, build_caches: [%s, %s, %s]}\nsecrets: {enabled: false}\n' "${WORK}/$s.mountinfo" "$W/home/ao-build" "$W/srv/aogate/target" "$W/srv/aogate/home" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; AO_HLTH_CEPH_MON_FS_WARN_PCT=0 aoex hlth check --class cheap --component node --json > "${WORK}/$s.json" || rc=$?; test "$rc" -le 2;
+    rc=0; AO_HLTH_CEPH_MON_FS_WARN_PCT=0 aoex hlth check --class cheap --component node --output json > "${WORK}/$s.json" || rc=$?; test "$rc" -le 2;
     done;
     python3 -c 'import json,sys; w=sys.argv[1];
     st=lambda s: json.load(open(w+"/"+s+".json"))["checks"]["node:ceph-mon-fs:mon.ao02"][0];
@@ -57,7 +57,7 @@ tasks:
     set -e;
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, mountinfo: %s}\nsecrets: {enabled: false}\n' "${WORK}/moved.mountinfo" > "${AO_HOME}/config/hlth/hlth.yaml";
     echo 'AO_HLTH_CEPH_MON_FS_WARN_PCT=100' > "${AO_HOME}/config/hlth/hlth.env";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/low.json" || rc=$?; test "$rc" -le 2;
+    rc=0; aoex hlth check --class cheap --component node --output json > "${WORK}/low.json" || rc=$?; test "$rc" -le 2;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["node:ceph-mon-fs:mon.ao02"][0];
     assert c["status"]=="warn" and "LOW" in c["output"] and "warn below 100 %" in c["output"], c' "${WORK}/low.json";
     echo 'AO_HLTH_CEPH_MON_FS_WARN_PCT=lots' > "${AO_HOME}/config/hlth/hlth.env";

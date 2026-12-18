@@ -38,7 +38,7 @@ tasks:
 - name: one-round-of-the-agent
   depends_on: [check-now]
   command: >-
-    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; aoex util check value --value "$rc" --eq 2 && aoex util check file --file "${AO_DATA}/hlth/state.json" --min-bytes 1
+    rc=0; aoex hlth serve --once true > "${WORK}/once.txt" || rc=$?; aoex util check value --value "$rc" --eq 2 && aoex util check file --file "${AO_DATA}/hlth/state.json" --min-bytes 1
 - name: status-and-explain
   depends_on: [one-round-of-the-agent]
   command: >-
@@ -51,7 +51,7 @@ tasks:
   command: >-
     set -e; PORT="$(aoex util show file --file "${WORK}/port")" python3 -c 'import http.server,os; http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler).serve_forever()' & s=$!;
     trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
-    for i in 1 2 3; do aoex hlth serve --once > /dev/null || true; sleep 1; done;
+    for i in 1 2 3; do aoex hlth serve --once true > /dev/null || true; sleep 1; done;
     aoex hlth report --scope ao --window "${WINDOW}" --url http://127.0.0.1:9 > "${WORK}/report.txt" 2> /dev/null; aoex util show file --file "${WORK}/report.txt";
     aoex util check text --file "${WORK}/report.txt" --matches '^  availability [0-9.]+ %  failures 1  MTTR [0-9]+ s'
 edges:

@@ -15,11 +15,11 @@ variables:
   CLASS: 'all'  # The probes by cost: all | cheap | request | hourly — all | cheap | request | hourly
   COMPONENT: ''  # Only this component's checks (`node`, `ceph`, `pg-apps`, …); empty = all
   CONFIG: ''  # The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
-  JSON: 'false'  # The health+json answer instead of lines — true | false
+  OUTPUT: 'text'  # The form of the answer: text or json (json: the health+json answer instead of lines)
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: check
   command: >-
-    aoex hlth check --scope "${SCOPE}" --class "${CLASS}" --component "${COMPONENT}" --config "${CONFIG}" --json "${JSON}"
+    aoex hlth check --scope "${SCOPE}" --class "${CLASS}" --component "${COMPONENT}" --config "${CONFIG}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

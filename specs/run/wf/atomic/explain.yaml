@@ -14,11 +14,11 @@ variables:
   SCOPE: 'all'  # The scope: all | ao | provider — all | ao | provider
   CHECK: ''  # The check, component or node to explain; empty = the estate's reason
   URL: 'http://127.0.0.1:7899'  # The agent (`http://<host>:<port>`)
-  JSON: 'false'  # JSON instead of text — true | false
+  OUTPUT: 'text'  # The form of the answer: text or json — text | json
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: explain
   command: >-
-    aoex hlth explain --scope "${SCOPE}" --check "${CHECK}" --url "${URL}" --json "${JSON}"
+    aoex hlth explain --scope "${SCOPE}" --check "${CHECK}" --url "${URL}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

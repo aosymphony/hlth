@@ -40,7 +40,7 @@ tasks:
     cp -r "${FIXTURES}/providers/home/prvd" "${AO_HOME}/"; cp -r "${FIXTURES}/foreman/home/config" "${AO_HOME}/";
     sed -e "s#HOME/#${AO_HOME}/#" "${FIXTURES}/foreman/hlth.yaml" > "${AO_HOME}/config/hlth/hlth.yaml";
     sed -i -e "s#PORT_FM#$(cat "${WORK}/port")#; s#SCRATCH/#${WORK}/#" "${AO_HOME}/config/connections/katello/prod.yaml";
-    rc=0; aoex hlth serve --once > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth serve --once true > "${WORK}/once.txt" || rc=$?; test "$rc" -eq 2;
     rc=0; aoex hlth status --scope provider --url http://127.0.0.1:9 > "${WORK}/prov.txt" 2> /dev/null || rc=$?; test "$rc" -eq 2;
     grep -q '^providers fail — katello/prod/provider:proxy:capsule1.example.com:sync: katello/prod: capsule capsule1.example.com — 1 failed sync tasks' "${WORK}/prov.txt";
     grep -q '^    provider katello/prod (orcharhino prod) \[127.0.0.1:[0-9]*\] fail$' "${WORK}/prov.txt";
@@ -48,7 +48,7 @@ tasks:
     grep -q '^        smart proxy capsule1.example.com fail$' "${WORK}/prov.txt";
     grep -q '^          fail proxy:capsule1.example.com:sync  katello/prod: capsule capsule1.example.com — 1 failed sync tasks' "${WORK}/prov.txt";
     grep -q '^        smart proxy sat.example.com pass$' "${WORK}/prov.txt";
-    aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); c={k:x[0] for k,x in v["checks"].items()};
+    aoex hlth status --scope provider --output json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); c={k:x[0] for k,x in v["checks"].items()};
     want={"status":"pass","ping:database":"pass","ping:pulp3":"pass","pulp:workers":"pass","pulp:storage":"pass","candlepin":"pass","tasks:paused":"pass","tasks:long-running":"pass","tasks:content-errors":"pass","manifest:ACME":"pass","proxies":"pass","proxy:capsule1.example.com:sync":"fail","proxy:sat.example.com:sync":"pass","login":"pass"};
     got={k.split("/provider:")[1]:x["status"] for k,x in c.items() if k.startswith("katello/prod/provider:")};
     bad={k:(w,got.get(k)) for k,w in want.items() if got.get(k)!=w}; assert not bad, bad' || { echo json; exit 1; };
@@ -63,7 +63,7 @@ tasks:
     grep -q '^      server katello/prod#server (server 127.0.0.1): fail' "${WORK}/explain.txt";
     grep -q '^        proxy katello/prod#proxy:capsule1.example.com (smart proxy capsule1.example.com): fail' "${WORK}/explain.txt";
     grep -q '^            probe: request /katello/api/capsules/2/content/sync' "${WORK}/explain.txt";
-    aoex hlth explain --check katello/prod --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert [p["level"] for p in e["path"]][-2:]==["server","proxy"], e["path"]'
+    aoex hlth explain --check katello/prod --output json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); e=v["explained"][0]; assert [p["level"] for p in e["path"]][-2:]==["server","proxy"], e["path"]'
 - name: refused-login
   # after explain: this step rewrites the connection and the state explain reads
   depends_on: [explain-orcharhino]
@@ -73,8 +73,8 @@ tasks:
     trap 'kill $s 2>/dev/null' EXIT;
     for i in $(seq 1 100); do test -s "${WORK}/port2" && break; sleep 0.1; done;
     sed -i -e "s#127.0.0.1:[0-9]*#127.0.0.1:$(cat "${WORK}/port2")#" "${AO_HOME}/config/connections/katello/prod.yaml";
-    for run in 1 2; do rc=0; aoex hlth serve --once > /dev/null || rc=$?; test "$rc" -eq 2; done;
-    aoex hlth status --scope provider --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); c=v["checks"]["katello/prod/provider:login"][0];
+    for run in 1 2; do rc=0; aoex hlth serve --once true > /dev/null || rc=$?; test "$rc" -eq 2; done;
+    aoex hlth status --scope provider --output json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); c=v["checks"]["katello/prod/provider:login"][0];
     assert c["status"]=="fail" and c["observedValue"]==401, c';
     test "$(sort -u "${WORK}/asked.txt")" = "/api/status"
 edges:

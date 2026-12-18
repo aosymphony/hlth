@@ -13,12 +13,12 @@ variables:
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
   LISTEN: ''  # The address to listen on; empty = the configuration's `listen` (default 0.0.0.0:7899)
   CONFIG: ''  # The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
-  ONCE: 'false'  # Every class once, then exit (no listener) — true | false
-  JSON: 'false'  # With --once: the health+json answer instead of lines — true | false
+  ONCE: 'false'  # true = every class once, then exit (no listener)
+  OUTPUT: 'text'  # The form of the answer: text or json (json: with --once true: the health+json answer instead of lines)
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: serve
   command: >-
-    aoex hlth serve --listen "${LISTEN}" --config "${CONFIG}" --once "${ONCE}" --json "${JSON}"
+    aoex hlth serve --listen "${LISTEN}" --config "${CONFIG}" --once "${ONCE}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

@@ -34,7 +34,7 @@ tasks:
     echo '{"cache":"small","size_bytes":25000000000,"expected_bytes":40000000000,"measured_at":"2026-11-28T05:10:00Z","release":"v1.1.29"}' > "$W/small/.ao-cache-size.json";
     echo 'half a record' > "$W/broken/.ao-cache-size.json";
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, ceph_mon: false, build_caches: [%s, %s, %s, %s]}\nsecrets: {enabled: false}\n' "$W/big" "$W/small" "$W/broken" "$W/none" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class cheap --component node --json > "$W/on.json" || rc=$?; test "$rc" -le 2;
+    rc=0; aoex hlth check --class cheap --component node --output json > "$W/on.json" || rc=$?; test "$rc" -le 2;
     python3 -c 'import json,sys; w=sys.argv[1]; c=json.load(open(w+"/on.json"))["checks"];
     st=lambda d: c["node:build-cache:"+w+"/"+d][0];
     a=st("big"); assert a["status"]=="warn" and "289.0 GB — ABOVE its expected 40.0 GB" in a["output"] and "build-cache-trim.sh plan" in a["output"], a;
@@ -48,7 +48,7 @@ tasks:
     set -e; W="${WORK}"; mkdir -p "$W/gate/target"; ln -sfn "$W/gate" "$W/aogate";
     echo '{"cache":"'"$W"'/gate/target","paths":["'"$W"'/gate/target","'"$W"'/aogate/target"],"size_bytes":174000000000,"expected_bytes":170000000000,"measured_at":"2026-11-28T09:40:00Z","by":"gate-kit","run":"release-20261128-082500","node":"n1"}' > "$W/gate/target/.ao-cache-size.json";
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, ceph_mon: false, build_caches: [%s, %s]}\nsecrets: {enabled: false}\n' "$W/gate/target" "$W/aogate/target" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class cheap --component node --json > "$W/gate.json" || rc=$?; test "$rc" -le 2;
+    rc=0; aoex hlth check --class cheap --component node --output json > "$W/gate.json" || rc=$?; test "$rc" -le 2;
     python3 -c 'import json,sys; w=sys.argv[1]; c=json.load(open(w+"/gate.json"))["checks"];
     g=c["node:build-cache:"+w+"/gate/target"][0];
     assert g["status"]=="warn" and "174.0 GB — ABOVE its expected 170.0 GB" in g["output"] and "after gate run release-20261128-082500" in g["output"], g;
@@ -59,7 +59,7 @@ tasks:
   command: >-
     set -e; W="${WORK}";
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, ceph_mon: false, build_cache_size: false, build_caches: [%s]}\nsecrets: {enabled: false}\n' "$W/big" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class cheap --component node --json > "$W/off.json" || rc=$?; test "$rc" -le 2;
+    rc=0; aoex hlth check --class cheap --component node --output json > "$W/off.json" || rc=$?; test "$rc" -le 2;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
     assert not [k for k in c if k.startswith("node:build-cache:")], sorted(c)' "$W/off.json"
 edges:

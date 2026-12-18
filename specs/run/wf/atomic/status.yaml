@@ -13,12 +13,12 @@ variables:
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
   SCOPE: 'all'  # The scope: all (both trees) | ao (AO's platform) | provider (the providers registered with prvd)
   URL: 'http://127.0.0.1:7899'  # The agent (`http://<host>:<port>`)
-  NODE: 'false'  # This node's answer only (node → component → check), not the estate — true | false
-  JSON: 'false'  # The health+json answer instead of the tree — true | false
+  NODE: 'false'  # true = this node's answer only (node → component → check), not the estate — true | false
+  OUTPUT: 'text'  # The form of the answer: text or json (json: the health+json answer instead of the tree)
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: status
   command: >-
-    aoex hlth status --scope "${SCOPE}" --url "${URL}" --node "${NODE}" --json "${JSON}"
+    aoex hlth status --scope "${SCOPE}" --url "${URL}" --node "${NODE}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

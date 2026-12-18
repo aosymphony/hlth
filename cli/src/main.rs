@@ -1,22 +1,22 @@
 //! `aoex hlth` — THE HEALTH OF THE AO PLATFORM (family hlth).
 //!
-//! - `aoex hlth status [--url URL] [--node] [--json]` — the estate's
+//! - `aoex hlth status [--url URL] [--node true] [--output json]` — the estate's
 //!   health as the agent sees it: estate → node → component → check, each
 //!   with its status, reason and since when (the agent's `/health/merged`;
-//!   `--node` its own `/health`); without an agent the state it left.
-//! - `aoex hlth check [--class C] [--component C] [--json]` — the probes
+//!   `--node true` its own `/health`); without an agent the state it left.
+//! - `aoex hlth check [--class C] [--component C] [--output json]` — the probes
 //!   run now, here, once: no hold, no events, nothing written.
-//! - `aoex hlth explain [--check KEY] [--url URL] [--json]` — a fail walked
+//! - `aoex hlth explain [--check KEY] [--url URL] [--output json]` — a fail walked
 //!   down to the probe and its output (default: the estate's reason).
 //! - `aoex hlth status|check|explain --scope ao|provider|all` — AO health
 //!   (the platform) and provider health (the providers registered with
 //!   prvd, class › subclass › provider), each its own tree and verdict.
-//! - `aoex hlth report [--scope S] [--window 30d] [--json]` — availability,
+//! - `aoex hlth report [--scope S] [--window 30d] [--output json]` — availability,
 //!   failures and MTTR per scope and per service / class (the ledger).
 //! - `aoex hlth show hsm [--pkcs11-module M] [--token-label L] [--key-label K]… [--output text|json]`
 //!   — the node's PKCS#11 tokens (HSMs) read without a PIN, judged when an
 //!   expectation is given (the helper ao-hsm-read publishes it for the agent).
-//! - `aoex hlth serve [--listen ADDR] [--once]` — the agent itself (unit
+//! - `aoex hlth serve [--listen ADDR] [--once true]` — the agent itself (unit
 //!   ao-hlth): the probe loop and the health+json answers.
 //!
 //! Exit (status, check): 0 pass · 1 warn · 2 fail · 3 no answer.
@@ -135,11 +135,11 @@ enum Top {
     /// model derived from this installation's declarations (each service's
     /// rule; an offer as healthy as its worst service; the deciding check
     /// named at every level); the allow-list's accepted failures listed
-    /// with their reasons. `--node`: this node's own `/health`, node →
+    /// with their reasons. `--node true`: this node's own `/health`, node →
     /// component → check. Without an agent answering, the state the agent left in
     /// `$AO_DATA/hlth/state.json` (said on stderr). Exit 0 pass, 1 warn,
     /// 2 fail, 3 no answer and no state.
-    #[command(after_long_help = "Examples:\n  aoex hlth status\n  aoex hlth status --scope provider\n  aoex hlth status --scope ao --node --json\n  aoex hlth status --url http://ao02:7899")]
+    #[command(after_long_help = "Examples:\n  aoex hlth status\n  aoex hlth status --scope provider\n  aoex hlth status --scope ao --node true --output json\n  aoex hlth status --url http://ao02:7899")]
     Status {
         /// The scope: all (both trees) | ao (AO's platform) | provider (the providers registered with prvd).
         #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
@@ -147,11 +147,11 @@ enum Top {
         /// The agent (`http://<host>:<port>`).
         #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]
         url: String,
-        /// This node's answer only (node → component → check), not the estate.
-        #[arg(long)]
+        /// true = this node's answer only (node → component → check), not the estate.
+        #[arg(long, value_name = "NODE", action = clap::ArgAction::Set, default_value_t = false)]
         node: bool,
-        /// The health+json answer instead of the tree.
-        #[arg(long)]
+        /// The form of the answer: text or json (json: the health+json answer instead of the tree).
+        #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
     /// Run the probes now, here, once — no hold, no events, nothing written.
@@ -163,7 +163,7 @@ enum Top {
     /// request: Keycloak, Pomerium, Wiki.js, GUI daemons; hourly:
     /// certificates, backups, tokens). Exit 0 pass, 1 warn, 2 fail, 3 the
     /// configuration does not hold.
-    #[command(after_long_help = "Examples:\n  aoex hlth check\n  aoex hlth check --class cheap --component ceph\n  aoex hlth check --class hourly --json")]
+    #[command(after_long_help = "Examples:\n  aoex hlth check\n  aoex hlth check --class cheap --component ceph\n  aoex hlth check --class hourly --output json")]
     Check {
         /// The scope: all | ao (AO's platform) | provider (the providers registered with prvd).
         #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
@@ -177,8 +177,8 @@ enum Top {
         /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
         #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
         config: String,
-        /// The health+json answer instead of lines.
-        #[arg(long)]
+        /// The form of the answer: text or json (json: the health+json answer instead of lines).
+        #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
     /// Walk a fail down to the probe and its output, per scope.
@@ -194,7 +194,7 @@ enum Top {
     /// check (`--check servicenow/prod/provider:login`) and probe. `all`
     /// (default): the AO estate's reason first, else the providers'.
     /// Exit 0, 3 when nothing matches or nothing answers.
-    #[command(after_long_help = "Examples:\n  aoex hlth explain\n  aoex hlth explain --check ceph:quorum\n  aoex hlth explain --scope provider\n  aoex hlth explain --check servicenow/prod --json")]
+    #[command(after_long_help = "Examples:\n  aoex hlth explain\n  aoex hlth explain --check ceph:quorum\n  aoex hlth explain --scope provider\n  aoex hlth explain --check servicenow/prod --output json")]
     Explain {
         /// The scope: all | ao | provider.
         #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
@@ -205,8 +205,8 @@ enum Top {
         /// The agent (`http://<host>:<port>`).
         #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]
         url: String,
-        /// JSON instead of text.
-        #[arg(long)]
+        /// The form of the answer: text or json.
+        #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
     /// Reporting per scope: availability, failures and MTTR over a period.
@@ -219,7 +219,7 @@ enum Top {
     /// then the failures, newest first. Read from the agent
     /// (`/health/report`); without one, from the ledger here (said on
     /// stderr). Exit 0; 3 the period does not read.
-    #[command(after_long_help = "Examples:\n  aoex hlth report\n  aoex hlth report --scope provider --window 7d\n  aoex hlth report --scope ao --window 24h --json")]
+    #[command(after_long_help = "Examples:\n  aoex hlth report\n  aoex hlth report --scope provider --window 7d\n  aoex hlth report --scope ao --window 24h --output json")]
     Report {
         /// The scope: all (both) | ao | provider.
         #[arg(long, value_enum, value_name = "SCOPE", default_value = "all")]
@@ -230,8 +230,8 @@ enum Top {
         /// The agent (`http://<host>:<port>`).
         #[arg(long, value_name = "URL", default_value_t = format!("http://127.0.0.1:{DEFAULT_PORT}"))]
         url: String,
-        /// JSON instead of text.
-        #[arg(long)]
+        /// The form of the answer: text or json.
+        #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
     /// The health agent: the probe loop and the health+json answers.
@@ -240,9 +240,9 @@ enum Top {
     /// (2 runs to fail, 3 to recover), applies the allow-list, raises a
     /// change through ntfr, keeps the state in `$AO_DATA/hlth/state.json`,
     /// polls the other nodes' agents, and answers GET /health/live,
-    /// /health/ready, /health, /health/merged (/healthz = live). `--once`:
+    /// /health/ready, /health, /health/merged (/healthz = live). `--once true`:
     /// every class once, the answer printed, no listener.
-    #[command(after_long_help = "Examples:\n  aoex hlth serve\n  aoex hlth serve --listen 127.0.0.1:7899\n  aoex hlth serve --once --json")]
+    #[command(after_long_help = "Examples:\n  aoex hlth serve\n  aoex hlth serve --listen 127.0.0.1:7899\n  aoex hlth serve --once true --output json")]
     Serve {
         /// The address to listen on; empty = the configuration's `listen` (default 0.0.0.0:7899).
         #[arg(long, value_name = "LISTEN", default_value = "")]
@@ -250,11 +250,11 @@ enum Top {
         /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
         #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
         config: String,
-        /// Every class once, then exit (no listener).
-        #[arg(long)]
+        /// true = every class once, then exit (no listener).
+        #[arg(long, value_name = "ONCE", action = clap::ArgAction::Set, default_value_t = false)]
         once: bool,
-        /// With --once: the health+json answer instead of lines.
-        #[arg(long)]
+        /// The form of the answer: text or json (json: with --once true: the health+json answer instead of lines).
+        #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
     /// Show a reading of this node, read only: `show hsm` — the PKCS#11 tokens (HSMs).
@@ -286,6 +286,11 @@ fn msg(n: u32, args: &[(&str, &str)]) -> String {
         Some((id, text)) => format!("{id} {text}"),
         None => format!("HLTH{n:04}E (no text)"),
     }
+}
+
+/// `--output text|json` read as "json wanted" (the former `--json` is its alias, specs/run/cli/former.yaml).
+pub(crate) fn output_json() -> impl clap::builder::TypedValueParser<Value = bool> {
+    clap::builder::TypedValueParser::map(clap::builder::PossibleValuesParser::new(["text", "json"]), |s: String| s == "json")
 }
 
 fn release() -> String {
@@ -1045,3 +1050,44 @@ mod tests {
 
 #[cfg(test)]
 mod prim_msg_diff;
+
+/// THE FORMER FORMS (specs/run/cli/former.yaml, the shared layer ao-clap
+/// `command_spec::former`): each old call is rewritten to the new form the
+/// parser takes, named in a warning (`--json` stays, silent); from the
+/// table's release on it is refused.
+#[cfg(test)]
+mod former_forms {
+    use clap::{CommandFactory, Parser};
+    use command_spec::former::{rewrite, Table};
+
+    fn table() -> Table {
+        Table::from_yaml(include_str!("../../specs/run/cli/former.yaml")).expect("former.yaml")
+    }
+
+    fn judge(call: &[&str], release: &str) -> Result<(Vec<String>, Vec<String>), String> {
+        let argv: Vec<String> = std::iter::once("aoex-hlth").chain(call.iter().copied()).map(String::from).collect();
+        let cmd = crate::Cli::command();
+        let r = rewrite(&argv, "hlth", Some(&table()), &command_spec::command_path::ClapShape(&cmd), Some(release))?;
+        Ok((r.argv, r.warnings))
+    }
+
+    #[test]
+    fn the_former_forms_run_with_a_warning_until_their_release() {
+        let cases: &[(&[&str], &[&str], bool)] = &[
+        (&["serve", "--once", "--json"][..], &["serve", "--once", "true", "--output", "json"][..], true),
+        (&["status", "--node", "--json"][..], &["status", "--node", "true", "--output", "json"][..], true),
+        (&["check", "--json"][..], &["check", "--output", "json"][..], false),
+        ];
+        for (old, new, warned) in cases {
+            let (argv, warnings) = judge(old, "1.1.68").unwrap();
+            assert_eq!(&argv[1..], *new, "{old:?}");
+            assert_eq!(!warnings.is_empty(), *warned, "{old:?}: {warnings:?}");
+            assert!(warnings.iter().all(|w| w.contains("is an old form")), "{warnings:?}");
+            crate::Cli::try_parse_from(&argv).unwrap_or_else(|e| panic!("{old:?} -> {argv:?}: {e}"));
+            if *warned {
+                let refused = judge(old, "1.1.69").unwrap_err();
+                assert!(refused.contains("refused since v1.1.69"), "{old:?}: {refused}");
+            }
+        }
+    }
+}

@@ -50,7 +50,7 @@ tasks:
     aoex util fetch url --method POST --url "http://127.0.0.1:$port/health" --print none --expect-status 405;
     aoex hlth status --url "http://127.0.0.1:$port" > "${WORK}/status.txt";
     grep -q '^estate pass' "${WORK}/status.txt"; grep -q '^  offer platform (AO platform) pass' "${WORK}/status.txt";
-    aoex hlth status --url "http://127.0.0.1:$port" --node --json | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["serviceId"]=="hlth@n1", v';
+    aoex hlth status --url "http://127.0.0.1:$port" --node true --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["serviceId"]=="hlth@n1", v';
     kill $a; wait $a 2>/dev/null || true;
     aoex hlth status --url "http://127.0.0.1:$port" > "${WORK}/left.txt" 2> "${WORK}/left.err";
     grep -q '^HLTH1008W .*no agent answers .*the state it left is shown' "${WORK}/left.err"; grep -q '^estate pass' "${WORK}/left.txt";

@@ -58,7 +58,7 @@ tasks:
     grep -q '^      pass serving  2 of 2 ready$' "${WORK}/up.txt";
     grep -q "^      pass port:127.0.0.1:$(cat "$L/haproxy.port")  127.0.0.1:$(cat "$L/haproxy.port") answers" "${WORK}/up.txt";
     grep -q '^      warn backends  1 of 2 server(s) not up: keycloak/kc2 DOWN' "${WORK}/up.txt";
-    aoex hlth check --scope ao --component haproxy --json > "${WORK}/hap.json" 2> /dev/null || true;
+    aoex hlth check --scope ao --component haproxy --output json > "${WORK}/hap.json" 2> /dev/null || true;
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=[x for k,x in v["checks"].items() if k.endswith("haproxy:backends")];
     assert len(c)==1 and c[0][0]["status"]=="warn" and c[0][0]["observedValue"]==1, c' "${WORK}/hap.json"
 - name: the-login-journey
@@ -68,9 +68,9 @@ tasks:
     cp "$y" "${WORK}/hlth.yaml.adapters";
     echo "journeys: {login: {enabled: true, account: probe, expect: '<title>', url: '$kc/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=$kc/realms/master/account/&response_type=code&scope=openid&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256'}}" >> "$y";
     install -m 600 "$L/keycloak.password" "${AO_HOME}/config/hlth/probe.password";
-    rc=0; aoex hlth check --scope ao --component journey --json > "${WORK}/journey.json" 2> /dev/null || rc=$?; test "$rc" -eq 0;
+    rc=0; aoex hlth check --scope ao --component journey --output json > "${WORK}/journey.json" 2> /dev/null || rc=$?; test "$rc" -eq 0;
     ( umask 077; echo 'not-the-password' > "${AO_HOME}/config/hlth/probe.password" );
-    rc=0; aoex hlth check --scope ao --component journey --json > "${WORK}/journey-wrong.json" 2> /dev/null || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth check --scope ao --component journey --output json > "${WORK}/journey-wrong.json" 2> /dev/null || rc=$?; test "$rc" -eq 2;
     python3 -c 'import json,sys; w,kc,pw=sys.argv[1],sys.argv[2],open(sys.argv[3]).read().strip();
     c=lambda n: [x for k,x in json.load(open(w+"/"+n+".json"))["checks"].items() if k.endswith("journey:login")][0][0];
     ok=c("journey"); assert ok["status"]=="pass" and "account probe logged in through "+kc in ok["output"] and ok["observedUnit"]=="s", ok;

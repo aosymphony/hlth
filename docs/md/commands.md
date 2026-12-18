@@ -120,7 +120,7 @@ aoex hlth show hsm [--pkcs11-module nitrokey|yubihsm|softhsm|PATH] [--token-labe
 ## serve
 
 ```sh
-aoex hlth serve [--listen ADDR] [--config PATH] [--once] [--json]
+aoex hlth serve [--listen ADDR] [--config PATH] [--once true] [--output json]
 ```
 
 - The agent (unit `ao-hlth`): the probes by cost, the hold, the allow-list, the events, the peers, the state; answers GET `/health/live`, `/health/ready`, `/health`, `/health/merged`, `/health/model?scope=ao|provider|all`, `/health/report?scope=…&period=…` (`/healthz` = live) as `application/health+json`.

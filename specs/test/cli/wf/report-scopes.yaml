@@ -30,10 +30,10 @@ tasks:
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
     port=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\nproviders:\n  connections: false\n  moni: {off: true}\n  list:\n  - {id: sap/PRD, class: erp, url: "127.0.0.1:%s"}\n' "$port" "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth serve --once > /dev/null || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth serve --once true > /dev/null || rc=$?; test "$rc" -eq 2;
     PORT="$port" python3 -c 'import http.server,os; s=http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler); s.serve_forever()' & s=$!;
     trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
-    for i in 1 2 3; do aoex hlth serve --once > /dev/null || true; sleep 1; done;
+    for i in 1 2 3; do aoex hlth serve --once true > /dev/null || true; sleep 1; done;
     test "$(grep -c '"to":"fail"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
     test "$(grep -c '"from":"fail","to":"pass"' "${AO_DATA}/hlth/ledger.jsonl")" -eq 2;
     aoex hlth report --scope ao --window 1d --url http://127.0.0.1:9 > "${WORK}/ao.txt" 2> "${WORK}/ao.err";
@@ -46,7 +46,7 @@ tasks:
     grep -q '^Provider health$' "${WORK}/pr.txt";
     grep -qE '^  class erp +[0-9.]+ %  failures 1' "${WORK}/pr.txt";
     grep -qE '^    fail .* sap/PRD/provider:reach \[erp\] recovered after' "${WORK}/pr.txt";
-    aoex hlth report --json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin);
+    aoex hlth report --output json --url http://127.0.0.1:9 2> /dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin);
     assert v["scope"]=="all" and v["ao"]["total"]["failures"]==1 and v["provider"]["total"]["failures"]==1, v;
     assert v["provider"]["total"]["mttr_s"] is not None and v["provider"]["groups"][0]["name"]=="erp", v';
     rc=0; aoex hlth report --window 7y 2> "${WORK}/p.err" > /dev/null || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1010E --window: period `7y`' "${WORK}/p.err"

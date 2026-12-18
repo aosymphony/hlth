@@ -30,7 +30,7 @@ tasks:
     export AO_NOTIFY_BIN="${FIXTURES}/fake-ntfr.sh";
     port=$(aoex util acquire port);
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n' "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
-    aoex hlth serve --once > /dev/null || true;
+    aoex hlth serve --once true > /dev/null || true;
     python3 -c 'import sys; calls=[c.split("\n") for c in open(sys.argv[1]).read().strip().split("\n\n") if c];
     assert len(calls)==1, calls; a=calls[0]; g=lambda f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
     assert a[0]=="send" and g("--event")==["hlth.ao.check.fail"] and g("--severity")==["critical"], a;
@@ -39,9 +39,9 @@ tasks:
     : > "${HLTH_NOTIFY_LOG}";
     PORT="$port" python3 -c 'import http.server,os; s=http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), http.server.BaseHTTPRequestHandler); s.serve_forever()' & s=$!;
     trap 'kill $s 2>/dev/null' EXIT; sleep 0.5;
-    for i in 1 2; do aoex hlth serve --once > /dev/null || true; done;
+    for i in 1 2; do aoex hlth serve --once true > /dev/null || true; done;
     test ! -s "${HLTH_NOTIFY_LOG}";
-    aoex hlth serve --once > /dev/null;
+    aoex hlth serve --once true > /dev/null;
     python3 -c 'import sys; calls=[c.split("\n") for c in open(sys.argv[1]).read().strip().split("\n\n") if c];
     assert len(calls)==1, calls; a=calls[0]; g=lambda f: [a[i+1] for i,x in enumerate(a[:-1]) if x==f];
     assert g("--event")==["hlth.ao.check.pass"] and g("--action")==["resolve"], a;
@@ -52,7 +52,7 @@ tasks:
     set -e; : > "${HLTH_NOTIFY_LOG}"; rm -rf "${AO_DATA}/hlth";
     export AO_NOTIFY_BIN="${FIXTURES}/fake-ntfr.sh" AO_HLTH_NOTIFY=off;
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:9", check: dead}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
-    aoex hlth serve --once > /dev/null || true;
+    aoex hlth serve --once true > /dev/null || true;
     test ! -s "${HLTH_NOTIFY_LOG}"
 edges:
 - from: fail-then-recover

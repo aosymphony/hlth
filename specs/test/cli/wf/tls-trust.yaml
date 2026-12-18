@@ -31,7 +31,7 @@ tasks:
     python3 "${FIXTURES}/tls-serve.py" "$p/server.pem" "$p/server.key" "${WORK}/port" & s=$!; trap 'kill $s 2>/dev/null' EXIT;
     for i in $(seq 1 100); do test -s "${WORK}/port" && break; sleep 0.1; done; ep="127.0.0.1:$(cat "${WORK}/port")";
     one() { printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\ncertificates:\n- {endpoint: "%s", servername: %s%s}\n' "$ep" "$2" "$3" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class hourly --json > "${WORK}/$1.json" || rc=$?; echo "$rc" > "${WORK}/$1.rc"; };
+    rc=0; aoex hlth check --class hourly --output json > "${WORK}/$1.json" || rc=$?; echo "$rc" > "${WORK}/$1.rc"; };
     : > "${AO_HOME}/config/hlth/hlth.env";
     one named localhost ", ca_file: $p/ca.pem";
     one other localhost ", ca_file: $p/other-ca.pem";

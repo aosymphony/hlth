@@ -31,7 +31,7 @@ tasks:
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
     for s in clean degraded resync recovery check; do
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, mdstat: %s}\nsecrets: {enabled: false}\n' "${FIXTURES}/md/$s.mdstat" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/$s.json" || rc=$?; echo "$rc" > "${WORK}/$s.rc";
+    rc=0; aoex hlth check --class cheap --component node --output json > "${WORK}/$s.json" || rc=$?; echo "$rc" > "${WORK}/$s.rc";
     done;
     test "$(cat "${WORK}/degraded.rc")" -eq 2;
     python3 -c 'import json,sys; w=sys.argv[1];
@@ -49,7 +49,7 @@ tasks:
     set -e;
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: true, time_sync: false, md: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
     echo 'AO_HLTH_NODE_FAILED_UNITS_IGNORE=*' > "${AO_HOME}/config/hlth/hlth.env";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/ignore.json" || rc=$?; test "$rc" -le 2;
+    rc=0; aoex hlth check --class cheap --component node --output json > "${WORK}/ignore.json" || rc=$?; test "$rc" -le 2;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
     assert not [k for k in c if k.startswith("node:failed-unit:")], c.keys();
     assert c["node:failed-units"][0]["status"]=="pass"' "${WORK}/ignore.json";
@@ -60,7 +60,7 @@ tasks:
   command: >-
     set -e; unset AO_CFGS_CATALOGUE_ROOT;
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: true, time_sync: false, md: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; AO_HLTH_FAILED_UNITS_IGNORE='*' aoex hlth check --class cheap --component node --json > "${WORK}/former.json" 2> "${WORK}/former.err" || rc=$?; test "$rc" -eq 2;
+    rc=0; AO_HLTH_FAILED_UNITS_IGNORE='*' aoex hlth check --class cheap --component node --output json > "${WORK}/former.json" 2> "${WORK}/former.err" || rc=$?; test "$rc" -eq 2;
     grep -q 'the variable AO_HLTH_FAILED_UNITS_IGNORE is an old name, refused since v1.1.39 — set AO_HLTH_NODE_FAILED_UNITS_IGNORE' "${WORK}/former.err";
     test ! -s "${WORK}/former.json";
     echo 'AO_HLTH_FAILED_UNITS_IGNORE=*' > "${AO_HOME}/config/hlth/hlth.env";

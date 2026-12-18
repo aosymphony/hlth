@@ -30,29 +30,29 @@ tasks:
     set -e; mkdir -p "${WORK}/readings" "${AO_HOME}/config/hlth";
     printf 'node: n1\nnode_adapter: {readings: %s, disks: [], failed_units: false, time_sync: false, disk_health: false, ib_sm: false}\nsecrets: {enabled: false}\nhsm: {token_label: ao-unseal, key_labels: [ao-openbao-unseal], helper: /nonexistent/ao-hsm-read}\n' "${WORK}/readings" > "${AO_HOME}/config/hlth/hlth.yaml";
     cp "${FIXTURES}/hsm/good.out" "${WORK}/readings/ao-hsm-read.out";
-    rc=0; aoex hlth check --class request --component node --json > "${WORK}/g.json" || rc=$?; test "$rc" -eq 0 || { echo "exit $rc"; cat "${WORK}/g.json"; exit 1; };
+    rc=0; aoex hlth check --class request --component node --output json > "${WORK}/g.json" || rc=$?; test "$rc" -eq 0 || { echo "exit $rc"; cat "${WORK}/g.json"; exit 1; };
     python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0];
     assert s["status"]=="pass" and "token \"ao-unseal\" in slot 0" in s["output"] and "user PIN: no failed login" in s["output"] and "\"ao-openbao-unseal\": public-key RSA 3072 bits" in s["output"], s' "${WORK}/g.json"
 - name: pin-low-warns-locked-and-missing-fail
   depends_on: [token-ok-passes]
   command: >-
     set -e; cp "${FIXTURES}/hsm/count-low.out" "${WORK}/readings/ao-hsm-read.out";
-    rc=0; aoex hlth check --class request --component node --json > "${WORK}/l.json" || rc=$?; test "$rc" -eq 1;
+    rc=0; aoex hlth check --class request --component node --output json > "${WORK}/l.json" || rc=$?; test "$rc" -eq 1;
     python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="warn" and "count low" in s["output"], s' "${WORK}/l.json";
     cp "${FIXTURES}/hsm/locked.out" "${WORK}/readings/ao-hsm-read.out";
-    rc=0; aoex hlth check --class request --component node --json > "${WORK}/k.json" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth check --class request --component node --output json > "${WORK}/k.json" || rc=$?; test "$rc" -eq 2;
     python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="fail" and "LOCKED" in s["output"], s' "${WORK}/k.json";
     cp "${FIXTURES}/hsm/no-token.out" "${WORK}/readings/ao-hsm-read.out";
-    rc=0; aoex hlth check --class request --component node --json > "${WORK}/n.json" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth check --class request --component node --output json > "${WORK}/n.json" || rc=$?; test "$rc" -eq 2;
     python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="fail" and "no token \"ao-unseal\"" in s["output"], s' "${WORK}/n.json"
 - name: helper-missing-warns-no-block-no-check
   depends_on: [pin-low-warns-locked-and-missing-fail]
   command: >-
     set -e; rm -f "${WORK}/readings/ao-hsm-read.out";
-    rc=0; aoex hlth check --class request --component node --json > "${WORK}/x.json" || rc=$?; test "$rc" -eq 1;
+    rc=0; aoex hlth check --class request --component node --output json > "${WORK}/x.json" || rc=$?; test "$rc" -eq 1;
     python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["checks"]["node:hsm"][0]; assert s["status"]=="warn" and "not installed" in s["output"] and "hsm-ro.sh" in s["output"], s' "${WORK}/x.json";
     printf 'node: n1\nnode_adapter: {readings: %s, disks: [/], failed_units: false, time_sync: false, disk_health: false, ib_sm: false}\nsecrets: {enabled: false}\n' "${WORK}/readings" > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class all --component node --json > "${WORK}/o.json" || rc=$?; test "$rc" -le 2;
+    rc=0; aoex hlth check --class all --component node --output json > "${WORK}/o.json" || rc=$?; test "$rc" -le 2;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]; assert "node:hsm" not in c, list(c)' "${WORK}/o.json"
 - name: show-hsm-missing-module
   depends_on: [helper-missing-warns-no-block-no-check]

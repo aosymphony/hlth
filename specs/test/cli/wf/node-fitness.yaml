@@ -29,7 +29,7 @@ tasks:
     echo 5 > "$H/sys/devices/system/edac/mc/mc0/ce_count"; echo 0 > "$H/sys/devices/system/edac/mc/mc0/ue_count";
     printf '%s\n' '22 1 253:0 / / rw,relatime shared:1 - xfs /dev/mapper/rhel-root rw' '23 22 253:2 / /home rw,relatime shared:2 - xfs /dev/mapper/rhel-home rw' '24 22 0:21 / /proc rw - proc proc rw' > "$H/proc/self/mountinfo";
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/clean.json" || rc=$?; test "$rc" -le 1;
+    rc=0; aoex hlth check --class cheap --component node --output json > "${WORK}/clean.json" || rc=$?; test "$rc" -le 1;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
     r=c["node:ro-mount"][0]; assert r["status"]=="pass" and "no local file system read-only" in r["output"], r;
     e=c["node:edac"][0]; assert e["status"]=="pass" and "(0 / 5 since boot)" in e["output"], e' "${WORK}/clean.json"
@@ -38,7 +38,7 @@ tasks:
   command: >-
     set -e; H="${AO_HLTH_HOST_ROOT}";
     sed -i '1s/ rw,relatime / ro,relatime /' "$H/proc/self/mountinfo";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/ro.json" || rc=$?; test "$rc" -eq 2;
+    rc=0; aoex hlth check --class cheap --component node --output json > "${WORK}/ro.json" || rc=$?; test "$rc" -eq 2;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
     r=c["node:ro-mount"][0]; assert r["status"]=="fail" and "read-only: / (xfs /dev/mapper/rhel-root)" in r["output"], r;
     assert "/home" not in r["output"], r' "${WORK}/ro.json"
@@ -47,6 +47,6 @@ tasks:
   command: >-
     set -e;
     printf 'node: n1\nnode_adapter: {disks: [], failed_units: false, time_sync: false, md: false, fitness: false}\nsecrets: {enabled: false}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
-    rc=0; aoex hlth check --class cheap --component node --json > "${WORK}/off.json" || rc=$?; test "$rc" -le 1;
+    rc=0; aoex hlth check --class cheap --component node --output json > "${WORK}/off.json" || rc=$?; test "$rc" -le 1;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1])).get("checks",{});
     assert "node:ro-mount" not in c and "node:edac" not in c, list(c)' "${WORK}/off.json"

@@ -57,7 +57,7 @@ organizations: [ACME]                                    # empty = every organiz
 
 - It never changes anything: every request is a GET; it starts no sync, resumes or cancels no task, refreshes no proxy, imports no manifest.
 - It does not log in to the servers or proxies by SSH and reads no files on them; disk and memory of the hosts are not checked (only Pulp's storage free, as Pulp reports it).
-- It does not check the managed hosts (their errata, their configuration status): that is moni's host monitoring and iclc's patch management.
+- It does not check the managed hosts (their errata, their configuration status): that is moni's host monitoring and iclm's patch management.
 - It does not repair: the explanation names the check and the answer; the operator acts in orcharhino.
 - It does not watch the Satellite/orcharhino services on the host (systemd units, PostgreSQL): those are the product's own `foreman-maintain health check`.
 

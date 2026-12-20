@@ -1,5 +1,5 @@
 # specs/run/cli/former.yaml — the former forms of this family's commands (accepted with a warning until `until`, then refused).
 family: hlth
-until: v1.1.70
+until: v1.1.71
 flags:             # a renamed flag. commands: the NEW command paths it applies to; absent = every command of the family that takes the new flag
   - {old: --json, new: "--output json", until: ""}   # until: "" = stays accepted (the --json alias)

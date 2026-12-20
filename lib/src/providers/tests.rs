@@ -337,7 +337,7 @@ fn the_secret_resolution_differs_only_by_its_expected_divergences() {
             (w.get("file-644"), file_rule),
             (w.get("file-symlink"), file_rule),
             (w.get("file-dotdot"), file_rule),
-            (w.get("vault"), "vault: through aoex-prvd secret read (hlth) or refused"),
+            (w.get("vault"), "vault: through hlth (aoex-prvd read secret) or refused"),
             (w.get("safe"), "safe:// refused"),
         ],
     );

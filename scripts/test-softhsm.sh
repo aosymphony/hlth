@@ -35,7 +35,7 @@ podman run --rm --network none -v "$bin:/t/aoex-hlth:ro,Z" -v "$here/specs/deplo
   AO_HSM_READ_BIN=/t/aoex-hlth AO_HSM_MODULE=softhsm /t/ao-hsm-read > /tmp/readings/ao-hsm-read.out
   head -1 /tmp/readings/ao-hsm-read.out | grep -qx "ao-hsm-read 1"
   printf "node: n1\nnode_adapter: {readings: /tmp/readings, disks: [], failed_units: false, time_sync: false, disk_health: false, ib_sm: false}\nsecrets: {enabled: false}\nhsm: {token_label: ao-unseal, key_labels: [ao-openbao-unseal], helper: /nonexistent/ao-hsm-read}\n" > $AO_HOME/config/hlth/hlth.yaml
-  /t/aoex-hlth check --class request --component node --json > /tmp/c.json
+  /t/aoex-hlth check --class request --component node --output json > /tmp/c.json
   python3 -c "import json; s=json.load(open(\"/tmp/c.json\"))[\"checks\"][\"node:hsm\"][0]; assert s[\"status\"]==\"pass\", s"
   ok "helper ao-hsm-read published, check hsm passes"
   # 3. a wrong PIN: count low, the check warns (exit 1), show hsm exits 1
@@ -43,7 +43,7 @@ podman run --rm --network none -v "$bin:/t/aoex-hlth:ro,Z" -v "$here/specs/deplo
   rc=0; /t/aoex-hlth show hsm --pkcs11-module softhsm --token-label ao-unseal --output json > /tmp/l.json || rc=$?; test $rc -eq 1
   python3 -c "import json; s=json.load(open(\"/tmp/l.json\")); t=s[\"facts\"][\"slots\"][0][\"token\"]; assert t[\"user_pin\"]==\"count-low\" and t[\"flags\"][\"user_pin_count_low\"], t"
   AO_HSM_READ_BIN=/t/aoex-hlth AO_HSM_MODULE=softhsm /t/ao-hsm-read > /tmp/readings/ao-hsm-read.out
-  rc=0; /t/aoex-hlth check --class request --component node --json > /tmp/c.json || rc=$?; test $rc -eq 1
+  rc=0; /t/aoex-hlth check --class request --component node --output json > /tmp/c.json || rc=$?; test $rc -eq 1
   python3 -c "import json; s=json.load(open(\"/tmp/c.json\"))[\"checks\"][\"node:hsm\"][0]; assert s[\"status\"]==\"warn\" and \"count low\" in s[\"output\"], s"
   ok "after a wrong PIN: user PIN count-low, show hsm exit 1, check hsm warn"
   # 4. a good login resets it

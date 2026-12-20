@@ -184,7 +184,7 @@ pub fn alert_path(node: &str) -> Option<Check> {
     let mut args = Notice { event: "hlth.admission.fail".into(), severity: "critical", title: format!("hlth: {node} takes no new work"), ..Default::default() }.args();
     args.push("--dry-run".into());
     let (ok, said) = path_of(&call.args(args).timeout(timeout()).run());
-    Some(Check::new("hlth", "alert-path", if ok { Status::Pass } else { Status::Warn }, "notifier", "aoex ntfr send --dry-run").output(said))
+    Some(Check::new("hlth", "alert-path", if ok { Status::Pass } else { Status::Warn }, "notifier", "aoex ntfr send --dry-run true").output(said))
 }
 
 /// What the dry run's answer says: whether somebody would be told, and who.

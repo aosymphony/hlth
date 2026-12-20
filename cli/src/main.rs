@@ -1076,7 +1076,7 @@ mod former_forms {
         let cases: &[(&[&str], &[&str], bool)] = &[
         (&["serve", "--once", "--json"][..], &["serve", "--once", "true", "--output", "json"][..], true),
         (&["status", "--node", "--json"][..], &["status", "--node", "true", "--output", "json"][..], true),
-        (&["check", "--json"][..], &["check", "--output", "json"][..], false),
+        (&["check", "--json"][..], &["check", "--output", "json"][..], true),
         ];
         for (old, new, warned) in cases {
             let (argv, warnings) = judge(old, "1.1.68").unwrap();

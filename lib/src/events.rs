@@ -182,7 +182,7 @@ pub fn alert_path(node: &str) -> Option<Check> {
     let env = |k: &str| std::env::var(k).ok();
     let call = ntfr::notifier_with(&env, &fndn_prim::place::Roots::now()).ok()?;
     let mut args = Notice { event: "hlth.admission.fail".into(), severity: "critical", title: format!("hlth: {node} takes no new work"), ..Default::default() }.args();
-    args.push("--dry-run".into());
+    args.extend(["--dry-run".to_string(), "true".to_string()]);
     let (ok, said) = path_of(&call.args(args).timeout(timeout()).run());
     Some(Check::new("hlth", "alert-path", if ok { Status::Pass } else { Status::Warn }, "notifier", "aoex ntfr send --dry-run true").output(said))
 }

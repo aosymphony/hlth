@@ -1085,8 +1085,8 @@ mod former_forms {
             assert!(warnings.iter().all(|w| w.contains("is an old form")), "{warnings:?}");
             crate::Cli::try_parse_from(&argv).unwrap_or_else(|e| panic!("{old:?} -> {argv:?}: {e}"));
             if *warned {
-                let refused = judge(old, "1.1.69").unwrap_err();
-                assert!(refused.contains("refused since v1.1.69"), "{old:?}: {refused}");
+                let refused = judge(old, "1.1.70").unwrap_err();
+                assert!(refused.contains("refused since v1.1.70"), "{old:?}: {refused}");
             }
         }
     }

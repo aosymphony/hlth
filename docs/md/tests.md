@@ -17,15 +17,15 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 15 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 174 |
-| integration tests | `#[test]` in the crates' `tests/` | 4 |
+| unit tests | `#[test]` in the crates' `src/` | 182 |
+| integration tests | `#[test]` in the crates' `tests/` | 6 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 11 | 0 | 0 |
-| `hlth-lib` | 163 | 4 | 0 |
+| `hlth-lib` | 171 | 6 | 0 |
 
 ## 2. The commands and their tests
 
@@ -52,9 +52,10 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `node_checks` | test | node checks |
 | `check` | unit | `hlth-lib` `an_accepted_check_and_other_checks_have_no_limit` | test | an accepted check and other checks have no limit |
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
-| `check` | unit | 11 more in `hlth-lib` | test | |
+| `check` | unit | 12 more in `hlth-lib` | test | |
 | `check` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
 | `check` | integration | `hlth-lib` `the_check_an_operator_reads` | test | the check an operator reads |
+| `check` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
 | `check` | cli, integration | `ceph-live` | live-unverified | hlth's ceph adapter live against a Ceph 19 cluster (one mon, one mgr, two memstore OSDs) in podman — HEALTH_OK, quorum and OSDs pass |
 | `check` | cli, integration | `formation-live` | live-unverified | hlth's formations adapter live against a pg_auto_failover formation (monitor + two PostgreSQL 18 nodes) in podman — healthy passes |
 | `check` | cli, integration | `gitlab-live` | live-unverified | hlth provider health live against GitLab CE 18.5 in podman — reach and the read-only login (GET /api/v4/user) with a read_api token accepted, a wrong token refused (HTTP 401) |
@@ -106,10 +107,12 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `status` | unit | `aoex-hlth` `status_per_scope_shows_its_own_tree` | test | status per scope shows its own tree |
 | `status` | unit | `aoex-hlth` `the_former_forms_run_with_a_warning_until_their_release` | test | the former forms run with a warning until their release |
 | `status` | unit | `hlth-lib` `the_http_answers` | test | the http answers |
-| `status` | unit | 17 more in `hlth-lib` | test | |
+| `status` | unit | 18 more in `hlth-lib` | test | |
 | `status` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `status` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `status` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
+| `status` | integration | `hlth-lib` `the_agent_answers_the_three_endpoints` | test | the agent answers the three endpoints |
+| `status` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
 
 ## 3. Not tested yet
 

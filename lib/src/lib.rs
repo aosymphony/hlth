@@ -45,6 +45,7 @@ pub mod probes;
 pub mod reading;
 pub mod providers;
 pub mod report;
+pub mod standing;
 pub mod status;
 #[cfg(test)]
 mod prim_accounts_diff;

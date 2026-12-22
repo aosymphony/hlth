@@ -12,10 +12,17 @@
 //! `/health` (this node), `/health/merged` (the estate as this node sees
 //! it: its own checks and the last answer of every peer); `/healthz` is
 //! `/health/live`.
+//!
+//! THE AGENT'S OWN HEALTH CONTRACT (ao-fndn docs/health-contract.md) is
+//! declared with fndn_health ([`contract`]): live = the probe loop ticked
+//! within three cheap intervals, ready = the first pass completed. It is
+//! served by fndn_health::listener ([`serve_http`]); the agent's further
+//! paths — `/health` in the health family's model (the peers read it),
+//! `/health/merged`, `/health/check`, `/health/model`, `/health/report` —
+//! are the listener's extra paths ([`respond`]).
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -226,6 +233,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             if let Some(e) = &cfg.engines {
                 out.extend(adapters::engines(e, t));
             }
+            out.extend(crate::standing::standing(&cfg.standing, roots, t));
             for p in cfg.probes.iter().filter(|p| p.kind == "request") {
                 out.push(plain(p, &p.target, t));
             }
@@ -492,30 +500,58 @@ impl Agent {
 
 // ── the HTTP answers ──────────────────────────────────────────────────
 
-/// (code, body) of a GET `path` against the state.
-pub fn respond(path: &str, st: &State, t: &Thresholds, release: &str, now: DateTime<Utc>) -> (u16, serde_json::Value) {
+/// The probe loop's liveness: it ticked within three cheap intervals (a
+/// loop that has not ticked yet is starting, not stopped).
+pub fn tick_observation(tick: Option<DateTime<Utc>>, now: DateTime<Utc>, t: &Thresholds) -> fndn_health::Observation {
+    match tick {
+        None => fndn_health::Observation::pass().output("starting: the probe loop has not ticked yet"),
+        Some(k) => {
+            let age = (now - k).num_seconds();
+            if age > 3 * t.interval_cheap_s as i64 {
+                fndn_health::Observation::fail("the probe loop has not ticked for three intervals").value(age, "s")
+            } else {
+                fndn_health::Observation::pass().value(age.max(0), "s")
+            }
+        }
+    }
+}
+
+/// The agent's readiness: the first pass of the cheap probes completed
+/// (before it the node's answer is empty, not good).
+pub fn first_pass_observation(first_pass: Option<DateTime<Utc>>) -> fndn_health::Observation {
+    match first_pass {
+        Some(_) => fndn_health::Observation::pass(),
+        None => fndn_health::Observation::fail("warming up: the first pass has not completed"),
+    }
+}
+
+/// THE AGENT'S OWN CONTRACT: what `/health/live` (and `/healthz`) and
+/// `/health/ready` answer, read from the state at every request.
+pub fn contract(state: &Arc<Mutex<State>>, t: &Thresholds, release: &str) -> fndn_health::Registry {
+    use fndn_health::{Check as Declared, Probe, Scope};
+    let node = state.lock().unwrap().node.clone();
+    let (live, tl) = (state.clone(), t.clone());
+    let ready = state.clone();
+    fndn_health::Registry::new(format!("hlth@{node}"))
+        .description("the node's health agent")
+        .release(release)
+        .with(Declared::new("probe-loop:tick", "probe-loop", Probe::Process, Scope::Live, move || {
+            let tick = live.lock().unwrap().tick;
+            tick_observation(tick, Utc::now(), &tl)
+        }))
+        .with(Declared::new("probe-loop:firstPass", "probe-loop", Probe::Process, Scope::Ready, move || {
+            let first = ready.lock().unwrap().last_run.get(&Cost::Cheap).copied();
+            first_pass_observation(first)
+        }))
+}
+
+/// (code, body) of a GET `path` of the agent's own (not `/health/live`,
+/// `/healthz`, `/health/ready`: those are the contract's, see [`contract`])
+/// against the state.
+pub fn respond(path: &str, st: &State, _t: &Thresholds, release: &str, now: DateTime<Utc>) -> (u16, serde_json::Value) {
     let full = path;
     let path = path.split('?').next().unwrap_or(path).trim_end_matches('/');
     match path {
-        "/health/live" | "/healthz" => {
-            // live: the loop ticked within three cheap intervals
-            let stale = st.tick.is_none_or(|k| (now - k).num_seconds() > 3 * t.interval_cheap_s as i64);
-            let s = if stale && st.tick.is_some() { Status::Fail } else { Status::Pass };
-            let mut v = serde_json::json!({"status": s.as_str(), "serviceId": format!("hlth@{}", st.node), "releaseId": release});
-            if stale && st.tick.is_some() {
-                v["output"] = serde_json::json!("the probe loop has not ticked for three intervals");
-            }
-            (s.http_code(), v)
-        }
-        "/health/ready" => {
-            let ready = st.last_run.contains_key(&Cost::Cheap);
-            let s = if ready { Status::Pass } else { Status::Fail };
-            let mut v = serde_json::json!({"status": s.as_str(), "serviceId": format!("hlth@{}", st.node), "releaseId": release});
-            if !ready {
-                v["output"] = serde_json::json!("warming up: the first pass has not completed");
-            }
-            (s.http_code(), v)
-        }
         "/health" => {
             let a = st.answer();
             (a.status.http_code(), a.to_health_json(release))
@@ -617,49 +653,41 @@ pub fn report_answer(ledger: &[crate::report::Transition], scope: Option<crate::
     out
 }
 
-fn reason(code: u16) -> &'static str {
-    match code {
-        200 => "OK",
-        400 => "Bad Request",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        503 => "Service Unavailable",
-        _ => "Bad Request",
-    }
-}
-
-fn handle(mut s: TcpStream, state: &Arc<Mutex<State>>, t: &Thresholds, release: &str) {
-    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut buf = [0u8; 4096];
-    // an interrupted read (a signal reached this thread) is read again
-    let n = loop {
-        match s.read(&mut buf) {
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            r => break r.unwrap_or(0),
+/// THE AGENT'S FURTHER PATHS on the health listener: everything but the
+/// contract's live and ready answers (`/healthz` is `/health/live`), which
+/// are left to the registry; another method than GET or HEAD is refused.
+fn extra(state: Arc<Mutex<State>>, registry: Arc<fndn_health::Registry>, t: Thresholds, release: String) -> fndn_health::listener::Extra {
+    use fndn_health::listener::Answer as Own;
+    let own = |code: u16, body: &serde_json::Value| Some(Own { code, content_type: MEDIA_TYPE.into(), body: serde_json::to_string_pretty(body).unwrap_or_default() });
+    Arc::new(move |method: &str, path: &str| {
+        if method != "GET" && method != "HEAD" {
+            return own(405, &serde_json::json!({"status": "fail", "output": "GET only — the agent's answers are read-only"}));
         }
-    };
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let mut first = req.lines().next().unwrap_or("").split_whitespace();
-    let (method, path) = (first.next().unwrap_or(""), first.next().unwrap_or("/"));
-    let (code, body) = if method != "GET" && method != "HEAD" {
-        (405, serde_json::json!({"status": "fail", "output": "GET only — the agent's answers are read-only"}))
-    } else {
-        let st = state.lock().unwrap();
-        respond(path, &st, t, release, Utc::now())
-    };
-    let body = serde_json::to_string_pretty(&body).unwrap_or_default();
-    let head = format!("HTTP/1.1 {code} {}\r\nContent-Type: {MEDIA_TYPE}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reason(code), body.len());
-    let _ = s.write_all(head.as_bytes());
-    if method != "HEAD" {
-        let _ = s.write_all(body.as_bytes());
-    }
+        match path.split('?').next().unwrap_or(path).trim_end_matches('/') {
+            "/health/live" | "/health/ready" => None,
+            "/healthz" => {
+                let r = registry.render(fndn_health::Level::Live);
+                Some(Own { code: r.code, content_type: r.content_type.into(), body: r.body })
+            }
+            _ => {
+                let st = state.lock().unwrap();
+                let (code, body) = respond(path, &st, &t, &release, Utc::now());
+                own(code, &body)
+            }
+        }
+    })
 }
 
-/// Serve the answers on `listener` (a thread per connection).
+/// Serve the answers on `listener` (fndn_health::listener: a thread per
+/// connection) — the contract's from [`contract`], the agent's own paths
+/// beside them. Returns when the listener ends.
 pub fn serve_http(listener: TcpListener, state: Arc<Mutex<State>>, t: Thresholds, release: String) {
-    for s in listener.incoming().flatten() {
-        let (st, t, r) = (state.clone(), t.clone(), release.clone());
-        std::thread::spawn(move || handle(s, &st, &t, &r));
+    let registry = Arc::new(contract(&state, &t, &release));
+    match fndn_health::listener::spawn_on_with(listener, registry.clone(), extra(state, registry, t, release)) {
+        Ok(h) => {
+            let _ = h.thread.join();
+        }
+        Err(e) => eprintln!("hlth: the health listener did not start — {e}"),
     }
 }
 
@@ -774,16 +802,12 @@ mod tests {
         let t = Thresholds::default();
         let now = Utc::now();
         let mut st = State { node: "ao01".into(), ..Default::default() };
-        assert_eq!(respond("/health/ready", &st, &t, "r", now).0, 503, "warming up");
-        assert_eq!(respond("/health/live", &st, &t, "r", now).0, 200);
         st.last_run.insert(Cost::Cheap, now);
         st.tick = Some(now);
         st.checks.insert("node:disk:/".into(), (Cost::Cheap, Check::new("node", "disk:/", Status::Fail, "disk", "/").output("5 % free")));
-        assert_eq!(respond("/health/ready", &st, &t, "r", now).0, 200);
         let (code, body) = respond("/health", &st, &t, "r", now);
         assert_eq!((code, body["status"].as_str()), (503, Some("fail")));
         assert!(body["output"].as_str().unwrap().contains("node:disk:/"));
-        assert_eq!(respond("/healthz", &st, &t, "r", now).0, 200);
         assert_eq!(respond("/nope", &st, &t, "r", now).0, 404);
         // one check by its key: the status, 503 on fail, 404 unknown, 400 no key
         let (cc, cb) = respond("/health/check?key=node:disk:/", &st, &t, "r", now);
@@ -798,9 +822,51 @@ mod tests {
         st.model = Some(crate::model::derive(&Config::default(), &[], None, None, &[]));
         let (mc, mb) = respond("/health/model", &st, &t, "r", now);
         assert_eq!((mc, mb["rollup"]["estate"]["reason"].as_str()), (503, Some("ao01/node:disk:/")));
+    }
+
+    #[test]
+    fn the_status_functions_of_the_contract() {
+        let t = Thresholds::default();
+        let now = Utc::now();
+        assert_eq!(tick_observation(Some(now), now, &t).status, fndn_health::Status::Pass);
+        assert_eq!(tick_observation(None, now, &t).status, fndn_health::Status::Pass, "a starting agent is live");
         // negative: a loop that stopped ticking is not live
-        st.tick = Some(now - chrono::Duration::seconds(1000));
-        assert_eq!(respond("/health/live", &st, &t, "r", now).0, 503);
+        let stopped = tick_observation(Some(now - chrono::Duration::seconds(1000)), now, &t);
+        assert_eq!(stopped.status, fndn_health::Status::Fail);
+        assert!(stopped.output.unwrap().contains("has not ticked"));
+        assert_eq!(first_pass_observation(Some(now)).status, fndn_health::Status::Pass);
+        // negative: no pass yet is not ready
+        let warming = first_pass_observation(None);
+        assert_eq!(warming.status, fndn_health::Status::Fail);
+        assert!(warming.output.unwrap().contains("warming up"));
+    }
+
+    #[test]
+    fn the_contract_answers_from_the_state() {
+        use fndn_health::Level;
+        let t = Thresholds::default();
+        let st = Arc::new(Mutex::new(State { node: "ao01".into(), ..Default::default() }));
+        let reg = contract(&st, &t, "1.2.3");
+        assert_eq!(reg.service_id(), "hlth@ao01");
+        // warming up: live, not ready (503), the reason in the answer
+        assert_eq!(reg.render(Level::Live).code, 200);
+        let warming = reg.render(Level::Ready);
+        assert_eq!(warming.code, 503);
+        assert!(warming.body.contains("probe-loop:firstPass") && warming.body.contains("warming up"), "{}", warming.body);
+        assert!(fndn_health::validate(&warming.body).is_empty(), "{:?}", fndn_health::validate(&warming.body));
+        {
+            let mut s = st.lock().unwrap();
+            s.tick = Some(Utc::now());
+            s.last_run.insert(Cost::Cheap, Utc::now());
+        }
+        assert_eq!(reg.render(Level::Ready).code, 200);
+        let live = reg.render(Level::Live);
+        assert!(live.body.contains("\"status\": \"pass\"") && live.body.contains("\"serviceId\": \"hlth@ao01\"") && live.body.contains("\"releaseId\": \"1.2.3\""), "{}", live.body);
+        // negative: the loop stopped ticking — not live, 503
+        st.lock().unwrap().tick = Some(Utc::now() - chrono::Duration::seconds(1000));
+        let dead = reg.render(Level::Live);
+        assert_eq!(dead.code, 503);
+        assert!(dead.body.contains("probe-loop:tick") && dead.body.contains("has not ticked"), "{}", dead.body);
     }
 
     #[test]

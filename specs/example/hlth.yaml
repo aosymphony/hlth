@@ -20,6 +20,8 @@ wikijs: {urls: ['ao01=http://192.168.201.11:3081', 'ao02=http://192.168.201.12:3
 # the GUI estate: only RUNNING workers are probed (estate.json); a sleeping one is idle by design
 gui: {}
 engines: {urls: ['wfen=http://127.0.0.1:7701', 'wlen=http://127.0.0.1:7402']}
+# the standing runs (daemons without a server): ao-wfen@<name> from the engine's journal, moni's watch as moni says — on by default
+standing: {wfen: true, moni: true}
 certificates:
 - {endpoint: '192.168.201.11:443', servername: ao.example.org}
 - {endpoint: '192.168.201.11:5433', starttls: postgres}

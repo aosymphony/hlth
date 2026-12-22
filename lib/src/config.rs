@@ -374,6 +374,9 @@ pub struct Config {
     /// the engines' health answers (`wfen=http://127.0.0.1:7701`, `wlen=http://127.0.0.1:7402`)
     #[serde(default)]
     pub engines: Option<Gui>,
+    /// the standing runs (daemons without a server): ao-wfen@<name>, moni's watch
+    #[serde(default)]
+    pub standing: Standing,
     #[serde(default)]
     pub certificates: Vec<Certificate>,
     #[serde(default)]
@@ -620,6 +623,31 @@ pub struct Gui {
     /// probed — a connect to a sleeping family's port would wake its worker
     #[serde(default)]
     pub estate: String,
+}
+
+/// THE STANDING RUNS (crate::standing) — on by default, silent on a node
+/// that has no standing workflow file and no moni.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Standing {
+    /// the standing workflows `ao-wfen@<name>` (one per file in `wfen_dir`)
+    #[serde(default = "yes")]
+    pub wfen: bool,
+    /// moni's standing watch (`aoex moni status standing`)
+    #[serde(default = "yes")]
+    pub moni: bool,
+    /// the standing workflow files (default `$AO_HOME/config/wfen/standing`)
+    #[serde(default)]
+    pub wfen_dir: String,
+    /// the workflow engine's journal (default `$AO_DATA/wfen/journal`)
+    #[serde(default)]
+    pub journal: String,
+}
+
+impl Default for Standing {
+    fn default() -> Self {
+        Standing { wfen: true, moni: true, wfen_dir: String::new(), journal: String::new() }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

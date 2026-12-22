@@ -123,6 +123,9 @@ pub fn platform_services(cfg: &Config) -> Vec<Service> {
     if cfg.engines.is_some() {
         s.push(svc("engines", "the workflow and workload engines", &["engines:*"], Rule::Worst));
     }
+    if cfg.standing.wfen || cfg.standing.moni {
+        s.push(svc("standing", "the standing runs (standing workflows, the monitoring watch)", &["standing:*"], Rule::Worst));
+    }
     if cfg.journeys.login.enabled {
         s.push(svc("login-journey", "the login journey (HAProxy → Pomerium → Keycloak → GUI)", &["journey:login*"], Rule::Worst));
     }

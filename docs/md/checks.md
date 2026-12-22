@@ -63,6 +63,8 @@ topic: checks
 | gui | `estate`, `daemon:<family>` | a daemon's own warn | the supervisor gone, a worker in backoff, a running daemon not live |
 | gui | `accounts` | the account store (`AO_USERS_FILE`, else `$AO_DATA/ao/users.toml`) judged by user's own read-only check, the rule of `aoex usrm check accounts`: a record without a password and without a provider link, a password no hash matches, a link without its record or to a provider the identity file lacks → WARN with the names; a store that does not parse → FAIL; none, or not readable by hlth → no check (`aoex usrm bind local-account`) | — |
 | engines | `daemon:wfen`, `daemon:wlen` | the engine's own warn | not live |
+| standing | `wfen:<name>` — a standing workflow `ao-wfen@<name>` (one per file `$AO_HOME/config/wfen/standing/<name>.yaml`): the newest run of the engine's journal that names the file (the engine's run record and its liveness rule) and `systemctl is-enabled`; running with a live engine, never started and not enabled, or ended well and not enabled → pass; no file, no check | the unit enabled and nothing runs: the run ended well, or the journal holds no run | the run recorded running whose engine is gone, a run that ended failed or cancelled (the step and the reason are named) |
+| standing | `moni:<scope>` — moni's standing watch as its owner says (`aoex moni status standing`): running, stopping, starting → pass; stopped or not started with `moni.watch.start` manual → pass; moni not installed, or no watch ever kept a state on the node (`$AO_DATA/moni/watch*`) → no check | not started or stopped though `moni.watch.start` is auto (nothing watches), a start no workflow engine takes, moni not answering | — |
 | journey | `login` | — | a hop refuses, or longer than 10 s |
 
 - The md arrays: `/proc/mdstat`, and `mdadm --detail` where the agent may read it (root only; its `State` and `Failed Devices` can only make the check worse); the weekly scrub (`check`, `repair`) is pass, said in the output; the file system mounted from an array (its root, not the bind mounts of its subtrees — `/srv/local` on the nodes) joins the disk checks with the thresholds of `/home`.
@@ -87,7 +89,7 @@ topic: checks
 ## Intervals by cost
 
 - cheap — units, disks, ports, quorum, secrets, the estate-wide files' digests, the peers and the drift against them: every 60 s.
-- request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the journeys: every 5 min.
+- request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the standing runs, the journeys: every 5 min.
 - hourly — certificates, backups, tokens: every hour.
 
 ## Hold against flapping

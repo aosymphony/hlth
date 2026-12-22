@@ -316,7 +316,7 @@ mod tests {
         use fndn_prim::fixtures::{assert_divergences, ntfr_payload, seeds, Gen};
 
         fn old_args(n: &Notice) -> Vec<String> {
-            let mut a: Vec<String> = ["send", "--json", "--event", &n.event, "--severity", n.severity, "--title", &n.title].iter().map(|s| s.to_string()).collect();
+            let mut a: Vec<String> = ["send", "--output", "json", "--event", &n.event, "--severity", n.severity, "--title", &n.title].iter().map(|s| s.to_string()).collect();
             if !n.text.is_empty() {
                 a.push("--text".into());
                 a.push(n.text.clone());

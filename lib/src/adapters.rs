@@ -617,6 +617,40 @@ pub fn formation(f: &config::Formation, t: &Thresholds) -> Vec<Check> {
     out
 }
 
+// ── idra: the Raft groups of its three nodes ─────────────────────────
+
+/// THE CHECK idra:cluster from `aoex idra show raft --output json`
+/// (`{groups, fail, warn, status}`): a group without a leader or without a
+/// majority of its voters answering = fail; a node down, a learner, a node
+/// behind its leader by more than idra.raft.max-lag = warn; else pass. The
+/// command exits 1 on any finding: its JSON is read all the same. No JSON =
+/// fail (the groups are not seen).
+pub fn idra_check(stdout: &str, why: &str) -> Check {
+    let src = "aoex idra show raft";
+    let Some(v) = serde_json::from_str::<Value>(stdout.trim()).ok().filter(|v| v.get("groups").is_some()) else {
+        return Check::new("idra", "cluster", Status::Fail, "quorum", src).output(format!("the Raft groups are not seen — {why}"));
+    };
+    let list = |k: &str| v.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+    let (fail, warn) = (list("fail"), list("warn"));
+    let groups: Vec<String> = v["groups"]
+        .as_array()
+        .map(|a| a.iter().map(|g| format!("{} led by {}", g["group"].as_str().unwrap_or("?"), g["leader"].as_u64().map(|l| format!("node {l}")).unwrap_or_else(|| "nobody".into()))).collect())
+        .unwrap_or_default();
+    let status = if !fail.is_empty() { Status::Fail } else if !warn.is_empty() { Status::Warn } else { Status::Pass };
+    let mut o = groups.join(", ");
+    let found: Vec<String> = fail.into_iter().chain(warn).collect();
+    if !found.is_empty() {
+        o.push_str(&format!(" — {}", found.join("; ")));
+    }
+    Check::new("idra", "cluster", status, "quorum", src).output(o).detail(stdout)
+}
+
+pub fn idra(i: &config::Idra, t: &Thresholds) -> Check {
+    let a = if i.command.is_empty() { exec::argv(&["aoex", "idra", "show", "raft", "--output", "json"]) } else { i.command.clone() };
+    let o = exec::run(&a, None, limit(t) + Duration::from_secs(10));
+    idra_check(&o.stdout, &o.why())
+}
+
 // ── members: Keycloak, Pomerium, Wiki.js, the GUI daemons ───────────
 
 /// The rule over members' checks: one more check `<rule>` with
@@ -923,6 +957,25 @@ mod tests {
     const MD: &str = "../specs/test/cli/fixtures/md";
     fn md(name: &str) -> String {
         std::fs::read_to_string(format!("{}/{MD}/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    #[test]
+    fn idra_cluster_from_show_raft() {
+        let ok = r#"{"groups":[{"group":"sqlite","leader":2},{"group":"cache","leader":2}],"fail":[],"warn":[],"status":"pass"}"#;
+        let c = idra_check(ok, "");
+        assert_eq!((c.component.as_str(), c.check.as_str(), c.status), ("idra", "cluster", Status::Pass));
+        assert_eq!(c.output, "sqlite led by node 2, cache led by node 2");
+        let warn = r#"{"groups":[{"group":"sqlite","leader":2},{"group":"cache","leader":2}],"fail":[],"warn":["sqlite: node 3 does not answer (refused)"],"status":"warn"}"#;
+        let c = idra_check(warn, "exit 1");
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.output.ends_with("— sqlite: node 3 does not answer (refused)"), "{}", c.output);
+        let fail = r#"{"groups":[{"group":"sqlite","leader":null},{"group":"cache","leader":null}],"fail":["sqlite: no leader","sqlite: 1 of 3 voter(s) answer — no majority"],"warn":[],"status":"fail"}"#;
+        let c = idra_check(fail, "exit 1");
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.output.starts_with("sqlite led by nobody"), "{}", c.output);
+        let c = idra_check("IDRA1102E cannot be read", "exit 1");
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.output.contains("not seen — exit 1"));
     }
 
     #[test]

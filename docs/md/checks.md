@@ -57,6 +57,7 @@ topic: checks
 | ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
 | pg-`<formation>` | `monitor`, `primary`, `standbys`, `pooler` | a standby lagging or down, wait_primary, the monitor not answering | no primary, the pooler down |
 | keycloak | `ready:<node>`, `ready` | one of three down | none ready |
+| idra | `cluster` — the Raft groups (`sqlite`, `cache`) of the three nodes, from `aoex idra show raft --output json` (Hiqlite's API) | a node down, a learner, a node behind its leader by more than `idra.raft.max-lag` entries | a group without a leader, no majority of its voters answering, the groups not read |
 | pomerium | `entry:<node>`, `entry` | one node down | none answers |
 | haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
 | wikijs | `page:<instance>`, `serving` | one instance failing | none serving |
@@ -89,7 +90,7 @@ topic: checks
 ## Intervals by cost
 
 - cheap — units, disks, ports, quorum, secrets, the estate-wide files' digests, the peers and the drift against them: every 60 s.
-- request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the standing runs, the journeys: every 5 min.
+- request — Keycloak, idra's Raft groups, Pomerium, Wiki.js, the GUI daemons, the engines, the standing runs, the journeys: every 5 min.
 - hourly — certificates, backups, tokens: every hour.
 
 ## Hold against flapping

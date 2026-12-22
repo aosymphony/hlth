@@ -221,6 +221,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             if let Some(k) = &cfg.keycloak {
                 out.extend(adapters::keycloak(k, t));
             }
+            if let Some(i) = &cfg.idra {
+                out.push(adapters::idra(i, t));
+            }
             if let Some(p) = &cfg.pomerium {
                 out.extend(adapters::pomerium(p, t));
             }

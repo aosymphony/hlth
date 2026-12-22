@@ -18,7 +18,7 @@ fndn-health = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.71" 
 fndn-hostread = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.71" }
 fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.71" }
 # secrets by reference: the fleet's one grammar and resolution path (fndn_prim::secret, semantics owned by safe)
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.70", features = ["fleet", "run"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.71", features = ["fleet", "run"] }
 # THE HTTP LEG (fndn-http): every probe's HTTP request, in-process
 fndn-http = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.71" }
 # THE TLS LEG (fndn-tls): the chain an endpoint presents, read in one handshake (the certificate probe)

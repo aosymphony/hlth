@@ -56,7 +56,7 @@ topic: configs
 ## hlth.env — the thresholds
 
 - The settings `hlth.*` (groups resources, integration and security, store env-file), listed and changed like every family's settings: the Configuration window, or the cfgs family's `help` and `set kv` (`set kv hlth.disk.warn-pct 25`).
-- The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
+- The defaults are those of the probe kinds ([`checks.md`](checks.md#the-probe-kinds)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
 - `$AO_DATA/hlth/disk-health.json` is the drives' baseline (media errors and reallocated sectors per serial number, recorded at a drive's first reading, never raised by a run): deleting a drive's entry acknowledges a growth — the next run records the drive anew.
 - Three settings are not thresholds:

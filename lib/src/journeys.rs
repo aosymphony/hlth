@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(c.status, Status::Pass, "{}", c.output);
         assert_eq!(c.key(), "journey:shop");
         let seen = m.seen();
-        assert_eq!(seen[1].method, "POST");
+        assert_eq!(seen[1].method, fndn_http::Method::Post);
         assert_eq!(seen[1].url, "https://shop.lan/login", "relative to the page before");
         assert_eq!(seen[1].body, b"pass=pa55%26w&user=probe");
         assert_eq!(seen.last().unwrap().header("cookie"), Some("sid=s1"), "one jar for the walk");

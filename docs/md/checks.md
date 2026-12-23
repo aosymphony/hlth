@@ -39,6 +39,9 @@ topic: checks
 | digest | an estate-wide file of the declaration (op/ao `specs/install/estate-sync.yaml`, class `estate`, kind `config`): its digest on this node, then the same check of every peer | `digest:<id>` always pass (the digest is its value); `drift:<id>`: the same on every peer = pass, a peer with another digest = warn |
 | backup | the newest backup of a store | older than its schedule + 2 h = warn; none in 48 h = fail |
 | token | a read-only call with the credential | 2xx = pass; 401/403 = fail; no answer = warn; expiring within 21 days = warn |
+| icmp | three echo requests to a host (the system's `ping`: no raw socket, no privilege in the agent), class cheap | all answered = pass (the average round trip is the value); some lost = warn; none answered = fail; `ping` not runnable = warn |
+| dns | one question over UDP to a name server (made in the agent; `server`, default the system's first `nameserver`), the record type `record` (A, AAAA, CNAME, MX, NS, PTR, SOA, SRV, TXT), class cheap | NOERROR with a record of the type = pass; `expect` not among the records, NXDOMAIN, SERVFAIL, REFUSED, no record, no answer = fail; `dnssec: true` and the server did not validate the answer (no AD flag) = warn |
+| grpc | the gRPC health protocol (`grpc.health.v1.Health/Check`, `service` or the server as a whole, `tls`) through the grpc-ecosystem's `grpc_health_probe` (`helper`), class request | SERVING = pass; NOT_SERVING, no connection, the call failed = fail; the helper not installed = warn |
 
 - Probes never read a secret's content into a result: the secret probe stats; the token probe hands the credential to fndn-http in memory and keeps the HTTP code; a credential goes over https, or http to a loopback address, never in clear.
 - The digest probe reads configuration files only; a secret of the declaration is never digested here — the operator compares secrets with `fleet/nodes/estate-sync.py check` (hashes, over ssh). Comment and blank lines of a configuration file are no drift; a generated block (`part: strip:<block>`) is each node's own. The configuration `estate: {enabled, inventory, plane}` of `hlth.yaml` switches it (on by default; no declaration installed = no check).
@@ -88,8 +91,8 @@ topic: checks
 
 ## Intervals by cost
 
-- cheap — units, disks, ports, quorum, secrets, the estate-wide files' digests, the peers and the drift against them: every 60 s.
-- request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the standing runs, the journeys: every 5 min.
+- cheap — units, disks, ports, echo requests, DNS questions, quorum, secrets, the estate-wide files' digests, the peers and the drift against them: every 60 s.
+- request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the standing runs, the journeys, the gRPC health calls: every 5 min.
 - hourly — certificates, backups, tokens: every hour.
 
 ## Hold against flapping

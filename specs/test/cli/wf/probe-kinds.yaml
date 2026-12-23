@@ -1,0 +1,53 @@
+# AO workflow — scenario: probe-kinds
+#
+# THE NETWORK PROBE KINDS RUN ONCE: a stand-in name server on loopback
+# (fixtures/dns-serve.py: ao.example.org A 10.0.0.1, every other name
+# NXDOMAIN), a stand-in grpc_health_probe (SERVING, NOT_SERVING for the
+# service `down`) and an echo to 127.0.0.1. `check --class cheap` answers
+# the dns probe pass with the expected record and fail for the name that does
+# not exist; the echo is a pass or says why it could not be measured;
+# `check --class request` answers the gRPC call SERVING = pass and
+# NOT_SERVING = fail. A record type nobody knows is refused (HLTH1001E).
+name: probe-kinds
+description: |-
+  Scenario: hlth check — the probe kinds icmp, dns and grpc: a loopback name server answers the expected A record (pass) and NXDOMAIN (fail); the gRPC health call SERVING (pass) and NOT_SERVING (fail); an unknown record type refused with HLTH1001E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (dns-serve.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: dns-and-icmp
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    python3 "${FIXTURES}/dns-serve.py" "${WORK}/dns.port" & s=$!; trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/dns.port" && break; sleep 0.1; done;
+    printf '#!/bin/sh\ncase "$*" in *-service=down*) echo "service unhealthy (responded with NOT_SERVING)" >&2; exit 4;; esac\necho "status: SERVING"\n' > "${WORK}/grpc_health_probe"; chmod 0755 "${WORK}/grpc_health_probe";
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: dns, component: dns, target: ao.example.org, server: "127.0.0.1:%s", expect: 10.0.0.1, check: entry}\n- {kind: dns, component: dns, target: gone.example.org, server: "127.0.0.1:%s", check: gone}\n- {kind: icmp, component: net, target: 127.0.0.1, check: lo}\n- {kind: grpc, component: grpc, target: "127.0.0.1:1", helper: "%s", check: up}\n- {kind: grpc, component: grpc, target: "127.0.0.1:1", helper: "%s", service: down, check: down}\n' "$(cat "${WORK}/dns.port")" "$(cat "${WORK}/dns.port")" "${WORK}/grpc_health_probe" "${WORK}/grpc_health_probe" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --output json > "${WORK}/cheap.json" || rc=$?; test "$rc" -eq 2 || { echo "exit $rc"; exit 1; };
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
+    assert c["dns:entry"][0]["status"]=="pass" and "10.0.0.1" in c["dns:entry"][0]["output"], c["dns:entry"];
+    assert c["dns:gone"][0]["status"]=="fail" and "NXDOMAIN" in c["dns:gone"][0]["output"], c["dns:gone"];
+    assert c["net:lo"][0]["probe"]["kind"]=="icmp" and (c["net:lo"][0]["status"]=="pass" or c["net:lo"][0]["output"]), c["net:lo"];
+    assert "grpc:up" not in c' "${WORK}/cheap.json"
+- name: grpc-health
+  depends_on: [dns-and-icmp]
+  command: >-
+    set -e;
+    rc=0; aoex hlth check --class request --output json > "${WORK}/req.json" || rc=$?; test "$rc" -eq 2 || { echo "exit $rc"; exit 1; };
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
+    assert c["grpc:up"][0]["status"]=="pass" and "SERVING" in c["grpc:up"][0]["output"], c["grpc:up"];
+    assert c["grpc:down"][0]["status"]=="fail" and "NOT_SERVING" in c["grpc:down"][0]["output"], c["grpc:down"]' "${WORK}/req.json";
+    cp "${AO_HOME}/config/hlth/hlth.yaml" "${WORK}/keep.yaml";
+    printf 'probes:\n- {kind: dns, component: d, target: x, record: BOGUS}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1001E .*BOGUS' "${WORK}/e1"
+edges:
+- from: dns-and-icmp
+  to: grpc-health

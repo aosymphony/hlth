@@ -805,8 +805,8 @@ pub fn worker_without_probe(w: &Worker) -> Option<Check> {
 /// judged by their state, never woken) and the daemons named by URL.
 pub fn gui(g: &config::Gui, data: &std::path::Path, t: &Thresholds) -> Vec<Check> {
     let mut out = Vec::new();
-    let path = if g.estate.is_empty() { data.join("state/fgui/estate/estate.json") } else { std::path::PathBuf::from(&g.estate) };
-    let host = std::env::var("AO_FGUI_PROBE_HOST").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "127.0.0.1".into());
+    let path = if g.estate.is_empty() { data.join("state/guip/estate/estate.json") } else { std::path::PathBuf::from(&g.estate) };
+    let host = std::env::var("AO_GUIP_PROBE_HOST").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "127.0.0.1".into());
     match std::fs::read_to_string(&path).ok().as_deref().and_then(parse_estate) {
         Some((pid, workers)) => {
             if !std::path::Path::new(&format!("/proc/{pid}")).exists() {

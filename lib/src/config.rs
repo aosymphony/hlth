@@ -619,7 +619,7 @@ pub struct Gui {
     #[serde(default)]
     pub urls: Vec<String>,
     /// the estate supervisor's state file (default
-    /// `$AO_DATA/state/fgui/estate/estate.json`): only RUNNING workers are
+    /// `$AO_DATA/state/guip/estate/estate.json`): only RUNNING workers are
     /// probed — a connect to a sleeping family's port would wake its worker
     #[serde(default)]
     pub estate: String,

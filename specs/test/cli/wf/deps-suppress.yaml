@@ -1,0 +1,39 @@
+# AO workflow — scenario: deps-suppress
+#
+# DEPENDENCIES THAT SUPPRESS: two plain probes on ports nobody listens on,
+# `app:port` declared a child of `pg:port`. `check` fails (exit 2) with the
+# parent as its reason; the child is shown "unreachable through pg:port",
+# not counted. Without the dependency the child counts again. A parent that
+# is no check key is refused (HLTH1001E).
+name: deps-suppress
+description: |-
+  Scenario: hlth check — a declared dependency: the child of a failing parent is "unreachable through" it and not counted, the parent is the reason (exit 2); without the dependency the child counts; a parent that is no check key refused with HLTH1001E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: child-unreachable
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    p=$(aoex util acquire port); c=$(aoex util acquire port);
+    base=$(printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nmaintenance: {moni: false}\nprobes:\n- {kind: port, component: pg, target: "127.0.0.1:%s", check: port}\n- {kind: port, component: app, target: "127.0.0.1:%s", check: port}\n' "$p" "$c");
+    printf '%s\ndependencies:\n- {child: "app:*", parent: "pg:port"}\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --output json > "${WORK}/dep.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["checks"];
+    assert v["output"].startswith("pg:port: "), v["output"];
+    assert c["app:port"][0]["unreachable"]=="pg:port" and c["app:port"][0]["output"].startswith("unreachable through pg:port"), c["app:port"];
+    assert "unreachable" not in c["pg:port"][0], c["pg:port"]' "${WORK}/dep.json";
+    aoex hlth check --class cheap > "${WORK}/dep.txt" || true; grep -q 'port (unreachable)' "${WORK}/dep.txt";
+    printf '%s\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap --output json > "${WORK}/nodep.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]; assert "unreachable" not in c["app:port"][0], c' "${WORK}/nodep.json";
+    printf '%s\ndependencies:\n- {child: "app:*", parent: "pg"}\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1001E .*no check key' "${WORK}/e1"

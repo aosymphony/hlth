@@ -161,7 +161,10 @@ impl State {
                 }
             }
         }
-        Answer::of("hlth@estate", self.tick.unwrap_or_else(Utc::now), by.into_values().collect())
+        // a peer's check behind its silent agent is unreachable through it
+        let mut checks: Vec<Check> = by.into_values().collect();
+        crate::deps::mark(&mut checks, &self.node, &[]);
+        Answer::of("hlth@estate", self.tick.unwrap_or_else(Utc::now), checks)
     }
 }
 
@@ -423,12 +426,27 @@ impl Agent {
         let mut notices = Vec::new();
         let mut keep: Vec<Check> = Vec::new();
         let windows = self.downtimes();
+        // THE PARENTS' STATUS after this pass: the held status of every check
+        // known, this pass's own stepped forward through their hold
+        let mut parent_status: BTreeMap<String, Status> = st.checks.iter().map(|(k, (_, c))| (k.clone(), c.status)).collect();
+        for c in fresh.iter().chain(gone.iter()) {
+            let mut h = st.held.get(&c.key()).cloned();
+            hold::step(&mut h, c.status, now, self.t.hold_fail, self.t.hold_recover);
+            if let Some(h) = h {
+                parent_status.insert(c.key(), h.status);
+            }
+        }
         for mut c in fresh.into_iter().chain(gone) {
             let k = c.key();
             let measured = c.status;
-            // NOT COUNTED NOW: a scheduled downtime covers it
+            // NOT COUNTED NOW: a scheduled downtime covers it, or a parent fails (judged on the held status)
             c.downtime = windows.covering(&c, &node, now);
-            let quiet = c.downtime.as_ref().map(crate::downtime::words);
+            c.unreachable = {
+                let mut probe = c.clone();
+                probe.status = parent_status.get(&k).copied().unwrap_or(measured);
+                crate::deps::failing_parent(&probe, &node, &self.cfg.dependencies, &parent_status)
+            };
+            let quiet = c.downtime.as_ref().map(crate::downtime::words).or_else(|| c.unreachable.as_deref().map(crate::deps::words));
             let was_quiet = st.suppressed.contains_key(&k);
             let mut h = st.held.get(&k).cloned();
             let before = h.as_ref().map(|x| x.status);
@@ -914,6 +932,27 @@ mod tests {
         assert!(n[0].text.starts_with("in downtime patch2"), "{}", n[0].text);
         let ledger = crate::report::read(&a.roots.ledger_file());
         assert!(ledger.last().is_some_and(|t| t.suppressed && t.to == Status::Pass), "{ledger:?}");
+    }
+
+    #[test]
+    fn a_failing_parent_holds_its_childrens_alerts() {
+        let d = tempfile::tempdir().unwrap();
+        let (p, c) = (crate::testnet::dead_port(), crate::testnet::dead_port());
+        let mut a = agent(d.path(), &format!("maintenance: {{moni: false}}\ndependencies: [{{child: 'app:*', parent: 'pg:port'}}]\nprobes: [{{kind: port, component: pg, target: '{p}', check: port}}, {{kind: port, component: app, target: '{c}', check: port}}]\n"));
+        let n = a.pass(Cost::Cheap);
+        assert_eq!(n.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), ["hlth: ao01 pg:port is fail"], "one cause pages once");
+        {
+            let st = a.state.lock().unwrap();
+            let child = &st.checks["app:port"].1;
+            assert_eq!(child.unreachable.as_deref(), Some("pg:port"));
+            assert!(child.output.starts_with("unreachable through pg:port — "), "{}", child.output);
+            assert_eq!(st.answer().reason.as_deref(), Some("pg:port"), "the parent is the reason");
+        }
+        // the parent no longer decides (the dependency gone): the child, still failing, is raised
+        a.cfg.dependencies.clear();
+        let n = a.pass(Cost::Cheap);
+        assert_eq!(n.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), ["hlth: ao01 app:port is fail"]);
+        assert!(a.state.lock().unwrap().checks["app:port"].1.unreachable.is_none());
     }
 
     #[test]

@@ -118,6 +118,14 @@ topic: checks
 - A check that comes out of its downtime still warning or failing is raised then, like a first observation.
 - `aoex hlth check` marks the checks a window covers now; the admission document is not changed by a downtime (an unfit node takes no new work, planned or not).
 
+## Dependencies that suppress
+
+- A check whose parent fails is shown "unreachable through <parent>": not counted in the roll-up, its alert held, its time not in the availability — one cause pages once, through the parent.
+- Derived parents: a check about a peer node depends on that peer's agent (`<peer>/hlth:agent:<peer>`); a provider's check on its reach (`<provider>/provider:reach`). The merged view marks a peer's checks behind its silent agent the same way.
+- Declared parents: `dependencies: [{child, parent}]` of `hlth.yaml` — `child` a glob over the check's key, `parent` a check's key (`ceph:health`, `pg-default:primary`).
+- Only a parent that fails suppresses (a warn is degraded but serving); a child that passes is never marked; a check never depends on itself.
+- A child still warning or failing when its parent recovers is raised then, like a first observation; a child that goes quiet while its alert is open has it resolved.
+
 ## The roll-up model
 
 - check → component → service → offer → estate; rules, not averages; the deciding check is named at every level.

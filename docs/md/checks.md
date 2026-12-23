@@ -23,7 +23,7 @@ topic: checks
 - Every answer is `application/health+json`: `status` (`pass`, `warn`, `fail`), `serviceId`, `releaseId`, `output` (the deciding check and its reason), `checks` keyed `<component>:<check>` (a remote one `<node>/<component>:<check>`).
 - Each check carries `componentId`, `status`, `observedValue` and `observedUnit`, `time`, `output`, `probe` (kind and target), `node` (who measured), `about` (what it is about), `since`, `measured` (the status this run when the hold kept another), `accepted` (the allow-list entry).
 - Warn = degraded but serving, or one failure from a fail. A warn answers HTTP 200, a fail 503.
-- The agent's own answers: `/health/live` (the loop ticks), `/health/ready` (the first pass is done), `/health`, `/health/merged`, `/health/model`; `/healthz` = live; `/metrics` the check states as OpenMetrics ([metrics export](#metrics-export)).
+- The agent's own answers: `/health/live` (the loop ticks), `/health/ready` (the first pass is done), `/health`, `/health/merged`, `/health/model`; `/healthz` = live; `/metrics` the check states as OpenMetrics ([metrics export](#metrics-export)); `/status` the status page when switched on ([the status page](#the-status-page)).
 
 ## The probe kinds
 
@@ -210,6 +210,13 @@ topic: checks
 - Series: `hlth_status` (the answer's status, 0 pass, 1 warn, 2 fail), `hlth_checks` (checks per status), and per check `hlth_check_status` (the held status), `hlth_check_observed` (the observed value when it is a number, its unit a label), `hlth_check_held` (1 while the hold keeps another status than measured), `hlth_check_accepted` (1 when the allow-list covers it).
 - Labels per check: `key`, `component`, `check`, `node` (who measured), `about`, `scope` (`ao`, `provider`), `probe` (the kind). No output text and no detail: nothing a health answer does not already carry in its status and observedValue.
 - A Prometheus server, an OpenTelemetry collector's Prometheus receiver or obsv's scrape reads it from the agent's port (7899, the node network).
+
+## The status page
+
+- Off by default (`status_page: {enabled, title}` of `hlth.yaml`); switched on, the agent answers `/status` (HTML, no script, refreshing every 60 s) and `/status.json`; off, both answer 404.
+- It shows AO health only: the estate's headline (all operational, some degraded, some down), each offer by its title (the capability catalogue's) operational · degraded · outage, "planned maintenance" where a scheduled downtime covers some of its checks now, and the time of the answer.
+- No internal names: no node, no check key, no probe target, no output text. Provider health (it names the estate's customers' and suppliers' systems) is never on the page.
+- The agent's port is on the node network; showing the page beyond it, without sign-in, is the estate's own decision (the public entry's route).
 
 ## Alerts
 

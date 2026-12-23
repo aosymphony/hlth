@@ -1,0 +1,42 @@
+# AO workflow — scenario: status-page
+#
+# THE STATUS PAGE, OFF BY DEFAULT: `serve` on a loopback port with a plain
+# probe on a port nobody listens on. Without `status_page` the agent answers
+# /status with 404. Switched on (a second agent, status_page.enabled), /status
+# answers HTML: the page's title, the offer "AO platform" in outage, no
+# node name and no check key; /status.json the same as JSON.
+name: status-page
+description: |-
+  Scenario: hlth serve — the status page: /status 404 while off (the default); switched on, /status answers HTML with the offers by title (AO platform outage) and no internal names (no node, no check key), /status.json the same as JSON.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: off-then-on
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    dead=$(aoex util acquire port); port=$(aoex util acquire port);
+    base=$(printf 'node: nodeq1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$dead");
+    printf '%s\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve1.err" & a=$!;
+    trap 'kill $a 2>/dev/null' EXIT;
+    aoex util wait --url "http://127.0.0.1:$port/health/ready" --timeout 20s;
+    aoex util fetch url --url "http://127.0.0.1:$port/status" --print none --expect-status 404;
+    kill $a; wait $a 2>/dev/null || true;
+    printf '%s\nstatus_page: {enabled: true, title: "Lab status"}\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve2.err" & a=$!;
+    aoex util wait --url "http://127.0.0.1:$port/health/ready" --timeout 20s;
+    aoex util fetch url --url "http://127.0.0.1:$port/status" --headers-file "${WORK}/s.head" --output-file "${WORK}/s.html";
+    grep -qi '^content-type: text/html' "${WORK}/s.head";
+    grep -q '<title>Lab status</title>' "${WORK}/s.html"; grep -q 'AO platform' "${WORK}/s.html"; grep -q 'outage' "${WORK}/s.html";
+    ! grep -q 'nodeq1' "${WORK}/s.html"; ! grep -q 'svc:down' "${WORK}/s.html";
+    aoex util fetch url --url "http://127.0.0.1:$port/status.json" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["state"]=="outage" and v["title"]=="Lab status", v; assert "nodeq1" not in json.dumps(v)'

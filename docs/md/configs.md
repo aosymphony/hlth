@@ -39,6 +39,7 @@ topic: configs
 | `providers` | provider health (on by default; nothing registered = nothing reported) — see below |
 | `downtimes` | scheduled downtimes: `id`, `checks` (glob over `<component>:<check>`, default `*`), `node`, `from`, `to`, `every` (once · daily · weekly), `until`, `comment` — [checks](checks.md#scheduled-downtimes) |
 | `dependencies` | declared parents: `child` (a glob over the check's key), `parent` (a check's key) — a child of a failing parent is unreachable, not counted, its alert held ([checks](checks.md#dependencies-that-suppress)) |
+| `status_page` | the read-only status page (off by default): `enabled`, `title` (default `Status`) — `/status`, `/status.json` of the agent ([checks](checks.md#the-status-page)) |
 | `maintenance` | `moni` (default on: moni's maintenance windows with a prefix `hlth:<glob>` or `node:<name>` are downtimes too), `file` (default moni's `$AO_HOME/config/moni/maintenance.yaml`) |
 
 ### `providers:` — provider health

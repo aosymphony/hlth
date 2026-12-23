@@ -21,6 +21,7 @@
 //! - [`report`] — the transition ledger and the reporting per scope (availability, failures, MTTR)
 //! - [`journey`] — the synthetic login journey (HAProxy → Pomerium → Keycloak → GUI)
 //! - [`estate`] — the estate-wide files: this node's digests against its peers' (drift = warn)
+//! - [`metrics`] — the check states as OpenMetrics series (`/metrics`)
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
 pub mod adapters;
@@ -40,6 +41,8 @@ pub mod events;
 pub mod exec;
 pub mod hold;
 pub mod journey;
+/// The check states as metrics (OpenMetrics, `/metrics`).
+pub mod metrics;
 pub mod model;
 pub mod probes;
 pub mod reading;

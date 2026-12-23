@@ -1,0 +1,45 @@
+# AO workflow — scenario: metrics-export
+#
+# THE CHECK STATES AS METRICS: `serve` on a loopback port with two plain
+# probes — a port a stand-in listens on and one nobody listens on. Once the
+# first pass is done, /metrics answers the OpenMetrics text format: the
+# answer's status (2: the dead port fails), one hlth_check_status series per
+# check labelled by its key, the port's handshake time as hlth_check_observed
+# in ms, the closing `# EOF`; /metrics?view=merged answers the estate as the
+# node sees it (service hlth@estate). No output text is in the metrics.
+name: metrics-export
+description: |-
+  Scenario: hlth serve — /metrics answers the check states in the OpenMetrics text format (hlth_status, hlth_check_status per check key, hlth_check_observed with its unit, # EOF), /metrics?view=merged the estate; no output text in the series.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (listen.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: metrics-answer
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    python3 "${FIXTURES}/listen.py" "${WORK}/svc.port" & s=$!;
+    for i in $(seq 1 100); do test -s "${WORK}/svc.port" && break; sleep 0.1; done;
+    dead=$(aoex util acquire port); port=$(aoex util acquire port);
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$(cat "${WORK}/svc.port")" "$dead" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve.err" & a=$!;
+    trap 'kill $a $s 2>/dev/null' EXIT;
+    aoex util wait --url "http://127.0.0.1:$port/health/ready" --timeout 20s;
+    aoex util fetch url --url "http://127.0.0.1:$port/metrics" --headers-file "${WORK}/m.head" --output-file "${WORK}/m.txt";
+    grep -qi '^content-type: application/openmetrics-text' "${WORK}/m.head";
+    grep -q '^hlth_status{service="hlth@n1"} 2$' "${WORK}/m.txt";
+    grep -q '^hlth_check_status{key="svc:up",component="svc",check="up",node="n1",about="",scope="ao",probe="port"} 0$' "${WORK}/m.txt";
+    grep -q '^hlth_check_status{key="svc:down",.*} 2$' "${WORK}/m.txt";
+    grep -q '^hlth_check_observed{key="svc:up",.*unit="ms"} [0-9]' "${WORK}/m.txt";
+    test "$(tail -n 1 "${WORK}/m.txt")" = '# EOF';
+    ! grep -q 'does not answer' "${WORK}/m.txt";
+    aoex util fetch url --url "http://127.0.0.1:$port/metrics?view=merged" | aoex util check text --file - --contains 'hlth_status{service="hlth@estate"} 2'

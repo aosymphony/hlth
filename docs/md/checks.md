@@ -23,7 +23,7 @@ topic: checks
 - Every answer is `application/health+json`: `status` (`pass`, `warn`, `fail`), `serviceId`, `releaseId`, `output` (the deciding check and its reason), `checks` keyed `<component>:<check>` (a remote one `<node>/<component>:<check>`).
 - Each check carries `componentId`, `status`, `observedValue` and `observedUnit`, `time`, `output`, `probe` (kind and target), `node` (who measured), `about` (what it is about), `since`, `measured` (the status this run when the hold kept another), `accepted` (the allow-list entry).
 - Warn = degraded but serving, or one failure from a fail. A warn answers HTTP 200, a fail 503.
-- The agent's own answers: `/health/live` (the loop ticks), `/health/ready` (the first pass is done), `/health`, `/health/merged`, `/health/model`; `/healthz` = live.
+- The agent's own answers: `/health/live` (the loop ticks), `/health/ready` (the first pass is done), `/health`, `/health/merged`, `/health/model`; `/healthz` = live; `/metrics` the check states as OpenMetrics ([metrics export](#metrics-export)).
 
 ## The probe kinds
 
@@ -174,6 +174,13 @@ topic: checks
 - The agent appends every published change of a check to `$AO_DATA/hlth/ledger.jsonl`: `{at, scope, key, group, from, to}` — `group` the AO service (`ceph`, `family:moni`) or the provider class (`itsm`, `database`); a first observation that passes is not written. Lines older than 400 days go at the agent's start.
 - `aoex hlth report` and `/health/report?scope=&period=` read it: per scope and per group the availability (the share of the period without a fail — a warn is degraded but serving), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures) and the downtime; then the failures, newest first.
 - Each agent keeps the ledger of what it published; the node that probes the providers holds provider health's.
+
+## Metrics export
+
+- The agent answers `/metrics` (also `/health/metrics`) in the OpenMetrics text format (`application/openmetrics-text; version=1.0.0`): this node's checks; `/metrics?view=merged` the estate as this node sees it.
+- Series: `hlth_status` (the answer's status, 0 pass, 1 warn, 2 fail), `hlth_checks` (checks per status), and per check `hlth_check_status` (the held status), `hlth_check_observed` (the observed value when it is a number, its unit a label), `hlth_check_held` (1 while the hold keeps another status than measured), `hlth_check_accepted` (1 when the allow-list covers it).
+- Labels per check: `key`, `component`, `check`, `node` (who measured), `about`, `scope` (`ao`, `provider`), `probe` (the kind). No output text and no detail: nothing a health answer does not already carry in its status and observedValue.
+- A Prometheus server, an OpenTelemetry collector's Prometheus receiver or obsv's scrape reads it from the agent's port (7899, the node network).
 
 ## Alerts
 

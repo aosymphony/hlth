@@ -674,3 +674,42 @@ settings:
       - { value: "", gives: "the default — the system's store and each entry's own CA" }
       - { value: "/var/lib/kc-cluster/tls/ca.crt", gives: "the login cluster's node CA is trusted by every check" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.plugin.enabled
+    group: security
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_PLUGIN_ENABLED
+    label: plugin checks run
+    type: bool
+    default: false
+    help: >-
+      Plugin checks (probe kind `plugin` in hlth.yaml) run a program in the
+      agent's account, like Consul's enable_local_script_checks: off by
+      default. Off, a configured plugin is a warn check that says so and the
+      program is not started. On, only a program inside one of
+      hlth.plugin.dirs runs — resolved (no link out of the directory), a
+      regular executable file, not writable by group or others, owned by
+      root or the agent's account — with an empty environment (PATH, LANG
+      only) and the probe time limit.
+    examples:
+      - { value: false, gives: "the default — no plugin program is started" }
+      - { value: true, gives: "plugins in hlth.plugin.dirs run every 5 min" }
+    applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.plugin.dirs
+    group: security
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_PLUGIN_DIRS
+    label: plugin directories
+    type: string
+    default: /usr/local/libexec/ao-hlth-plugins /usr/lib64/nagios/plugins /usr/lib/nagios/plugins
+    help: >-
+      The directories a plugin program must lie in, absolute paths separated
+      by commas or blanks; a plugin outside them is refused (fail) and never
+      started. The default: AO's own directory, then the distributions'
+      Nagios plugin directories (nagios-plugins, monitoring-plugins).
+    examples:
+      - { value: "/usr/local/libexec/ao-hlth-plugins", gives: "AO's own plugins only" }
+    applies: [next-command, "restart:ao-hlth.service"]

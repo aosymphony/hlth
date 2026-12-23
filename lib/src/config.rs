@@ -112,7 +112,14 @@ pub struct Thresholds {
     /// the estate's CA bundle (PEM): trusted by every certificate check
     /// beside the system store and a connection's own `ca_file`
     pub tls_ca_bundle: String,
+    /// plugin checks (crate::plugins) run at all — off by default
+    pub plugin_enabled: bool,
+    /// the directories a plugin program must lie in (resolved, no link out)
+    pub plugin_dirs: Vec<String>,
 }
+
+/// The plugin directories by default: AO's own, then the distributions' Nagios plugins.
+pub const PLUGIN_DIRS: &str = "/usr/local/libexec/ao-hlth-plugins /usr/lib64/nagios/plugins /usr/lib/nagios/plugins";
 
 impl Default for Thresholds {
     fn default() -> Self {
@@ -156,6 +163,8 @@ impl Default for Thresholds {
             failed_units_ignore: Vec::new(),
             net_ignore_ports: Vec::new(),
             tls_ca_bundle: String::new(),
+            plugin_enabled: false,
+            plugin_dirs: split_list(PLUGIN_DIRS),
         }
     }
 }
@@ -203,10 +212,23 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
     ("AO_HLTH_NET_IGNORE_PORTS", "hlth.net.ignore-ports"),
     ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
+    ("AO_HLTH_PLUGIN_ENABLED", "hlth.plugin.enabled"),
+    ("AO_HLTH_PLUGIN_DIRS", "hlth.plugin.dirs"),
 ];
 
 /// The settings whose value is text, not a number.
-pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_NET_IGNORE_PORTS", "AO_HLTH_TLS_CA_BUNDLE"];
+pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_NET_IGNORE_PORTS", "AO_HLTH_TLS_CA_BUNDLE", "AO_HLTH_PLUGIN_DIRS"];
+/// The settings whose value is yes or no.
+pub const BOOL_SETTINGS: &[&str] = &["AO_HLTH_PLUGIN_ENABLED"];
+
+/// A yes-or-no value: true · false (and on/off, yes/no, 1/0).
+pub fn parse_bool(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "yes" | "1" => Some(true),
+        "false" | "off" | "no" | "0" => Some(false),
+        _ => None,
+    }
+}
 
 /// A list setting's value: names separated by commas or blanks.
 pub fn split_list(raw: &str) -> Vec<String> {
@@ -230,6 +252,18 @@ impl Thresholds {
                 }
                 "AO_HLTH_NET_IGNORE_PORTS" => {
                     t.net_ignore_ports = if raw.eq_ignore_ascii_case("none") { Vec::new() } else { split_list(raw) };
+                    continue;
+                }
+                "AO_HLTH_PLUGIN_ENABLED" => {
+                    t.plugin_enabled = parse_bool(raw).ok_or_else(|| format!("{name}={raw}: true or false"))?;
+                    continue;
+                }
+                "AO_HLTH_PLUGIN_DIRS" => {
+                    let dirs = split_list(raw);
+                    if let Some(d) = dirs.iter().find(|d| !d.starts_with('/')) {
+                        return Err(format!("{name}: `{d}` must be an absolute path"));
+                    }
+                    t.plugin_dirs = dirs;
                     continue;
                 }
                 "AO_HLTH_TLS_CA_BUNDLE" => {
@@ -801,17 +835,20 @@ pub struct PlainProbe {
     /// grpc: the helper making the health call (default `grpc_health_probe`)
     #[serde(default)]
     pub helper: String,
+    /// plugin: the program's arguments (the target is the program)
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 /// The plain probe kinds.
-pub const PROBE_KINDS: &[&str] = &["port", "unit", "request", "icmp", "dns", "grpc"];
+pub const PROBE_KINDS: &[&str] = &["port", "unit", "request", "icmp", "dns", "grpc", "plugin"];
 
 impl PlainProbe {
-    /// The class a plain probe runs in: requests and gRPC calls every 5
-    /// min, the rest (port, unit, icmp, dns) every cheap interval.
+    /// The class a plain probe runs in: requests, gRPC calls and plugins
+    /// every 5 min, the rest (port, unit, icmp, dns) every cheap interval.
     pub fn cost(&self) -> Cost {
         match self.kind.as_str() {
-            "request" | "grpc" => Cost::Request,
+            "request" | "grpc" | "plugin" => Cost::Request,
             _ => Cost::Cheap,
         }
     }
@@ -823,6 +860,9 @@ impl Config {
         for p in &c.probes {
             if !PROBE_KINDS.contains(&p.kind.as_str()) {
                 return Err(format!("probe {}: kind `{}` is none of {}", p.target, p.kind, PROBE_KINDS.join(", ")));
+            }
+            if p.kind == "plugin" && !p.target.starts_with('/') {
+                return Err(format!("probe {}: a plugin is named by its absolute path", p.target));
             }
             if p.kind == "dns" && crate::netprobes::qtype(&p.record).is_none() {
                 return Err(format!("probe {}: record `{}` is none of A, AAAA, CNAME, MX, NS, PTR, SOA, SRV, TXT", p.target, p.record));
@@ -969,6 +1009,13 @@ mod tests {
         assert_eq!(t.tls_ca_bundle, "/etc/ao/ca.pem");
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_TLS_CA_BUNDLE", "ca.pem")])).unwrap_err().contains("absolute"));
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "none")])).unwrap().failed_units_ignore.is_empty());
+        // the plugin checks: off by default, the directories absolute
+        assert!(!Thresholds::default().plugin_enabled);
+        assert_eq!(Thresholds::default().plugin_dirs[0], "/usr/local/libexec/ao-hlth-plugins");
+        let p = Thresholds::from_pairs(&pairs(&[("AO_HLTH_PLUGIN_ENABLED", "true"), ("AO_HLTH_PLUGIN_DIRS", "/opt/plugins")])).unwrap();
+        assert!(p.plugin_enabled && p.plugin_dirs == ["/opt/plugins"]);
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_PLUGIN_ENABLED", "maybe")])).unwrap_err().contains("true or false"));
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_PLUGIN_DIRS", "plugins")])).unwrap_err().contains("absolute"));
     }
 
     #[test]
@@ -1023,7 +1070,13 @@ mod tests {
             .iter()
             .map(|s| {
                 let env = s["env"].as_str().unwrap().to_string();
-                let v = if TEXT_SETTINGS.contains(&env.as_str()) { s["default"].as_str().expect("a text setting's default is text").to_string() } else { format!("{}", s["default"].as_i64().unwrap()) };
+                let v = if TEXT_SETTINGS.contains(&env.as_str()) {
+                    s["default"].as_str().expect("a text setting's default is text").to_string()
+                } else if BOOL_SETTINGS.contains(&env.as_str()) {
+                    s["default"].as_bool().expect("a yes-or-no setting's default is true or false").to_string()
+                } else {
+                    format!("{}", s["default"].as_i64().unwrap())
+                };
                 (env, v)
             })
             .collect();

@@ -37,6 +37,8 @@ probes:
 - {kind: icmp, component: net, target: '{node}', check: 'icmp', remote: true}
 - {kind: dns, component: dns, target: ao.example.org, record: A, check: 'dns:entry'}
 - {kind: grpc, component: grpc, target: '127.0.0.1:50051', check: 'grpc:health'}
+# a plugin runs only with hlth.plugin.enabled=true (off by default) and inside hlth.plugin.dirs
+- {kind: plugin, component: ntp, target: /usr/lib64/nagios/plugins/check_ntp_time, args: ['-H', 'pool.ntp.org'], check: 'plugin:ntp'}
 journeys:
   login: {enabled: false, url: 'https://ao.example.org/', account: probe, password_file: config/hlth/probe.password}
 # provider health: the providers registered with prvd (the estate's

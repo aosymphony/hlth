@@ -8,6 +8,7 @@
 //! - [`exec`] — how a probe reaches the world (a command with a limit, a connect, a GET)
 //! - [`probes`] — the probe kinds: port, unit, request, disk, certificate, secret, backup, token
 //! - [`netprobes`] — the network probe kinds: icmp (echo), dns (one question over UDP, DNSSEC flag), grpc (the gRPC health protocol)
+//! - [`plugins`] — plugin checks: the Nagios plugin contract (exit 0–3, first line, perfdata), off by default, allow-listed by place
 //! - [`adapters`] — native signals translated: node, Ceph, pg_auto_failover, Keycloak,
 //!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
 //! - [`blk`] — the node's drives: SMART / NVMe health and multipath paths through the kit's read-only helper
@@ -53,6 +54,8 @@ pub mod metrics;
 pub mod model;
 /// The network probe kinds: icmp, dns, grpc.
 pub mod netprobes;
+/// Plugin checks: a program in the Nagios plugin contract, off by default, allow-listed by place.
+pub mod plugins;
 pub mod probes;
 pub mod reading;
 pub mod providers;

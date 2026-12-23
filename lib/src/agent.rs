@@ -268,7 +268,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
     out
 }
 
-/// A plain probe of the configuration (port, unit, request, icmp, dns, grpc).
+/// A plain probe of the configuration (port, unit, request, icmp, dns, grpc, plugin).
 pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Check {
     use crate::netprobes;
     let name = if p.check.is_empty() { format!("{}:{}", p.kind, target) } else { p.check.clone() };
@@ -279,6 +279,7 @@ pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Che
         "icmp" => netprobes::icmp(&p.component, &name, target, limit),
         "dns" => netprobes::dns(&p.component, &name, target, &p.server, &p.record, &p.expect, p.dnssec, limit),
         "grpc" => netprobes::grpc(&p.component, &name, target, &p.service, p.tls, &p.helper, limit),
+        "plugin" => crate::plugins::plugin(&p.component, &name, target, &p.args, t),
         _ => probes::request(&p.component, &name, target, &p.expect, limit),
     }
 }

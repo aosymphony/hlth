@@ -910,7 +910,7 @@ mod tests {
         // a downtime that starts while it fails resolves the open alert, and the failure leaves the availability
         a.cfg.downtimes = Config::parse(&format!("downtimes: [{{id: patch2, from: '{from}', to: '{to}'}}]\n")).unwrap().downtimes;
         let n = a.pass(Cost::Cheap);
-        assert_eq!(n.iter().map(|x| (x.event.as_str(), x.resolve)).collect::<Vec<_>>(), [("hlth.ao.check.fail", true)]);
+        assert_eq!(n.iter().map(|x| (x.event.as_str(), x.resolve)).collect::<Vec<_>>(), [("hlth.ao.check.pass", true)], "a recovery that resolves the open alert");
         assert!(n[0].text.starts_with("in downtime patch2"), "{}", n[0].text);
         let ledger = crate::report::read(&a.roots.ledger_file());
         assert!(ledger.last().is_some_and(|t| t.suppressed && t.to == Status::Pass), "{ledger:?}");

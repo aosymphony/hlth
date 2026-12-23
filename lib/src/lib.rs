@@ -14,6 +14,7 @@
 //! - [`hsm`] — the node's PKCS#11 token (HSM): there, its label and keys, its PIN not low or locked, through the kit's read-only helper
 //! - [`ibsm`] — the InfiniBand subnet manager the node's active InfiniBand ports see, through the kit's read-only helper
 //! - [`reading`] — a root-only reading without privilege for the reader: the node's published readings (/run/ao-read), else root, else `sudo -n`
+//! - [`downtime`] — scheduled downtimes (hlth.yaml's, moni's maintenance windows): shown, not counted, not alerted
 //! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
 //! - [`allow`] — known and accepted (the allow-list per estate)
 //! - [`events`] — a published change as an event through ntfr to Alertmanager
@@ -36,6 +37,8 @@ pub mod ibsm;
 pub mod check;
 pub mod config;
 pub mod estate;
+/// Scheduled downtimes: hlth.yaml's and moni's maintenance windows.
+pub mod downtime;
 /// The node's fitness for new work and the admission document (fndn-hostread).
 pub mod fitness;
 pub mod events;

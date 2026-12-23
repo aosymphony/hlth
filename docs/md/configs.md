@@ -36,6 +36,8 @@ topic: configs
 | `probes` | plain probes: `port`, `unit`, `request` (`expect`: text the body must contain), `icmp` (a host), `dns` (a name; `server`, `record`, `expect`, `dnssec`), `grpc` (`host:port`; `service`, `tls`, `helper`) — [checks](checks.md#the-probe-kinds); `remote: true` runs them against every peer (`{node}` in the target) |
 | `journeys.login` | the login journey (off by default): `url`, `account` (default `probe`), `password_file` (default `config/hlth/probe.password`) |
 | `providers` | provider health (on by default; nothing registered = nothing reported) — see below |
+| `downtimes` | scheduled downtimes: `id`, `checks` (glob over `<component>:<check>`, default `*`), `node`, `from`, `to`, `every` (once · daily · weekly), `until`, `comment` — [checks](checks.md#scheduled-downtimes) |
+| `maintenance` | `moni` (default on: moni's maintenance windows with a prefix `hlth:<glob>` or `node:<name>` are downtimes too), `file` (default moni's `$AO_HOME/config/moni/maintenance.yaml`) |
 
 ### `providers:` — provider health
 

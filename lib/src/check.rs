@@ -67,6 +67,9 @@ pub struct Check {
     /// the probe's raw output (a command's last lines; never a secret)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// covered by a scheduled downtime (crate::downtime): shown, not counted, no alert
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downtime: Option<crate::downtime::Downtime>,
 }
 
 impl Check {
@@ -86,6 +89,7 @@ impl Check {
             measured: None,
             accepted: None,
             detail: String::new(),
+            downtime: None,
         }
     }
     pub fn value(mut self, v: impl Into<Value>, unit: &str) -> Self {
@@ -118,9 +122,9 @@ impl Check {
             format!("{}/{}:{}", self.about, self.component, self.check)
         }
     }
-    /// Counted in the roll-up: not covered by the allow-list.
+    /// Counted in the roll-up: not covered by the allow-list, not in a downtime.
     pub fn counted(&self) -> bool {
-        self.accepted.is_none()
+        self.accepted.is_none() && self.downtime.is_none()
     }
 }
 
@@ -244,7 +248,10 @@ mod tests {
         assert_eq!(rollup(&[f.clone(), c("node", "disk:/", Status::Pass)]), (Status::Pass, None));
         // negative: the same failure not accepted decides
         f.accepted = None;
-        assert_eq!(rollup(&[f]).0, Status::Fail);
+        assert_eq!(rollup(&[f.clone()]).0, Status::Fail);
+        // a failure in a downtime is not counted either
+        f.downtime = Some(crate::downtime::Downtime { id: "patch".into(), source: "hlth".into(), until: None, comment: String::new() });
+        assert_eq!(rollup(&[f]), (Status::Pass, None));
     }
 
     #[test]

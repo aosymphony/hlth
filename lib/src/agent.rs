@@ -74,6 +74,10 @@ pub struct State {
     /// what was told of the node's admission (no new work, a limit near)
     #[serde(default)]
     pub admission: crate::admission::Told,
+    /// the checks not counted now and why (a downtime, a failing parent):
+    /// their events held back, raised when they come out still failing
+    #[serde(default)]
+    pub suppressed: BTreeMap<String, String>,
     /// the last loop tick (live)
     pub tick: Option<DateTime<Utc>>,
     /// the roll-up model (derived at the start; not kept)
@@ -351,6 +355,13 @@ impl Agent {
         Agent { roots, cfg, t, allow, state: Arc::new(Mutex::new(st)), release: release.into(), notify: true }
     }
 
+    /// THE DOWNTIMES IN FORCE: hlth.yaml's and, unless switched off, moni's
+    /// maintenance windows (read at every pass: moni's file changes without
+    /// a restart of the agent; one that does not read is said on stderr).
+    pub fn downtimes(&self) -> crate::downtime::Windows {
+        crate::downtime::in_force(&self.cfg, &self.roots.home)
+    }
+
     /// The classes due now.
     pub fn due(&self, now: DateTime<Utc>) -> Vec<Cost> {
         let st = self.state.lock().unwrap();
@@ -411,15 +422,48 @@ impl Agent {
             .collect();
         let mut notices = Vec::new();
         let mut keep: Vec<Check> = Vec::new();
+        let windows = self.downtimes();
         for mut c in fresh.into_iter().chain(gone) {
             let k = c.key();
             let measured = c.status;
+            // NOT COUNTED NOW: a scheduled downtime covers it
+            c.downtime = windows.covering(&c, &node, now);
+            let quiet = c.downtime.as_ref().map(crate::downtime::words);
+            let was_quiet = st.suppressed.contains_key(&k);
             let mut h = st.held.get(&k).cloned();
-            if let Some(ch) = hold::step(&mut h, measured, now, self.t.hold_fail, self.t.hold_recover) {
-                let (scope, group, prov) = st.group_of(&c);
-                notices.extend(events::notices(&c, &node, ch, prov.as_ref()));
-                if !(ch.from.is_none() && ch.to == Status::Pass) {
-                    ledger.push(crate::report::Transition { at: now, scope, key: k.clone(), group, from: ch.from, to: ch.to });
+            let before = h.as_ref().map(|x| x.status);
+            let change = hold::step(&mut h, measured, now, self.t.hold_fail, self.t.hold_recover);
+            let held_now = h.as_ref().map(|x| x.status).unwrap_or(measured);
+            let (scope, group, prov) = st.group_of(&c);
+            let tr = |from: Option<Status>, to: Status, suppressed: bool| crate::report::Transition { at: now, scope, key: k.clone(), group: group.clone(), from, to, suppressed };
+            match (&quiet, was_quiet) {
+                (Some(why), false) => {
+                    // it goes quiet: an open alert is resolved, its failure leaves the availability
+                    if let Some(b) = before.filter(|b| *b != Status::Pass) {
+                        let said = c.clone().output(format!("{why} — {}", c.output));
+                        notices.extend(events::notices(&said, &node, hold::Change { from: Some(b), to: Status::Pass }, prov.as_ref()));
+                        ledger.push(tr(Some(b), Status::Pass, true));
+                    }
+                    st.suppressed.insert(k.clone(), why.clone());
+                }
+                (Some(why), true) => {
+                    st.suppressed.insert(k.clone(), why.clone());
+                }
+                (None, true) => {
+                    // it comes out: still failing (or warn) = raised now, as a first observation
+                    st.suppressed.remove(&k);
+                    if held_now != Status::Pass {
+                        notices.extend(events::notices(&c, &node, hold::Change { from: None, to: held_now }, prov.as_ref()));
+                        ledger.push(tr(Some(Status::Pass), held_now, false));
+                    }
+                }
+                (None, false) => {
+                    if let Some(ch) = change {
+                        notices.extend(events::notices(&c, &node, ch, prov.as_ref()));
+                        if !(ch.from.is_none() && ch.to == Status::Pass) {
+                            ledger.push(tr(ch.from, ch.to, false));
+                        }
+                    }
                 }
             }
             let h = h.expect("the hold has a state after a step");
@@ -429,9 +473,13 @@ impl Agent {
                 c.measured = Some(measured);
             }
             let vanished = c.output.starts_with("no longer reported") && h.status == Status::Pass;
+            if let Some(why) = &quiet {
+                c.output = format!("{why} — {}", c.output);
+            }
             if vanished {
                 st.held.remove(&k);
                 st.checks.remove(&k);
+                st.suppressed.remove(&k);
             } else {
                 st.held.insert(k, h);
                 keep.push(c);
@@ -833,6 +881,39 @@ mod tests {
         st.model = Some(crate::model::derive(&Config::default(), &[], None, None, &[]));
         let (mc, mb) = respond("/health/model", &st, &t, "r", now);
         assert_eq!((mc, mb["rollup"]["estate"]["reason"].as_str()), (503, Some("ao01/node:disk:/")));
+    }
+
+    #[test]
+    fn a_downtime_holds_the_alert_and_raises_what_still_fails_after_it() {
+        let d = tempfile::tempdir().unwrap();
+        let dead = crate::testnet::dead_port();
+        let from = (Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+        let to = (Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+        let mut a = agent(d.path(), &format!("maintenance: {{moni: false}}\ndowntimes: [{{id: patch, checks: 'pg:*', from: '{from}', to: '{to}', comment: kernel}}]\nprobes: [{{kind: port, component: pg, target: '{dead}', check: port}}]\n"));
+        // the first observation fails inside the downtime: shown, not counted, nothing raised, no ledger line
+        assert!(a.pass(Cost::Cheap).is_empty());
+        {
+            let st = a.state.lock().unwrap();
+            let c = &st.checks["pg:port"].1;
+            assert_eq!(c.status, Status::Fail);
+            assert!(c.downtime.is_some() && c.output.starts_with("in downtime patch (hlth)"), "{}", c.output);
+            assert_eq!(st.answer().status, Status::Pass, "a check in downtime is not counted");
+            assert!(st.suppressed.contains_key("pg:port"));
+        }
+        assert!(crate::report::read(&a.roots.ledger_file()).is_empty(), "no failure in the availability");
+        // the downtime is over and the port still fails: raised now
+        a.cfg.downtimes.clear();
+        let n = a.pass(Cost::Cheap);
+        assert_eq!(n.iter().map(|x| x.event.as_str()).collect::<Vec<_>>(), ["hlth.ao.check.fail"]);
+        assert_eq!(a.state.lock().unwrap().answer().status, Status::Fail);
+        assert!(!a.state.lock().unwrap().suppressed.contains_key("pg:port"));
+        // a downtime that starts while it fails resolves the open alert, and the failure leaves the availability
+        a.cfg.downtimes = Config::parse(&format!("downtimes: [{{id: patch2, from: '{from}', to: '{to}'}}]\n")).unwrap().downtimes;
+        let n = a.pass(Cost::Cheap);
+        assert_eq!(n.iter().map(|x| (x.event.as_str(), x.resolve)).collect::<Vec<_>>(), [("hlth.ao.check.fail", true)]);
+        assert!(n[0].text.starts_with("in downtime patch2"), "{}", n[0].text);
+        let ledger = crate::report::read(&a.roots.ledger_file());
+        assert!(ledger.last().is_some_and(|t| t.suppressed && t.to == Status::Pass), "{ledger:?}");
     }
 
     #[test]

@@ -378,6 +378,7 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             for c in checks.iter_mut() {
                 c.node = node.clone();
             }
+            hlth_lib::downtime::mark(&mut checks, &hlth_lib::downtime::in_force(&cfg, &roots.home), &node, chrono::Utc::now());
             let findings = allow.apply(&mut checks, &node, chrono::Utc::now().date_naive());
             checks.extend(findings);
             let a = Answer::of(&format!("hlth@{node}"), chrono::Utc::now(), checks);
@@ -594,7 +595,7 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
                 }
                 if n.status != Status::Pass || n.output == "not probed yet" {
                     for c in a.checks.iter().filter(|c| n.checks.contains(&c.key())) {
-                        let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
+                        let mark = mark(c);
                         out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.as_str(), c.check, c.output, since(c)));
                     }
                     if n.checks.is_empty() {
@@ -606,7 +607,7 @@ fn provider_tree(t: &pv::Node, a: &Answer, reg: &pv::Registry) -> String {
                 out.push_str(&format!("\n{pad}{} {}", n.title, n.status));
                 if n.status != Status::Pass {
                     for c in a.checks.iter().filter(|c| n.checks.contains(&c.key()) && c.status != Status::Pass) {
-                        let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
+                        let mark = mark(c);
                         out.push_str(&format!("\n{pad}  {:<4} {}{mark}  {}{}", c.status.as_str(), c.check, c.output, since(c)));
                     }
                 }
@@ -730,7 +731,7 @@ fn model_tree(r: &model::Rollup, a: &Answer) -> String {
             for (n, ns) in &s.parts {
                 out.push_str(&format!("\n      node {n} {ns}"));
                 for c in a.checks.iter().filter(|c| s.checks.contains(&c.key()) && &node_of(c) == n && (c.status != Status::Pass)) {
-                    let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
+                    let mark = mark(c);
                     out.push_str(&format!("\n        {:<4} {}:{}{mark}  {}{}", c.status.as_str(), c.component, c.check, c.output, since(c)));
                 }
             }
@@ -744,7 +745,25 @@ fn model_tree(r: &model::Rollup, a: &Answer) -> String {
             out.push_str(&format!("\n    {} {}  {} — owner {}, review {}", c.status.as_str(), c.key(), x.reason, x.owner, x.review));
         }
     }
+    let down: Vec<&Check> = a.checks.iter().filter(|c| c.downtime.is_some() && c.status != Status::Pass).collect();
+    if !down.is_empty() {
+        out.push_str("\n  in downtime (planned, not counted, not alerted)");
+        for c in down {
+            out.push_str(&format!("\n    {} {}  {}", c.status.as_str(), c.key(), hlth_lib::downtime::words(c.downtime.as_ref().unwrap())));
+        }
+    }
     out
+}
+
+/// A check not counted, said beside its name: accepted, in a downtime.
+fn mark(c: &Check) -> &'static str {
+    if c.accepted.is_some() {
+        " (accepted)"
+    } else if c.downtime.is_some() {
+        " (in downtime)"
+    } else {
+        ""
+    }
 }
 
 fn node_of(c: &Check) -> String {
@@ -782,7 +801,7 @@ fn tree(a: &Answer) -> String {
             let cs: Vec<Check> = of_node.iter().filter(|c| c.component == comp).map(|c| (*c).clone()).collect();
             out.push_str(&format!("\n    {comp} {}", rollup(&cs).0));
             for c in &cs {
-                let mark = if c.accepted.is_some() { " (accepted)" } else { "" };
+                let mark = mark(c);
                 out.push_str(&format!("\n      {:<4} {}{mark}  {}{}", c.status.as_str(), c.check, c.output, since(c)));
                 if let Some(acc) = &c.accepted {
                     out.push_str(&format!("\n           accepted: {} — owner {}, review {}", acc.reason, acc.owner, acc.review));

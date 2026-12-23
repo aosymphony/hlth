@@ -1,0 +1,37 @@
+# AO workflow — scenario: journeys
+#
+# DECLARED JOURNEYS: a stand-in site on loopback answering every GET with
+# "ok". A journey of two steps (the home page, a relative page, each
+# expecting "ok") passes, its detail one line per step; a second journey
+# whose second step expects text the page lacks fails naming that step; a
+# journey whose first URL is not absolute is refused (HLTH1001E).
+name: journeys
+description: |-
+  Scenario: hlth check — declared journeys (journeys.list): a two-step walk with a relative second step passes with one detail line per step; a step lacking its expected text fails naming the step (exit 2); a first step without an absolute URL refused with HLTH1001E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (listen.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: walks
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    python3 "${FIXTURES}/listen.py" "${WORK}/site.port" & s=$!; trap 'kill $s 2>/dev/null' EXIT;
+    for i in $(seq 1 100); do test -s "${WORK}/site.port" && break; sleep 0.1; done; port=$(cat "${WORK}/site.port");
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nstanding: {wfen: false, moni: false}\nproviders: {enabled: false}\njourneys:\n  list:\n  - {name: site, steps: [{name: home, url: "http://127.0.0.1:%s/", expect: ok}, {name: page, url: /page, expect: ok}]}\n  - {name: broken, steps: [{name: home, url: "http://127.0.0.1:%s/"}, {name: search, url: /search, expect: results}]}\n' "$port" "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class request --output json > "${WORK}/j.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
+    s=c["journey:journey:site"][0]; b=c["journey:journey:broken"][0];
+    assert s["status"]=="pass" and s["output"].startswith("2 steps in"), s;
+    assert len(s["detail"].splitlines())==2 and "page 200" in s["detail"], s["detail"];
+    assert b["status"]=="fail" and b["output"].startswith("search: the answer") and "lacks `results`" in b["output"], b' "${WORK}/j.json";
+    printf 'journeys:\n  list:\n  - {name: x, steps: [{url: /rel}]}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1001E .*absolute URL' "${WORK}/e1"

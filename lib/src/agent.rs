@@ -248,6 +248,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             if cfg.journeys.login.enabled {
                 out.push(crate::journey::login(&cfg.journeys.login, &roots.home));
             }
+            for j in cfg.journeys.list.iter().filter(|j| j.enabled) {
+                out.push(crate::journeys::walk(j, &roots.home));
+            }
             if cfg.providers.here(&cfg.node_name()) {
                 out.extend(crate::providers::probe_all(&cfg.providers, &roots.home, t, Utc::now()));
             }

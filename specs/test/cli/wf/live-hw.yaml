@@ -1,0 +1,31 @@
+# AO workflow — scenario: live-hw
+#
+# THE HARDWARE CHECKS ON REAL HARDWARE (a recorded run, read-only): on an
+# AO node with the go of its operator (AO_HLTH_LIVE_HW=1; without it the
+# scenario SKIPs, 77), scripts/live-hw-record.sh records the node's raw
+# readings (md arrays, EDAC, InfiniBand ports, drives, GPUs, the published
+# helper readings) beside what `aoex hlth check --component node` says, and
+# judges per hardware family: the hardware there and a check that read it.
+# Every family the node has must have been read (exit 0); the record stays
+# in WORK for review. It changes nothing on the node.
+name: live-hw
+description: |-
+  Scenario: hlth check on real hardware — scripts/live-hw-record.sh records the node's raw readings and the node checks (md, EDAC, machine checks, drives, InfiniBand and its SM, GPUs, HSM); every hardware family the node has is read (exit 0). Runs only with AO_HLTH_LIVE_HW=1 on an AO node, else SKIP (77).
+runner: shell
+variables:
+  WORK: ''      # the scratch: the record. Required.
+  FIXTURES: ''  # the committed fixtures (the checkout's scripts/ is four levels up). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: slow
+tasks:
+- name: record-and-judge
+  command: >-
+    set -e;
+    test "${AO_HLTH_LIVE_HW:-0}" = 1 || { echo "live-hw: needs AO_HLTH_LIVE_HW=1 on an AO node (the operator's go) — SKIP"; exit 77; };
+    mkdir -p "${WORK}";
+    bash "${FIXTURES}/../../../../scripts/live-hw-record.sh" --out "${WORK}/record";
+    python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["complete"], s; assert any(f["hardware"] for f in s["families"]), s' "${WORK}/record/summary.json"

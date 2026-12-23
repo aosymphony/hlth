@@ -30,7 +30,7 @@ use crate::status::Status;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Journey {
-    /// the check's name: `journey:<name>`
+    /// the check's name (its key `journey:<name>`)
     pub name: String,
     #[serde(default = "yes")]
     pub enabled: bool,
@@ -161,7 +161,7 @@ pub fn walk(j: &Journey, home: &Path) -> Check {
 
 /// Walk it over a transport (a test's).
 pub fn walk_over(transport: &dyn Transport, j: &Journey, home: &Path) -> Check {
-    let name = format!("journey:{}", j.name);
+    let name = j.name.clone();
     let first = j.steps.first().map(|s| s.url.clone()).unwrap_or_default();
     let mk = |s: Status, o: String| Check::new("journey", &name, s, "journey", &first).output(o);
     let secret = if j.uses_secret() {
@@ -290,7 +290,7 @@ mod tests {
         m.answer(200, "<h1>Orders</h1>");
         let c = walk_over(&m, &jj, d.path());
         assert_eq!(c.status, Status::Pass, "{}", c.output);
-        assert_eq!(c.check, "journey:shop");
+        assert_eq!(c.key(), "journey:shop");
         let seen = m.seen();
         assert_eq!(seen[1].method, "POST");
         assert_eq!(seen[1].url, "https://shop.lan/login", "relative to the page before");

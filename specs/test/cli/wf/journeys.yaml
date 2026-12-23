@@ -29,7 +29,7 @@ tasks:
     printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nstanding: {wfen: false, moni: false}\nproviders: {enabled: false}\njourneys:\n  list:\n  - {name: site, steps: [{name: home, url: "http://127.0.0.1:%s/", expect: ok}, {name: page, url: /page, expect: ok}]}\n  - {name: broken, steps: [{name: home, url: "http://127.0.0.1:%s/"}, {name: search, url: /search, expect: results}]}\n' "$port" "$port" > "${AO_HOME}/config/hlth/hlth.yaml";
     rc=0; aoex hlth check --class request --output json > "${WORK}/j.json" || rc=$?; test "$rc" -eq 2;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"];
-    s=c["journey:journey:site"][0]; b=c["journey:journey:broken"][0];
+    s=c["journey:site"][0]; b=c["journey:broken"][0];
     assert s["status"]=="pass" and s["output"].startswith("2 steps in"), s;
     assert len(s["detail"].splitlines())==2 and "page 200" in s["detail"], s["detail"];
     assert b["status"]=="fail" and b["output"].startswith("search: the answer") and "lacks `results`" in b["output"], b' "${WORK}/j.json";

@@ -328,9 +328,9 @@ mod tests {
         assert_eq!(watch_check(&w("dancing", "auto")).status, Status::Warn);
         // another scope's watch is started by hand: stopped is no finding
         let mut f = w("stopped", "auto");
-        f["scope"] = json!("family:pkmg");
+        f["scope"] = json!("family:pkgm");
         let c = watch_check(&f);
-        assert_eq!((c.key().as_str(), c.status), ("standing:moni:family:pkmg", Status::Pass));
+        assert_eq!((c.key().as_str(), c.status), ("standing:moni:family:pkgm", Status::Pass));
     }
 
     #[test]
@@ -338,16 +338,16 @@ mod tests {
         use fndn_prim::call::Outcome;
         let one = json!({"scope": "general", "state": "running", "pid": "1"});
         assert_eq!(watch_checks(&one).len(), 1);
-        let both = json!({"scope": "general", "state": "running", "watches": [{"scope": "general", "state": "running"}, {"scope": "family:pkmg", "state": "stopped", "setting": {"value": "auto"}}]});
+        let both = json!({"scope": "general", "state": "running", "watches": [{"scope": "general", "state": "running"}, {"scope": "family:pkgm", "state": "stopped", "setting": {"value": "auto"}}]});
         let c = watch_checks(&both);
-        assert_eq!(c.iter().map(|c| c.check.as_str()).collect::<Vec<_>>(), ["moni:general", "moni:family:pkmg"]);
+        assert_eq!(c.iter().map(|c| c.check.as_str()).collect::<Vec<_>>(), ["moni:general", "moni:family:pkgm"]);
         // no watch ever kept a state here: moni is not asked, no check
         let t = tempfile::tempdir().unwrap();
         assert!(!watch_state_present(t.path()));
         assert!(moni(t.path(), &Thresholds::default()).is_empty());
         std::fs::create_dir_all(t.path().join("moni/queue")).unwrap();
         assert!(!watch_state_present(t.path()));
-        std::fs::create_dir_all(t.path().join("moni/watch-family-pkmg")).unwrap();
+        std::fs::create_dir_all(t.path().join("moni/watch-family-pkgm")).unwrap();
         assert!(watch_state_present(t.path()));
         // moni is not installed here: no check
         assert!(watch_outcome(&Outcome::Absent("aoex-moni".into())).is_empty());

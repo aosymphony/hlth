@@ -495,7 +495,7 @@ pub fn inventory_path(configured: &str, home: &Path) -> Option<PathBuf> {
     if !configured.trim().is_empty() {
         return Some(PathBuf::from(configured.trim()));
     }
-    ["ao", "fgui"].iter().map(|f| home.join(f).join(fndn_prim::fleet::NodeSecrets::REL)).find(|p| p.is_file())
+    ["ao", "guip"].iter().map(|f| home.join(f).join(fndn_prim::fleet::NodeSecrets::REL)).find(|p| p.is_file())
 }
 
 // ── backup age ───────────────────────────────────────────────────────
@@ -734,7 +734,7 @@ mod tests {
         std::fs::set_permissions(home.join("config/disc/a.pass"), std::fs::Permissions::from_mode(0o600)).unwrap();
         let inv = parse_inventory(
             "entries:\n- {id: ao-env, family: ao, path: config/ao.env, kind: config, mode: '0644', required: true, breaks: 'all'}\n\
-             - {id: ai-host-keys, family: fgui, path: config/ai/keys.env, kind: secret, mode: '0600', required: false, breaks: 'AI'}\n\
+             - {id: ai-host-keys, family: guip, path: config/ai/keys.env, kind: secret, mode: '0600', required: false, breaks: 'AI'}\n\
              - {id: docs-confluence, family: docs, path: config/docs/confluence.env, kind: secret, mode: '0600', required: false, breaks: 'wiki'}\n\
              - {id: disc-pass, family: disc, path: config/disc/<name>.pass, kind: secret, mode: '0600', required: false, breaks: 'disc'}\n\
              - {id: never, family: x, path: config/x.env, kind: secret, mode: '0600', required: false, breaks: 'x'}\n",

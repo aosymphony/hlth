@@ -15,7 +15,7 @@ use std::path::Path;
 
 /// A store as op/usrm writes it: a local account with a PHC password, a
 /// record a provider proves, a service account, a link to a namespaced name.
-pub(crate) const CLEAN: &str = "[policy]\nfactors = 2\n\n[[users]]\nname = \"aoemg\"\npassword = \"$pbkdf2-sha256$i=600000,l=32$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g\"\ntotp = \"SEED\"\n\n[[users]]\nname = \"anna\"\npassword = \"\"\ntotp = \"\"\n\n[[users]]\nname = \"pkmg/olga\"\npassword = \"\"\ntotp = \"\"\n\n[[services]]\nname = \"probe\"\nkey = \"k\"\n\n[external.anna]\nprovider = \"kc\"\n\n[external.\"pkmg/olga\"]\nprovider = \"kc\"\n";
+pub(crate) const CLEAN: &str = "[policy]\nfactors = 2\n\n[[users]]\nname = \"aoemg\"\npassword = \"$pbkdf2-sha256$i=600000,l=32$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g\"\ntotp = \"SEED\"\n\n[[users]]\nname = \"anna\"\npassword = \"\"\ntotp = \"\"\n\n[[users]]\nname = \"pkgm/olga\"\npassword = \"\"\ntotp = \"\"\n\n[[services]]\nname = \"probe\"\nkey = \"k\"\n\n[external.anna]\nprovider = \"kc\"\n\n[external.\"pkgm/olga\"]\nprovider = \"kc\"\n";
 
 /// THE OLD SIDE: the reader the gui check had (a line reader of the form
 /// op/usrm writes, no TOML library) — person records (name, has a password)
@@ -97,7 +97,7 @@ fn the_expected_divergences() {
     // a provider the identity file lacks (only with an identity file)
     std::fs::write(d.path().join("identity.yaml"), "providers:\n  - name: other\n    kind: keycloak\n    base_url: https://kc.example\n    realm: ao\n    client_id: ao-fleet\n    public_client: true\n").unwrap();
     let c = new_check(d.path(), CLEAN);
-    assert_eq!(new_kind(&c, "unknown-provider"), vec!["anna", "pkmg/olga"]);
+    assert_eq!(new_kind(&c, "unknown-provider"), vec!["anna", "pkgm/olga"]);
     assert!(old_unusable(CLEAN).0.is_empty());
     std::fs::remove_file(d.path().join("identity.yaml")).unwrap();
     // a store that does not parse: an error now (the old reader guessed)

@@ -19,7 +19,8 @@
 //! served by fndn_health::listener ([`serve_http`]); the agent's further
 //! paths — `/health` in the health family's model (the peers read it),
 //! `/health/merged`, `/health/check`, `/health/model`, `/health/report` —
-//! are the listener's extra paths ([`respond`]).
+//! are the listener's extra paths ([`respond`]); `/metrics` answers the
+//! check states in the OpenMetrics text format ([`crate::metrics`]).
 
 use std::collections::BTreeMap;
 use std::net::TcpListener;
@@ -204,7 +205,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
                     }
                 }
             }
-            for p in cfg.probes.iter().filter(|p| p.kind != "request") {
+            for p in cfg.probes.iter().filter(|p| p.cost() == Cost::Cheap) {
                 out.push(plain(p, &p.target, t));
             }
         }
@@ -237,7 +238,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
                 out.extend(adapters::engines(e, t));
             }
             out.extend(crate::standing::standing(&cfg.standing, roots, t));
-            for p in cfg.probes.iter().filter(|p| p.kind == "request") {
+            for p in cfg.probes.iter().filter(|p| p.cost() == Cost::Request) {
                 out.push(plain(p, &p.target, t));
             }
             if cfg.journeys.login.enabled {
@@ -267,14 +268,18 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
     out
 }
 
-/// A plain probe of the configuration (port, unit, request).
+/// A plain probe of the configuration (port, unit, request, icmp, dns, grpc).
 pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Check {
+    use crate::netprobes;
     let name = if p.check.is_empty() { format!("{}:{}", p.kind, target) } else { p.check.clone() };
     let limit = Duration::from_secs(t.probe_timeout_s);
     match p.kind.as_str() {
         "port" => probes::port(&p.component, &name, target, limit),
         "unit" => probes::unit(&p.component, &name, target, t),
-        _ => probes::request(&p.component, &name, target, "", limit),
+        "icmp" => netprobes::icmp(&p.component, &name, target, limit),
+        "dns" => netprobes::dns(&p.component, &name, target, &p.server, &p.record, &p.expect, p.dnssec, limit),
+        "grpc" => netprobes::grpc(&p.component, &name, target, &p.service, p.tls, &p.helper, limit),
+        _ => probes::request(&p.component, &name, target, &p.expect, limit),
     }
 }
 
@@ -282,7 +287,7 @@ pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Che
 pub fn remote_probes(cfg: &Config, t: &Thresholds, cost: Cost) -> Vec<Check> {
     let mut out = Vec::new();
     for (peer, _) in cfg.peer_list() {
-        for p in cfg.probes.iter().filter(|p| p.remote && p.kind != "unit" && ((p.kind == "request") == (cost == Cost::Request))) {
+        for p in cfg.probes.iter().filter(|p| p.remote && p.kind != "unit" && p.cost() == cost) {
             out.push(plain(p, &p.target.replace("{node}", &peer), t).about(&peer));
         }
     }
@@ -610,7 +615,7 @@ pub fn respond(path: &str, st: &State, _t: &Thresholds, release: &str, now: Date
             let ledger = st.ledger.as_deref().map(crate::report::read).unwrap_or_default();
             (200, report_answer(&ledger, scope, now - period, now))
         }
-        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/check, /health/model, /health/report")})),
+        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/check, /health/model, /health/report, /metrics")})),
     }
 }
 
@@ -672,6 +677,12 @@ fn extra(state: Arc<Mutex<State>>, registry: Arc<fndn_health::Registry>, t: Thre
         }
         match path.split('?').next().unwrap_or(path).trim_end_matches('/') {
             "/health/live" | "/health/ready" => None,
+            // THE CHECK STATES AS METRICS (OpenMetrics): this node's, or `?view=merged` the estate as it sees it
+            "/metrics" | "/health/metrics" => {
+                let st = state.lock().unwrap();
+                let a = if query(path, "view").as_deref() == Some("merged") { st.merged() } else { st.answer() };
+                Some(Own { code: 200, content_type: crate::metrics::CONTENT_TYPE.into(), body: crate::metrics::render(&a) })
+            }
             "/healthz" => {
                 let r = registry.render(fndn_health::Level::Live);
                 Some(Own { code: r.code, content_type: r.content_type.into(), body: r.body })
@@ -829,6 +840,25 @@ mod tests {
         st.model = Some(crate::model::derive(&Config::default(), &[], None, None, &[]));
         let (mc, mb) = respond("/health/model", &st, &t, "r", now);
         assert_eq!((mc, mb["rollup"]["estate"]["reason"].as_str()), (503, Some("ao01/node:disk:/")));
+    }
+
+    #[test]
+    fn the_agent_answers_metrics() {
+        let now = Utc::now();
+        let mut st = State { node: "ao01".into(), tick: Some(now), ..Default::default() };
+        st.last_run.insert(Cost::Cheap, now);
+        st.checks.insert("node:disk:/".into(), (Cost::Cheap, Check::new("node", "disk:/", Status::Warn, "disk", "/").value(15.5, "% free")));
+        st.peers.insert("ao02".into(), PeerSeen { answer: Some(Answer::of("hlth@ao02", now, vec![Check::new("ceph", "quorum", Status::Fail, "quorum", "q")])), ..Default::default() });
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let ps = Arc::new(Mutex::new(st));
+        std::thread::spawn(move || serve_http(l, ps, Thresholds::default(), "test".into()));
+        let h = exec::get(&format!("http://{addr}/metrics"), Duration::from_secs(5), None);
+        assert_eq!(h.code, Some(200), "{:?}", h.error);
+        assert!(h.body.contains("hlth_status{service=\"hlth@ao01\"} 1") && h.body.contains("unit=\"% free\"} 15.5") && h.body.ends_with("# EOF\n"), "{}", h.body);
+        assert!(!h.body.contains("ceph"), "this node's own checks only");
+        let m = exec::get(&format!("http://{addr}/metrics?view=merged"), Duration::from_secs(5), None);
+        assert!(m.body.contains("hlth_status{service=\"hlth@estate\"} 2") && m.body.contains("about=\"ao02\""), "{}", m.body);
     }
 
     #[test]

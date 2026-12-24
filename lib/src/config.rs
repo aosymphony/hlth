@@ -755,10 +755,10 @@ pub struct Token {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlainProbe {
-    /// port | unit | request
+    /// port | unit | request | icmp | dns | grpc
     pub kind: String,
     pub component: String,
-    /// host:port · a unit name · a URL
+    /// host:port · a unit name · a URL · a host (icmp) · a name (dns) · host:port (grpc)
     pub target: String,
     /// the check's name (default: the kind and the target)
     #[serde(default)]
@@ -766,14 +766,52 @@ pub struct PlainProbe {
     /// also run against every peer (the target's `{node}` replaced)
     #[serde(default)]
     pub remote: bool,
+    /// dns: the name server (`host`, `host:port`; default the system's first `nameserver`)
+    #[serde(default)]
+    pub server: String,
+    /// dns: the record type (A, AAAA, CNAME, MX, NS, PTR, SOA, SRV, TXT; default A)
+    #[serde(default)]
+    pub record: String,
+    /// dns: a record the answer must hold · request: text the body must contain
+    #[serde(default)]
+    pub expect: String,
+    /// dns: ask for DNSSEC (the DO bit); an answer the server did not validate (no AD flag) is warn
+    #[serde(default)]
+    pub dnssec: bool,
+    /// grpc: the service asked (empty: the server as a whole)
+    #[serde(default)]
+    pub service: String,
+    /// grpc: over TLS
+    #[serde(default)]
+    pub tls: bool,
+    /// grpc: the helper making the health call (default `grpc_health_probe`)
+    #[serde(default)]
+    pub helper: String,
+}
+
+/// The plain probe kinds.
+pub const PROBE_KINDS: &[&str] = &["port", "unit", "request", "icmp", "dns", "grpc"];
+
+impl PlainProbe {
+    /// The class a plain probe runs in: requests and gRPC calls every 5
+    /// min, the rest (port, unit, icmp, dns) every cheap interval.
+    pub fn cost(&self) -> Cost {
+        match self.kind.as_str() {
+            "request" | "grpc" => Cost::Request,
+            _ => Cost::Cheap,
+        }
+    }
 }
 
 impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let c: Config = serde_yaml::from_str(text).map_err(|e| e.to_string())?;
         for p in &c.probes {
-            if !matches!(p.kind.as_str(), "port" | "unit" | "request") {
-                return Err(format!("probe {}: kind `{}` is none of port, unit, request", p.target, p.kind));
+            if !PROBE_KINDS.contains(&p.kind.as_str()) {
+                return Err(format!("probe {}: kind `{}` is none of {}", p.target, p.kind, PROBE_KINDS.join(", ")));
+            }
+            if p.kind == "dns" && crate::netprobes::qtype(&p.record).is_none() {
+                return Err(format!("probe {}: record `{}` is none of A, AAAA, CNAME, MX, NS, PTR, SOA, SRV, TXT", p.target, p.record));
             }
         }
         if c.journeys.login.enabled && !c.journeys.login.url.starts_with("http") {
@@ -937,6 +975,10 @@ mod tests {
         // negatives
         assert!(Config::parse("nonsense: 1\n").is_err(), "an unknown key is refused");
         assert!(Config::parse("probes: [{kind: ping, component: x, target: y}]\n").unwrap_err().contains("ping"));
+        // the network kinds: icmp and dns cheap, grpc with the requests; a record type nobody knows refused
+        let n = Config::parse("probes: [{kind: icmp, component: net, target: ao02}, {kind: dns, component: dns, target: ao.example.org, record: aaaa, dnssec: true}, {kind: grpc, component: g, target: 'h:50051', service: x}]\n").unwrap();
+        assert_eq!(n.probes.iter().map(PlainProbe::cost).collect::<Vec<_>>(), [Cost::Cheap, Cost::Cheap, Cost::Request]);
+        assert!(Config::parse("probes: [{kind: dns, component: d, target: x, record: BOGUS}]\n").unwrap_err().contains("BOGUS"));
         assert!(Config::parse("formations: [{name: ''}]\n").is_err());
         assert!(Config::parse("tokens: [{name: c, url: u, env_file: e, token_var: T, auth: magic}]\n").is_err());
         assert_eq!(Config::load(Path::new("/nonexistent/hlth.yaml")).unwrap(), Config::default());

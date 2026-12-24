@@ -7,6 +7,7 @@
 //! - [`config`] — the estate's `hlth.yaml` (what is checked) and the thresholds (`hlth.env`, cfgs settings)
 //! - [`exec`] — how a probe reaches the world (a command with a limit, a connect, a GET)
 //! - [`probes`] — the probe kinds: port, unit, request, disk, certificate, secret, backup, token
+//! - [`netprobes`] — the network probe kinds: icmp (echo), dns (one question over UDP, DNSSEC flag), grpc (the gRPC health protocol)
 //! - [`adapters`] — native signals translated: node, Ceph, pg_auto_failover, Keycloak,
 //!   Pomerium + HAProxy, Wiki.js, the AO GUI daemons
 //! - [`blk`] — the node's drives: SMART / NVMe health and multipath paths through the kit's read-only helper
@@ -21,6 +22,7 @@
 //! - [`report`] — the transition ledger and the reporting per scope (availability, failures, MTTR)
 //! - [`journey`] — the synthetic login journey (HAProxy → Pomerium → Keycloak → GUI)
 //! - [`estate`] — the estate-wide files: this node's digests against its peers' (drift = warn)
+//! - [`metrics`] — the check states as OpenMetrics series (`/metrics`)
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
 pub mod adapters;
@@ -40,7 +42,11 @@ pub mod events;
 pub mod exec;
 pub mod hold;
 pub mod journey;
+/// The check states as metrics (OpenMetrics, `/metrics`).
+pub mod metrics;
 pub mod model;
+/// The network probe kinds: icmp, dns, grpc.
+pub mod netprobes;
 pub mod probes;
 pub mod reading;
 pub mod providers;

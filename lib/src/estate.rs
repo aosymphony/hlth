@@ -211,7 +211,7 @@ mod tests {
     use chrono::Utc;
 
     const DECL: &str = "entries:\n\
-- {id: ports, class: estate, root: data, path: ao/fgui-ports.map, kind: config}\n\
+- {id: ports, class: estate, root: data, path: ao/guip-ports.map, kind: config}\n\
 - {id: rules, class: estate, path: config/moni/rules.yaml, part: 'strip:estate-obs', kind: config}\n\
 - {id: policy, class: estate, root: data, path: ao/users.toml, part: 'toml:policy', kind: config}\n\
 - {id: keys, class: estate, path: config/ai/keys.env, kind: secret}\n\
@@ -225,7 +225,7 @@ mod tests {
 
     fn node(d: &Path, ports: &str, block: &str, policy: &str) -> Vec<Check> {
         let (h, a) = (d.join("home"), d.join("data"));
-        write(&a, "ao/fgui-ports.map", ports);
+        write(&a, "ao/guip-ports.map", ports);
         write(&h, "config/moni/rules.yaml", &format!("# head\n- id: storage\n# >>> estate-obs\n{block}\n# <<< estate-obs\n"));
         write(&a, "ao/users.toml", &format!("[policy]\nfactors = {policy}\n[users.someone]\nhash = \"x{block}\"\n"));
         write(&h, "config/ai/keys.env", "KEY=secret\n");

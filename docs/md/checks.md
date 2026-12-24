@@ -60,11 +60,13 @@ topic: checks
 | ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
 | pg-`<formation>` | `monitor`, `primary`, `standbys`, `pooler` | a standby lagging or down, wait_primary, the monitor not answering | no primary, the pooler down |
 | keycloak | `ready:<node>`, `ready` | one of three down | none ready |
+| idra | `cluster` — the Raft groups (`sqlite`, `cache`) of the three nodes, from `aoex idra show raft --output json` (Hiqlite's API) | a node down, a learner, a node behind its leader by more than `idra.raft.max-lag` entries | a group without a leader, no majority of its voters answering, the groups not read (a request check: every 5 min) |
 | pomerium | `entry:<node>`, `entry` | one node down | none answers |
 | haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
 | wikijs | `page:<instance>`, `serving` | one instance failing | none serving |
 | gui | `estate`, `daemon:<family>` | a daemon's own warn | the supervisor gone, a worker in backoff, a running daemon not live |
 | gui | `accounts` | the account store (`AO_USERS_FILE`, else `$AO_DATA/ao/users.toml`) judged by user's own read-only check, the rule of `aoex usrm check accounts`: a record without a password and without a provider link, a password no hash matches, a link without its record or to a provider the identity file lacks → WARN with the names; a store that does not parse → FAIL; none, or not readable by hlth → no check (`aoex usrm bind local-account`) | — |
+| gui | `accounts-in-step` — hourly, the global accounts across Keycloak and every node as their owner says (`aoex usrm check global-accounts --output json`, run as the store's owner: no session): Keycloak wins for enabled / disabled and existence, the nodes' majority for AO's own fields; where the GUI is checked and an account store is on the node; usrm not installed → no check | another field differs (roles, grants, end, second factor, documents, degree, NDA), a node does not answer, Keycloak not readable, usrm not answering | an account enabled or disabled (or there or not) differently at Keycloak and on a node — a person refused or let in on one node only (`--repair true` brings the nodes in step) |
 | engines | `daemon:wfen`, `daemon:wlen` | the engine's own warn | not live |
 | standing | `wfen:<name>` — a standing workflow `ao-wfen@<name>` (one per file `$AO_HOME/config/wfen/standing/<name>.yaml`): the newest run of the engine's journal that names the file (the engine's run record and its liveness rule) and `systemctl is-enabled`; running with a live engine, never started and not enabled, or ended well and not enabled → pass; no file, no check | the unit enabled and nothing runs: the run ended well, or the journal holds no run | the run recorded running whose engine is gone, a run that ended failed or cancelled (the step and the reason are named) |
 | standing | `moni:<scope>` — moni's standing watch as its owner says (`aoex moni status standing`): running, stopping, starting → pass; stopped or not started with `moni.watch.start` manual → pass; moni not installed, or no watch ever kept a state on the node (`$AO_DATA/moni/watch*`) → no check | not started or stopped though `moni.watch.start` is auto (nothing watches), a start no workflow engine takes, moni not answering | — |
@@ -93,7 +95,7 @@ topic: checks
 
 - cheap — units, disks, ports, echo requests, DNS questions, quorum, secrets, the estate-wide files' digests, the peers and the drift against them: every 60 s.
 - request — Keycloak, Pomerium, Wiki.js, the GUI daemons, the engines, the standing runs, the journeys, the gRPC health calls: every 5 min.
-- hourly — certificates, backups, tokens: every hour.
+- hourly — certificates, backups, tokens, the global accounts in step on every node: every hour.
 
 ## Hold against flapping
 

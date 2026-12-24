@@ -363,6 +363,9 @@ pub struct Config {
     pub formations: Vec<Formation>,
     #[serde(default)]
     pub keycloak: Option<Members>,
+    /// idra's three nodes: the check idra:cluster (its Raft groups)
+    #[serde(default)]
+    pub idra: Option<Idra>,
     #[serde(default)]
     pub pomerium: Option<Members>,
     #[serde(default)]
@@ -604,6 +607,16 @@ pub struct Formation {
 /// A service of equal members: one health URL per member.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Idra {
+    /// the command that prints the Raft groups as JSON (default `aoex idra
+    /// show raft --output json`: Hiqlite's management API of the three nodes,
+    /// read with the cluster's secret in the estate idra runs in)
+    #[serde(default)]
+    pub command: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Members {
     /// `name=url` or `url`
     pub urls: Vec<String>,
@@ -643,7 +656,7 @@ pub struct Gui {
     #[serde(default)]
     pub urls: Vec<String>,
     /// the estate supervisor's state file (default
-    /// `$AO_DATA/state/fgui/estate/estate.json`): only RUNNING workers are
+    /// `$AO_DATA/state/guip/estate/estate.json`): only RUNNING workers are
     /// probed — a connect to a sleeping family's port would wake its worker
     #[serde(default)]
     pub estate: String,
@@ -978,7 +991,8 @@ mod tests {
 
     #[test]
     fn config_parses_and_refuses() {
-        let c = Config::parse("node: ao01\npeers: [ao02, ao03=10.0.0.3:7900]\nceph: {}\nformations: [{name: default}, {name: apps, pooler: '127.0.0.1:6433'}]\nkeycloak: {urls: ['ao01=http://ao01:9000']}\n").unwrap();
+        let c = Config::parse("node: ao01\npeers: [ao02, ao03=10.0.0.3:7900]\nceph: {}\nformations: [{name: default}, {name: apps, pooler: '127.0.0.1:6433'}]\nkeycloak: {urls: ['ao01=http://ao01:9000']}\nidra: {}\n").unwrap();
+        assert_eq!(c.idra, Some(Idra::default()));
         assert_eq!(c.node_name(), "ao01");
         assert_eq!(c.peer_list(), vec![("ao02".to_string(), "ao02:7899".to_string()), ("ao03".to_string(), "10.0.0.3:7900".to_string())]);
         assert!(c.ceph.is_some());

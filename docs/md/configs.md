@@ -21,6 +21,7 @@ topic: configs
 | `ceph` | `ceph health`, the monitor quorum, the OSDs (`command`: the prefix, e.g. `cephadm shell -- ceph`) |
 | `formations` | each pg_auto_failover formation (`default`, `apps`): monitor, primary, standbys, pooler |
 | `keycloak` | every node's `/health/ready` |
+| `idra` | the Raft groups of idra's three nodes (Rauthy's Hiqlite store), as `aoex idra show raft --output json` gives them — `command`: another command that prints that JSON |
 | `pomerium` | every node's entry |
 | `haproxy` | the entry ports, the stats CSV, the certificate sync's age |
 | `wikijs` | a page read through each instance's pool: `urls` (`name=url` of every instance), `page` (default `/`; `{host}` = the instance URL's host — Wiki.js 3: `/_api/sites/{host}`), `expect` (default `<title>`; Wiki.js 3: `"hostname"`) |
@@ -114,7 +115,7 @@ The zone, the GUI and REST port blocks, the services `ao-gui` and `ao-api`, and 
 
 | port | proto | what | binds by default | opened by |
 |---|---|---|---|---|
-| 7884 | tcp | the GUI (its port P in `$AO_DATA/ao/fgui-ports.map`) | 127.0.0.1 (`AO_FGUI_HOST`) | service `ao-gui` |
+| 7884 | tcp | the GUI (its port P in `$AO_DATA/ao/guip-ports.map`) | 127.0.0.1 (`AO_GUIP_HOST`) | service `ao-gui` |
 | 7899 | tcp | the node's health agent (ao-hlth.service, aoex hlth serve) — /health, /health/live, /health/ready, /health/merged, /health/model | 0.0.0.0 (the setting `listen` of `$AO_HOME/config/hlth/hlth.yaml`) | service `ao-gui` (its range ends at 7899); on an AO node `fleet/nodes/install/hlth-node.sh` adds a rich rule for the node network only |
 
 - 7884 is the reference host's value of P.

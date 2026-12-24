@@ -57,6 +57,7 @@ topic: checks
 | ceph | `health`, `quorum`, `osds` | HEALTH_WARN, 2 of 3 monitors, an OSD down or out | HEALTH_ERR, no quorum, no answer |
 | pg-`<formation>` | `monitor`, `primary`, `standbys`, `pooler` | a standby lagging or down, wait_primary, the monitor not answering | no primary, the pooler down |
 | keycloak | `ready:<node>`, `ready` | one of three down | none ready |
+| idra | `cluster` — the Raft groups (`sqlite`, `cache`) of the three nodes, from `aoex idra show raft --output json` (Hiqlite's API) | a node down, a learner, a node behind its leader by more than `idra.raft.max-lag` entries | a group without a leader, no majority of its voters answering, the groups not read (a request check: every 5 min) |
 | pomerium | `entry:<node>`, `entry` | one node down | none answers |
 | haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
 | wikijs | `page:<instance>`, `serving` | one instance failing | none serving |

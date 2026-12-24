@@ -258,6 +258,10 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
             for tk in &cfg.tokens {
                 out.push(probes::token(tk, &roots.home, t, now.date_naive()));
             }
+            // the global accounts in step on every node (USER 12-22): where the GUI is checked
+            if cfg.gui.is_some() {
+                out.extend(adapters::accounts_in_step(&roots.data, t));
+            }
         }
     }
     out

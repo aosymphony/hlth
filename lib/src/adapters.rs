@@ -894,6 +894,73 @@ pub fn accounts_check(data: &std::path::Path) -> Option<Check> {
     })
 }
 
+/// THE GLOBAL ACCOUNTS IN STEP ON EVERY NODE (USER 12-22, after a global
+/// account enabled again at Keycloak and on ao01 stayed disabled in AO's
+/// record on ao02): hourly, `aoex usrm check global-accounts --output json`
+/// as its owner says it (Keycloak's state and every node's record compared,
+/// the rule usrm keeps). `gui:accounts-in-step`: every account in step →
+/// PASS; an account whose enabled / disabled or existence differs between
+/// Keycloak and a node (a person refused or let in on one node only) →
+/// FAIL with the accounts and nodes named; another field differs, a node
+/// does not answer, Keycloak not readable → WARN; usrm not installed or no
+/// account store on this node → no check; usrm not answering → WARN.
+pub fn accounts_in_step(data: &std::path::Path, t: &Thresholds) -> Vec<Check> {
+    if !usrl_lib::users_file_in(data).is_file() {
+        return Vec::new();
+    }
+    let call = fndn_prim::call::Call::family_named("usrm").args(["check", "global-accounts", "--output", "json"]).optional().as_service().timeout(Duration::from_secs((t.probe_timeout_s.max(1) * 12).min(600)));
+    accounts_in_step_outcome(&call.run())
+}
+
+/// What became of usrm's check, as the check (none: usrm not installed).
+pub fn accounts_in_step_outcome(o: &fndn_prim::call::Outcome) -> Vec<Check> {
+    use fndn_prim::call::Outcome;
+    const CMD: &str = "aoex usrm check global-accounts";
+    let c = |st: Status| Check::new("gui", "accounts-in-step", st, "command", CMD);
+    let unknown = |why: String| vec![c(Status::Warn).output(format!("the global accounts across the nodes are not known: {why}"))];
+    let (stdout, code, stderr) = match o {
+        Outcome::Absent(_) => return Vec::new(),
+        Outcome::Exited(e) => (e.stdout_text(), e.code(), e.stderr_text()),
+        Outcome::Failed(why) => return unknown(why.clone()),
+        Outcome::TimedOut { after, .. } => return unknown(format!("`{CMD}` did not answer within {} s", after.as_secs())),
+    };
+    match serde_json::from_str::<Value>(stdout.trim()) {
+        Ok(v) if v.get("accounts").is_some() => vec![accounts_in_step_of(&v)],
+        _ => unknown(format!("`{CMD}` ended with exit {} — {}", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into()), stderr.trim().lines().last().unwrap_or_default())),
+    }
+}
+
+/// The check of usrm's report (its JSON).
+pub fn accounts_in_step_of(v: &Value) -> Check {
+    let c = |st: Status| Check::new("gui", "accounts-in-step", st, "command", "aoex usrm check global-accounts");
+    let accounts = v.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let nodes: Vec<String> = v.get("nodes").and_then(Value::as_array).map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let off: Vec<&Value> = accounts.iter().filter(|a| a.get("in_step").and_then(Value::as_bool) == Some(false)).collect();
+    let state_off = off.iter().any(|a| a.get("differences").and_then(Value::as_array).is_some_and(|d| d.iter().any(|x| x.get("field").and_then(Value::as_str) == Some("state"))));
+    let mut said: Vec<String> = off.iter().map(|a| format!("{} ({})", a.get("user").and_then(Value::as_str).unwrap_or(""), a.get("short").and_then(Value::as_str).unwrap_or(""))).collect();
+    for u in v.get("unreachable").and_then(Value::as_array).into_iter().flatten() {
+        said.push(format!("the node {} does not answer", u.get("node").and_then(Value::as_str).unwrap_or("")));
+    }
+    let realm = v.pointer("/realm/state").and_then(Value::as_str).unwrap_or("");
+    if realm.starts_with("unreadable") {
+        said.push(format!("keycloak {realm}"));
+    }
+    let all_in = v.get("in_step").and_then(Value::as_bool).unwrap_or(false);
+    let st = if all_in {
+        Status::Pass
+    } else if state_off {
+        Status::Fail
+    } else {
+        Status::Warn
+    };
+    let check = c(st).value(off.len() as u64, "accounts not in step");
+    if all_in {
+        check.output(format!("{} global account(s) in step on {} and Keycloak ({})", accounts.len(), nodes.join(", "), if realm.is_empty() { "?" } else { realm }))
+    } else {
+        check.output(format!("{} — `aoex usrm check global-accounts --user <name>` shows every side, `--repair true` brings the nodes in step (Keycloak wins for enabled, the nodes' majority for AO's own fields)", said.join("; ")))
+    }
+}
+
 /// The engines' health answers (wfen, wlen).
 pub fn engines(g: &config::Gui, t: &Thresholds) -> Vec<Check> {
     g.urls
@@ -1193,6 +1260,27 @@ mod tests {
         assert!(!o.contains("pbkdf2") && !o.contains("SEED"), "no hash, no seed: {o}");
         std::fs::write(&f, "users = [").unwrap();
         assert_eq!(accounts_check(d.path()).unwrap().status, Status::Fail);
+    }
+
+    #[test]
+    fn the_global_accounts_in_step_pass_a_stale_disable_fails_a_silent_node_warns() {
+        let ok = serde_json::json!({"nodes": ["ao01", "ao02"], "realm": {"provider": "kc", "state": "read"}, "in_step": true, "unreachable": [], "accounts": [{"user": "anna", "in_step": true, "short": "in step", "differences": []}]});
+        let c = accounts_in_step_of(&ok);
+        assert_eq!((c.key().as_str(), c.status), ("gui:accounts-in-step", Status::Pass));
+        assert!(c.output.contains("1 global account(s) in step on ao01, ao02"), "{}", c.output);
+        let stale = serde_json::json!({"nodes": ["ao01", "ao02"], "realm": {"state": "read"}, "in_step": false, "unreachable": [], "accounts": [{"user": "fs06", "in_step": false, "short": "ao02: disabled", "differences": [{"side": "ao02", "field": "state", "has": "disabled", "want": "enabled"}]}]});
+        let c = accounts_in_step_of(&stale);
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.output.starts_with("fs06 (ao02: disabled)"), "{}", c.output);
+        let roles = serde_json::json!({"nodes": ["ao01", "ao02"], "realm": {"state": "read"}, "in_step": false, "unreachable": [], "accounts": [{"user": "dave", "in_step": false, "short": "ao02: roles viewer", "differences": [{"side": "ao02", "field": "roles", "has": "viewer", "want": "operator"}]}]});
+        assert_eq!(accounts_in_step_of(&roles).status, Status::Warn);
+        let silent = serde_json::json!({"nodes": ["ao01", "ao03"], "realm": {"state": "read"}, "in_step": false, "unreachable": [{"node": "ao03", "why": "does not answer"}], "accounts": []});
+        let c = accounts_in_step_of(&silent);
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.output.contains("the node ao03 does not answer"), "{}", c.output);
+        // usrm not installed: no check
+        assert!(accounts_in_step_outcome(&fndn_prim::call::Outcome::Absent("aoex-usrm".into())).is_empty());
+        assert_eq!(accounts_in_step_outcome(&fndn_prim::call::Outcome::Failed("no".into()))[0].status, Status::Warn);
     }
 
     #[test]

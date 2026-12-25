@@ -116,6 +116,10 @@ pub struct Thresholds {
     pub plugin_enabled: bool,
     /// the directories a plugin program must lie in (resolved, no link out)
     pub plugin_dirs: Vec<String>,
+    /// the OTLP/HTTP metrics receiver the agent pushes the check states to (crate::otlp); empty = no push
+    pub otlp_endpoint: String,
+    /// the push's bearer token: a secret reference, never the value; empty = none
+    pub otlp_token: String,
 }
 
 /// The plugin directories by default: AO's own, then the distributions' Nagios plugins.
@@ -164,6 +168,8 @@ impl Default for Thresholds {
             net_ignore_ports: Vec::new(),
             tls_ca_bundle: String::new(),
             plugin_enabled: false,
+            otlp_endpoint: String::new(),
+            otlp_token: String::new(),
             plugin_dirs: split_list(PLUGIN_DIRS),
         }
     }
@@ -214,10 +220,12 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_TLS_CA_BUNDLE", "hlth.tls.ca-bundle"),
     ("AO_HLTH_PLUGIN_ENABLED", "hlth.plugin.enabled"),
     ("AO_HLTH_PLUGIN_DIRS", "hlth.plugin.dirs"),
+    ("AO_HLTH_OTLP_ENDPOINT", "hlth.otlp.endpoint"),
+    ("AO_HLTH_OTLP_TOKEN", "hlth.otlp.token"),
 ];
 
 /// The settings whose value is text, not a number.
-pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_NET_IGNORE_PORTS", "AO_HLTH_TLS_CA_BUNDLE", "AO_HLTH_PLUGIN_DIRS"];
+pub const TEXT_SETTINGS: &[&str] = &["AO_HLTH_NODE_FAILED_UNITS_IGNORE", "AO_HLTH_NET_IGNORE_PORTS", "AO_HLTH_TLS_CA_BUNDLE", "AO_HLTH_PLUGIN_DIRS", "AO_HLTH_OTLP_ENDPOINT", "AO_HLTH_OTLP_TOKEN"];
 /// The settings whose value is yes or no.
 pub const BOOL_SETTINGS: &[&str] = &["AO_HLTH_PLUGIN_ENABLED"];
 
@@ -264,6 +272,17 @@ impl Thresholds {
                         return Err(format!("{name}: `{d}` must be an absolute path"));
                     }
                     t.plugin_dirs = dirs;
+                    continue;
+                }
+                "AO_HLTH_OTLP_ENDPOINT" => {
+                    crate::otlp::check_endpoint(raw).map_err(|e| format!("{name}={raw}: {e}"))?;
+                    t.otlp_endpoint = raw.to_string();
+                    continue;
+                }
+                "AO_HLTH_OTLP_TOKEN" => {
+                    // the reference is shown, it is no secret; a value is refused unseen
+                    crate::otlp::check_token(raw).map_err(|e| format!("{name}: {e}"))?;
+                    t.otlp_token = raw.to_string();
                     continue;
                 }
                 "AO_HLTH_TLS_CA_BUNDLE" => {
@@ -1041,6 +1060,13 @@ mod tests {
         let p = Thresholds::from_pairs(&pairs(&[("AO_HLTH_PLUGIN_ENABLED", "true"), ("AO_HLTH_PLUGIN_DIRS", "/opt/plugins")])).unwrap();
         assert!(p.plugin_enabled && p.plugin_dirs == ["/opt/plugins"]);
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_PLUGIN_ENABLED", "maybe")])).unwrap_err().contains("true or false"));
+        // the OTLP push: off by default; an endpoint that is no URL and a token by value are refused
+        assert!(Thresholds::default().otlp_endpoint.is_empty());
+        let o = Thresholds::from_pairs(&pairs(&[("AO_HLTH_OTLP_ENDPOINT", "https://obsv.example:4318/v1/metrics"), ("AO_HLTH_OTLP_TOKEN", "env:OBSV_TOKEN")])).unwrap();
+        assert_eq!((o.otlp_endpoint.as_str(), o.otlp_token.as_str()), ("https://obsv.example:4318/v1/metrics", "env:OBSV_TOKEN"));
+        assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_OTLP_ENDPOINT", "obsv:4318")])).unwrap_err().contains("AO_HLTH_OTLP_ENDPOINT"));
+        let e = Thresholds::from_pairs(&pairs(&[("AO_HLTH_OTLP_TOKEN", "s3cret-value")])).unwrap_err();
+        assert!(e.contains("AO_HLTH_OTLP_TOKEN") && !e.contains("s3cret-value"), "{e}");
         assert!(Thresholds::from_pairs(&pairs(&[("AO_HLTH_PLUGIN_DIRS", "plugins")])).unwrap_err().contains("absolute"));
     }
 

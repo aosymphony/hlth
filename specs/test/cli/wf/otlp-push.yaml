@@ -1,0 +1,63 @@
+# AO workflow — scenario: otlp-push
+#
+# THE CHECK STATES PUSHED OVER OTLP: `serve` on a loopback port with two
+# plain probes (a port a stand-in listens on, one nobody listens on) and
+# hlth.otlp.endpoint naming a stand-in receiver (fixtures/post-sink.py).
+# After the first cheap pass the receiver holds one OTLP/JSON metrics
+# request: the resource hlth@n1, hlth_status 2 (the dead port fails), one
+# hlth_check_status point per check, the port's handshake time as a double
+# with its unit; no output text. The health answer beside it carries the
+# draft's optional fields (links; no affectedEndpoints for a port).
+# Refusals: an endpoint that is no URL and a token by value stop the agent
+# at its start, the value never shown.
+name: otlp-push
+description: |-
+  Scenario: hlth serve with hlth.otlp.endpoint — the agent pushes the check states as an OTLP/JSON metrics request (resource hlth@n1, hlth_status, hlth_check_status per check, hlth_check_observed with its unit; no output text); /health carries the draft's links; an endpoint that is no URL and a token by value are refused at the start.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (listen.py, post-sink.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration]
+audience: quick
+tasks:
+- name: pushed-after-the-first-pass
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    python3 "${FIXTURES}/listen.py" "${WORK}/svc.port" & s=$!;
+    python3 "${FIXTURES}/post-sink.py" "${WORK}/otlp.port" "${WORK}/otlp.got" & o=$!;
+    for i in $(seq 1 100); do test -s "${WORK}/svc.port" && test -s "${WORK}/otlp.port" && break; sleep 0.1; done;
+    dead=$(aoex util acquire port); port=$(aoex util acquire port);
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: up}\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$(cat "${WORK}/svc.port")" "$dead" > "${AO_HOME}/config/hlth/hlth.yaml";
+    echo "AO_HLTH_OTLP_ENDPOINT=http://127.0.0.1:$(cat "${WORK}/otlp.port")/v1/metrics" > "${AO_HOME}/config/hlth/hlth.env";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve.err" & a=$!;
+    trap 'kill $a $s $o 2>/dev/null' EXIT;
+    aoex util wait --url "http://127.0.0.1:$port/health/ready" --timeout 20s;
+    for i in $(seq 1 100); do test -s "${WORK}/otlp.got" && break; sleep 0.1; done;
+    python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).readline()); rm=d["resourceMetrics"][0];
+    res={a["key"]: a["value"]["stringValue"] for a in rm["resource"]["attributes"]}; assert res["service.name"] == "hlth" and res["service.instance.id"] == "hlth@n1", res;
+    ms={m["name"]: m["gauge"]["dataPoints"] for m in rm["scopeMetrics"][0]["metrics"]};
+    assert ms["hlth_status"][0]["asInt"] == "2", ms["hlth_status"];
+    keys={[a["value"]["stringValue"] for a in p["attributes"] if a["key"] == "key"][0]: p for p in ms["hlth_check_status"]};
+    assert keys["svc:up"]["asInt"] == "0" and keys["svc:down"]["asInt"] == "2", keys;
+    ob=[p for p in ms["hlth_check_observed"] if {"key": "unit", "value": {"stringValue": "ms"}} in p["attributes"]]; assert ob and isinstance(ob[0]["asDouble"], (int, float)), ms["hlth_check_observed"];
+    assert "does not answer" not in json.dumps(d)' "${WORK}/otlp.got";
+    aoex util fetch url --url "http://127.0.0.1:$port/health" --expect-status 503 --output-file "${WORK}/h.json";
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["links"]["alternate"] == "/metrics", d.get("links"); c=d["checks"]["svc:down"][0]; assert c["status"] == "fail" and "affectedEndpoints" not in c, c' "${WORK}/h.json";
+    ! grep -q 'OTLP push failed' "${WORK}/serve.err"
+- name: refused-settings
+  depends_on: [pushed-after-the-first-pass]
+  command: >-
+    set -e; port=$(aoex util acquire port);
+    echo "AO_HLTH_OTLP_ENDPOINT=collector:4318" > "${AO_HOME}/config/hlth/hlth.env";
+    if aoex hlth serve --listen "127.0.0.1:$port" --once true > /dev/null 2> "${WORK}/bad1.err"; then echo "an endpoint that is no URL was taken" >&2; exit 1; fi;
+    grep -q 'AO_HLTH_OTLP_ENDPOINT=collector:4318: must be an http(s) URL' "${WORK}/bad1.err";
+    echo "AO_HLTH_OTLP_TOKEN=s3cret-value" > "${AO_HOME}/config/hlth/hlth.env";
+    if aoex hlth serve --listen "127.0.0.1:$port" --once true > /dev/null 2> "${WORK}/bad2.err"; then echo "a token by value was taken" >&2; exit 1; fi;
+    grep -q 'AO_HLTH_OTLP_TOKEN' "${WORK}/bad2.err"; ! grep -q 's3cret-value' "${WORK}/bad2.err"

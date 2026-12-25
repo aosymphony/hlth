@@ -27,6 +27,7 @@ md-mirror           single        wf/md-mirror.yaml
 metrics-export      single        wf/metrics-export.yaml
 node-fitness        single        wf/node-fitness.yaml
 orcharhino-health   single-fake   wf/orcharhino-health.yaml
+otlp-push           single        wf/otlp-push.yaml
 plugin-checks       single        wf/plugin-checks.yaml
 probe-kinds         single        wf/probe-kinds.yaml
 provider-health     single-fake   wf/provider-health.yaml

@@ -126,6 +126,44 @@ impl Check {
             format!("{}/{}:{}", self.about, self.component, self.check)
         }
     }
+    /// The draft's `affectedEndpoints`: the URL a check probed, while the
+    /// check is not pass (the draft omits it for a passing check). A target
+    /// that is no http(s) URL (a port, a unit, a path) is no endpoint; a
+    /// URL's user part and query are never shown.
+    pub fn affected_endpoint(&self) -> Option<String> {
+        if self.status == Status::Pass {
+            return None;
+        }
+        let t = self.probe.target.trim();
+        let (scheme, rest) = t.split_once("://").filter(|(s, _)| *s == "http" || *s == "https")?;
+        let rest = rest.split(['?', '#']).next().unwrap_or_default();
+        let (authority, path) = rest.split_once('/').map(|(a, p)| (a, format!("/{p}"))).unwrap_or((rest, String::new()));
+        let host = authority.rsplit('@').next().unwrap_or_default();
+        if host.is_empty() || host.chars().any(char::is_whitespace) {
+            return None;
+        }
+        Some(format!("{scheme}://{host}{path}"))
+    }
+
+    /// The draft's `notes`: why a check is shown and not counted, and a
+    /// status the hold keeps against this run's measurement.
+    pub fn notes(&self) -> Vec<String> {
+        let mut n = Vec::new();
+        if let Some(a) = &self.accepted {
+            n.push(format!("accepted by the allow-list, not counted: {} (owner {}, review {})", a.reason, a.owner, a.review));
+        }
+        if let Some(d) = &self.downtime {
+            n.push(format!("in the scheduled downtime {} ({}): not counted, no alert", d.id, d.source));
+        }
+        if let Some(p) = &self.unreachable {
+            n.push(format!("unreachable through {p}: not counted, its alert held"));
+        }
+        if let Some(m) = self.measured.filter(|m| *m != self.status) {
+            n.push(format!("held at {}: this run measured {}", self.status.as_str(), m.as_str()));
+        }
+        n
+    }
+
     /// Counted in the roll-up: not covered by the allow-list, not in a
     /// downtime, not unreachable through a failing parent.
     pub fn counted(&self) -> bool {
@@ -153,6 +191,23 @@ impl Answer {
         Answer { status, service: service.into(), time: Some(time), reason, checks }
     }
 
+    /// The draft's root `notes`: how many checks are shown and not counted.
+    pub fn notes(&self) -> Vec<String> {
+        let count = |f: &dyn Fn(&Check) -> bool| self.checks.iter().filter(|c| f(c)).count();
+        let (acc, down, unr) = (count(&|c| c.accepted.is_some()), count(&|c| c.downtime.is_some()), count(&|c| c.unreachable.is_some()));
+        let mut n = Vec::new();
+        if acc > 0 {
+            n.push(format!("{acc} check(s) accepted by the allow-list: shown, not counted"));
+        }
+        if down > 0 {
+            n.push(format!("{down} check(s) in a scheduled downtime: shown, not counted"));
+        }
+        if unr > 0 {
+            n.push(format!("{unr} check(s) unreachable through a failing parent: shown, not counted"));
+        }
+        n
+    }
+
     /// The `application/health+json` document: `status`, `serviceId`,
     /// `output` (the reason), `checks` keyed `"<component>:<check>"` (a
     /// remote one `"<node>/<component>:<check>"`), each an array of one.
@@ -164,6 +219,14 @@ impl Answer {
                 o.insert("componentId".into(), json!(c.component));
                 o.insert("componentType".into(), json!("component"));
                 o.remove("component");
+                // the draft's optional fields: the endpoint a troubled check is about, what a reader should know
+                if let Some(e) = c.affected_endpoint() {
+                    o.insert("affectedEndpoints".into(), json!([e]));
+                }
+                let notes = c.notes();
+                if !notes.is_empty() {
+                    o.insert("notes".into(), json!(notes));
+                }
             }
             if let Some(a) = checks.entry(c.key()).or_insert_with(|| json!([])).as_array_mut() {
                 a.push(v);
@@ -186,6 +249,11 @@ impl Answer {
         }
         if !output.is_empty() {
             doc["output"] = json!(output);
+        }
+        doc["links"] = json!({"alternate": "/metrics", "describedby": "/health/model", "related": "/health/report"});
+        let notes = self.notes();
+        if !notes.is_empty() {
+            doc["notes"] = json!(notes);
         }
         doc
     }
@@ -257,6 +325,38 @@ mod tests {
         // a failure in a downtime is not counted either
         f.downtime = Some(crate::downtime::Downtime { id: "patch".into(), source: "hlth".into(), until: None, comment: String::new() });
         assert_eq!(rollup(&[f]), (Status::Pass, None));
+    }
+
+    #[test]
+    fn the_drafts_optional_fields() {
+        let ok = Check::new("web", "up", Status::Pass, "request", "https://a.example/health");
+        let bad = Check::new("web", "ready", Status::Fail, "request", "https://probe:pw@a.example:8443/health/ready?token=t#x");
+        let port = Check::new("db", "port", Status::Fail, "port", "ao02:5433");
+        let mut acc = c("node", "unit", Status::Fail);
+        acc.accepted = Some(Accepted { reason: "known".into(), owner: "ops".into(), review: "2099-01-01".into() });
+        let mut held = c("ceph", "quorum", Status::Pass);
+        held.measured = Some(Status::Warn);
+        let mut unr = c("svc", "x", Status::Fail);
+        unr.unreachable = Some("net:uplink".into());
+        // affectedEndpoints: a troubled check's URL only — no user part, no query; never for a pass, never for a target that is no URL
+        assert_eq!(ok.affected_endpoint(), None);
+        assert_eq!(bad.affected_endpoint().as_deref(), Some("https://a.example:8443/health/ready"));
+        assert_eq!(port.affected_endpoint(), None);
+        assert_eq!(held.notes(), ["held at pass: this run measured warn"]);
+        assert!(unr.notes()[0].contains("unreachable through net:uplink"));
+        let a = Answer::of("hlth@ao01", Utc::now(), vec![ok, bad, port, acc, held, unr]);
+        let doc = a.to_health_json("v9");
+        assert_eq!(doc["checks"]["web:ready"][0]["affectedEndpoints"], json!(["https://a.example:8443/health/ready"]));
+        assert!(doc["checks"]["web:up"][0].get("affectedEndpoints").is_none() && doc["checks"]["web:up"][0].get("notes").is_none());
+        assert!(doc["checks"]["node:unit"][0]["notes"][0].as_str().unwrap().starts_with("accepted by the allow-list, not counted: known"));
+        assert_eq!(doc["links"]["alternate"], "/metrics");
+        assert_eq!(doc["notes"], json!(["1 check(s) accepted by the allow-list: shown, not counted", "1 check(s) unreachable through a failing parent: shown, not counted"]));
+        let shown = doc["checks"]["web:ready"][0]["affectedEndpoints"].to_string();
+        assert!(!shown.contains("token=t") && !shown.contains("pw"), "{shown}");
+        // read back: the optional fields change no check
+        assert_eq!(Answer::from_health_json(&doc).unwrap().checks, a.checks);
+        // negative: nothing to note, no root notes
+        assert!(Answer::of("s", Utc::now(), vec![c("a", "b", Status::Pass)]).to_health_json("v9").get("notes").is_none());
     }
 
     #[test]

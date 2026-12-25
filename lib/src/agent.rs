@@ -558,6 +558,11 @@ impl Agent {
         notices
     }
 
+    /// Where the check states are pushed over OTLP (off without an endpoint).
+    pub fn otlp_target(&self) -> crate::otlp::Target {
+        crate::otlp::Target { endpoint: self.t.otlp_endpoint.clone(), token: self.t.otlp_token.clone() }
+    }
+
     /// Every class once (`serve --once`, the install's first look).
     pub fn once(&self) -> Answer {
         for c in [Cost::Cheap, Cost::Request, Cost::Hourly] {
@@ -572,13 +577,29 @@ impl Agent {
     /// THE LOOP (never returns): due classes run, their events raised on a
     /// thread of their own (a slow notifier never delays a probe).
     pub fn run_forever(&self) {
+        let target = self.otlp_target();
+        // one push at a time: a receiver slower than the interval skips a push, it never piles them up
+        let pushing = Arc::new(Mutex::new(crate::otlp::Said::default()));
         loop {
             let now = Utc::now();
+            let mut cheap = false;
             for c in self.due(now) {
+                cheap |= c == Cost::Cheap;
                 let n = self.pass(c);
                 if self.notify && !n.is_empty() {
                     std::thread::spawn(move || n.iter().for_each(events::raise));
                 }
+            }
+            // THE OTLP PUSH after every cheap pass, on a thread of its own
+            if cheap && target.is_on() {
+                let (a, t, r, p) = (self.state.lock().unwrap().answer(), target.clone(), self.release.clone(), pushing.clone());
+                std::thread::spawn(move || {
+                    let Ok(mut said) = p.try_lock() else { return };
+                    let outcome = crate::otlp::push(&t, &a, &r);
+                    if let Some(line) = said.line(&outcome) {
+                        eprintln!("{line}");
+                    }
+                });
             }
             self.state.lock().unwrap().tick = Some(Utc::now());
             std::thread::sleep(Duration::from_secs(1));

@@ -713,3 +713,44 @@ settings:
     examples:
       - { value: "/usr/local/libexec/ao-hlth-plugins", gives: "AO's own plugins only" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.otlp.endpoint
+    group: integration
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_OTLP_ENDPOINT
+    label: OTLP metrics receiver
+    type: string
+    default: ""
+    help: >-
+      The OTLP/HTTP metrics URL the agent pushes the check states to after
+      every cheap pass (obsv's intake, an OpenTelemetry collector):
+      `https://host:4318/v1/metrics`, or `http` to a loopback address. The
+      push carries the series of `/metrics` (status, observed value, held,
+      accepted, suppressed per check) in OTLP's JSON encoding — no output
+      text, never a secret. A push that fails is said once in the agent's
+      journal and tried again at the next pass; the checks and `/metrics`
+      go on. Empty (the default): no push — a collector scrapes `/metrics`.
+    examples:
+      - { value: "", gives: "the default — nothing is pushed" }
+      - { value: "http://127.0.0.1:4318/v1/metrics", gives: "the node's own collector gets the check states every cheap interval" }
+    applies: ["restart:ao-hlth.service"]
+  - key: hlth.otlp.token
+    group: security
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_OTLP_TOKEN
+    label: OTLP push token (a reference)
+    type: string
+    default: ""
+    help: >-
+      The bearer token of the OTLP push, as a secret reference — `env:NAME`,
+      `file:/abs/path` (mode 0600), `vault:…`, `credential:<name>` or
+      `safe://…` — resolved for each push and never written by hlth. A
+      token given by value is refused. Empty (the default): the push
+      carries no token.
+    examples:
+      - { value: "", gives: "the default — no Authorization header" }
+      - { value: "safe://ao/obsv/intake#token", gives: "the token is read from the key store for each push" }
+    applies: ["restart:ao-hlth.service"]

@@ -74,6 +74,8 @@ topic: configs
 | `hlth.tls.ca-bundle` (`AO_HLTH_TLS_CA_BUNDLE`) | empty | the estate's CA certificates (one PEM file, absolute path), trusted by every certificate check, provider tls check and provider login call beside the system's store and the entry's `ca_file` |
 | `hlth.plugin.enabled` (`AO_HLTH_PLUGIN_ENABLED`) | `false` | plugin checks run at all; off, a configured plugin is a warn check and nothing is started |
 | `hlth.plugin.dirs` (`AO_HLTH_PLUGIN_DIRS`) | `/usr/local/libexec/ao-hlth-plugins /usr/lib64/nagios/plugins /usr/lib/nagios/plugins` | the directories a plugin program must lie in (absolute, resolved: no link out) |
+| `hlth.otlp.endpoint` (`AO_HLTH_OTLP_ENDPOINT`) | empty | the OTLP/HTTP metrics URL the agent pushes the check states to after every cheap pass (`https://host:4318/v1/metrics`; `http` to a loopback address only); empty = no push ([OTLP push](checks.md#otlp-push)) |
+| `hlth.otlp.token` (`AO_HLTH_OTLP_TOKEN`) | empty | the push's bearer token as a secret reference (`env:`, `file:`, `vault:`, `credential:`, `safe://`), resolved for each push; a value is refused; empty = no token |
 
 - The ignore list and the allow-list differ: an accepted unit stays visible with its reason, owner and review date; an ignored one is dropped. The shipped allow-list already accepts `pmlogger_farm.service` and `yggdrasil.service`.
 

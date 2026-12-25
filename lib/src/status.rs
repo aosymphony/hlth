@@ -187,6 +187,9 @@ mod tests {
         assert_eq!(Status::parse("UP"), Some(Status::Pass));
         assert_eq!(Status::parse("HEALTH_WARN"), Some(Status::Warn));
         assert_eq!(Status::parse("down"), Some(Status::Fail));
+        // the draft's aliases on read: pass = ok | up, fail = error | down
+        assert_eq!(Status::parse("error"), Some(Status::Fail));
+        assert_eq!(Status::parse("ok"), Some(Status::Pass));
         // negative: an unreadable word is no pass
         assert_eq!(Status::parse(""), None);
         assert_eq!(Status::parse("maybe"), None);

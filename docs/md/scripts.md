@@ -16,6 +16,10 @@ aoex sdlc run test --family hlth          # the shell scenario suite
 scripts/aoex.sh hlth install host units  # the agent's unit (ao-hlth.service)
 ```
 
+## The recorded run on real hardware
+
+- `scripts/live-hw-record.sh [--out DIR] [--aoex aoex]` — on an AO node, read-only: records the raw readings (md arrays, EDAC, InfiniBand ports, drives, GPUs, the helpers' published readings in `/run/ao-read`) and `aoex hlth check --component node` (classes cheap and request) into DIR (default `$AO_DATA/hlth/live-hw/<node>-<time>`), then judges per hardware family — the hardware there and a check that read it — in `summary.md` and `summary.json`. Exit 0 every family the node has was read, 1 one was not (named), 2 the run could not be made. Scenario `live-hw` runs it only with `AO_HLTH_LIVE_HW=1`.
+
 ## The shell forms of the cards
 
 - `scripts/wf/atomic/<command>.sh` — one standalone shell form per card of `specs/run/wf/atomic/` (6 of them): the compiled command as plain shell, for a host without the workflow engine.

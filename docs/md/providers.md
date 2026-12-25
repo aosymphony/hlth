@@ -29,3 +29,4 @@ topic: providers
 - `gitlab` (provider health): scenario `gitlab-live` — GitLab CE 18.5 (Omnibus, some minutes to start), a read_api token of root accepted, a wrong one refused.
 - `katello`: live against a Foreman 5.0.1 + Katello 5.0.1 server ([`orcharhino-health.md`](orcharhino-health.md)).
 - Partial (proven against recorded answers or a stand-in only): `linux` (the drives' SMART / NVMe health, multipath, InfiniBand and md arrays need the hardware), `servicenow` (SaaS).
+- The recorded run on real hardware: `scripts/live-hw-record.sh` on an AO node (read-only: the raw readings beside `aoex hlth check --component node`, a verdict per hardware family in `summary.md`), scenario `live-hw` (only with `AO_HLTH_LIVE_HW=1`, the operator's go; else SKIP); `linux` is live once a reviewed record of every node is kept.

@@ -24,6 +24,7 @@
 //! - [`providers`] — provider health: the providers registered with prvd, by class › subclass › provider
 //! - [`report`] — the transition ledger and the reporting per scope (availability, failures, MTTR)
 //! - [`journey`] — the synthetic login journey (HAProxy → Pomerium → Keycloak → GUI)
+//! - [`journeys`] — declared multi-step journeys: steps, forms, expected text and code, time per hop
 //! - [`estate`] — the estate-wide files: this node's digests against its peers' (drift = warn)
 //! - [`metrics`] — the check states as OpenMetrics series (`/metrics`)
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
@@ -49,6 +50,8 @@ pub mod events;
 pub mod exec;
 pub mod hold;
 pub mod journey;
+/// Declared multi-step journeys: steps, expected text, timing per hop.
+pub mod journeys;
 /// The check states as metrics (OpenMetrics, `/metrics`).
 pub mod metrics;
 pub mod model;

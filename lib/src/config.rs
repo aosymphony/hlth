@@ -471,6 +471,9 @@ impl Default for Maintenance {
 pub struct Journeys {
     #[serde(default)]
     pub login: LoginJourney,
+    /// declared multi-step journeys (crate::journeys): each a check `journey:<name>`
+    #[serde(default)]
+    pub list: Vec<crate::journeys::Journey>,
 }
 
 /// THE LOGIN JOURNEY: a probe account logs in through the public entry
@@ -901,6 +904,13 @@ impl Config {
         for d in &c.dependencies {
             d.check()?;
         }
+        let mut names = std::collections::BTreeSet::new();
+        for j in &c.journeys.list {
+            j.check()?;
+            if !names.insert(j.name.as_str()) || j.name == "login" {
+                return Err(format!("journey {}: the name is taken", j.name));
+            }
+        }
         Ok(c)
     }
 
@@ -1131,6 +1141,8 @@ mod tests {
         assert_eq!(c.formations.len(), 2);
         assert!(!c.journeys.login.enabled, "the journey is off by default");
         assert!(Config::parse("journeys: {login: {enabled: true}}\n").is_err(), "an enabled journey needs its url");
+        assert_eq!(c.journeys.list.len(), 1, "the example declares a journey");
+        assert!(Config::parse("journeys: {list: [{name: a, steps: [{url: 'https://x/'}]}, {name: a, steps: [{url: 'https://y/'}]}]}\n").unwrap_err().contains("taken"));
     }
 
     #[test]

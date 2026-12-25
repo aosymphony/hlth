@@ -41,6 +41,13 @@ probes:
 - {kind: plugin, component: ntp, target: /usr/lib64/nagios/plugins/check_ntp_time, args: ['-H', 'pool.ntp.org'], check: 'plugin:ntp'}
 journeys:
   login: {enabled: false, url: 'https://ao.example.org/', account: probe, password_file: config/hlth/probe.password}
+  # declared journeys: each a check journey:<name> in the class request
+  list:
+  - name: wiki-search
+    limit_s: 20
+    steps:
+    - {name: home, url: 'https://wiki.example.org/', expect: '<title>'}
+    - {name: search, url: '/?search=hlth', expect: 'hlth', limit_ms: 2000}
 # provider health: the providers registered with prvd (the estate's
 # connections) and those declared here; one node probes them
 providers:

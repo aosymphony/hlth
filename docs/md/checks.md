@@ -145,6 +145,14 @@ topic: checks
 - The walk is made in the agent (fndn-http's session: followed redirects, a cookie jar in memory — no `curl` child process, no file): the password is read from its file (0600) for the POST only and goes to the login form's host alone, a redirect continues without it; no object is written.
 - The entry is `https`, or `http` on a loopback address: the journey fails before it asks anything where the password would travel in the clear, and at a redirect that leads from `https` to plain `http`.
 
+## Declared journeys
+
+- `journeys.list` of `hlth.yaml`: each journey a walk of HTTP steps, a check `journey:<name>` in the class request (every 5 min).
+- A step: `method` (GET, POST, HEAD), `url` (absolute, or relative to the page before), `form` (POST), `expect` (text the answer must contain), `status` (the code expected; default any 2xx), `limit_ms` (this hop's time); the journey's `limit_s` (default 30 s), `ca_file`, `secret_file`.
+- The walk shares one cookie jar, follows redirects and is made in the agent (fndn-http's session; no child process, no file).
+- The verdict names the step: no answer, another code, the text missing = fail; a hop slower than its limit = warn; the walk longer than its limit = fail. The value is the walk's time, the detail one line per step (code, ms, URL).
+- `{secret}` in a form value is the content of `secret_file` (relative to `$AO_HOME`, 0600), read for the walk only, never in the check; a journey with a secret goes over https or http to a loopback address — before anything is asked otherwise. A journey without one may read plain http (a status page on the node network).
+
 ## Provider health
 
 - The providers: every connection of the estate (prvd's connection files, shared and each family's own) and the providers `hlth.yaml` declares (`providers.list`), each named `<type>/<name>` ([`configs.md`](configs.md#providers--provider-health)).

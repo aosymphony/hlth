@@ -1,0 +1,52 @@
+# AO workflow — scenario: plugin-checks
+#
+# PLUGIN CHECKS, OFF BY DEFAULT: a plugin directory with a program in the
+# Nagios contract (`check_disk_fake`: "DISK WARNING" exit 1, perfdata
+# '/'=15%) and one outside it. Off (the default) the plugin is a warn check
+# that says so and nothing is started. Switched on (hlth.plugin.enabled,
+# hlth.plugin.dirs in hlth.env) it runs: WARNING, the first datum the
+# value; it sees none of the caller's environment. A program outside the
+# directories is refused (fail) and never started; a relative path is
+# refused at the configuration (HLTH1001E).
+name: plugin-checks
+description: |-
+  Scenario: hlth check — the probe kind plugin: off by default (warn, nothing started), on it runs a Nagios-contract program inside hlth.plugin.dirs (WARNING exit 1, perfdata as the value, a clean environment), a program outside the directories refused (fail, not started), a relative path refused with HLTH1001E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: off-then-on
+  command: >-
+    set -e; mkdir -p "${WORK}/plugins" "${WORK}/elsewhere" "${AO_HOME}/config/hlth";
+    printf '#!/bin/sh\necho "DISK WARNING - 15%% free | /=15%%;20;10"\necho "env: ${AO_HOME:-clean}"\nexit 1\n' > "${WORK}/plugins/check_disk_fake"; chmod 0755 "${WORK}/plugins/check_disk_fake";
+    printf '#!/bin/sh\ntouch "%s/started"\nexit 0\n' "${WORK}" > "${WORK}/elsewhere/check_out"; chmod 0755 "${WORK}/elsewhere/check_out";
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nstanding: {wfen: false, moni: false}\nproviders: {enabled: false}\nprobes:\n- {kind: plugin, component: disk, target: "%s/plugins/check_disk_fake", check: fake}\n' "${WORK}" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class request --output json > "${WORK}/off.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["disk:fake"][0]; assert c["status"]=="warn" and "plugin checks are off" in c["output"], c' "${WORK}/off.json";
+    printf 'AO_HLTH_PLUGIN_ENABLED=true\nAO_HLTH_PLUGIN_DIRS=%s/plugins\n' "${WORK}" > "${AO_HOME}/config/hlth/hlth.env";
+    rc=0; aoex hlth check --class request --output json > "${WORK}/on.json" || rc=$?; test "$rc" -eq 1;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["disk:fake"][0];
+    assert c["status"]=="warn" and c["output"]=="WARNING (exit 1): DISK WARNING - 15% free", c;
+    assert c["observedValue"]==15 and c["observedUnit"]=="%", c;
+    assert "env: clean" in c["detail"], c["detail"]' "${WORK}/on.json"
+- name: refusals
+  depends_on: [off-then-on]
+  command: >-
+    set -e;
+    printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nstanding: {wfen: false, moni: false}\nproviders: {enabled: false}\nprobes:\n- {kind: plugin, component: x, target: "%s/elsewhere/check_out", check: out}\n' "${WORK}" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class request --output json > "${WORK}/out.json" || rc=$?; test "$rc" -eq 2;
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["x:out"][0]; assert c["status"]=="fail" and "not inside the plugin directories" in c["output"], c' "${WORK}/out.json";
+    test ! -e "${WORK}/started";
+    printf 'probes:\n- {kind: plugin, component: x, target: check_out}\n' > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1001E .*absolute path' "${WORK}/e1"
+edges:
+- from: off-then-on
+  to: refusals

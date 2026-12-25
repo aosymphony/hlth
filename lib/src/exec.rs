@@ -38,10 +38,24 @@ impl Output {
 
 /// Run `argv` with stdin from `input` (when given), at most `limit`.
 pub fn run(argv: &[String], input: Option<&[u8]>, limit: Duration) -> Output {
+    run_in(argv, input, limit, None)
+}
+
+/// Run `argv` in a clean environment: only the variables of `env` (a
+/// plugin: PATH and LANG), never the agent's own.
+pub fn run_clean(argv: &[String], env: &[(&str, &str)], limit: Duration) -> Output {
+    run_in(argv, None, limit, Some(env))
+}
+
+fn run_in(argv: &[String], input: Option<&[u8]>, limit: Duration, env: Option<&[(&str, &str)]>) -> Output {
     let Some((bin, args)) = argv.split_first() else {
         return Output { error: Some("no command".into()), ..Default::default() };
     };
-    let child = Command::new(bin)
+    let mut cmd = Command::new(bin);
+    if let Some(env) = env {
+        cmd.env_clear().envs(env.iter().copied()).current_dir("/");
+    }
+    let child = cmd
         .args(args)
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -178,6 +192,9 @@ mod tests {
         assert!(!none.ok() && none.error.is_some());
         let stdin = run(&argv(&["cat"]), Some(b"fed"), Duration::from_secs(5));
         assert_eq!(stdin.stdout, "fed");
+        // a clean run: only the variables given, `/` its directory
+        let clean = run_clean(&argv(&["/bin/sh", "-c", "echo \"${HOME:-none} ${LANG} $(pwd)\""]), &[("LANG", "C"), ("PATH", "/usr/bin:/bin")], Duration::from_secs(5));
+        assert_eq!(clean.stdout.trim(), "none C /");
     }
 
     #[test]

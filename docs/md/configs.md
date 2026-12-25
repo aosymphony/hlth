@@ -34,7 +34,7 @@ topic: configs
 | `estate` | the estate-wide files compared with the peers (`enabled`, default on; `inventory`: default the installed ao family's `specs/install/estate-sync.yaml`; `plane`: the estate store, default `$AO_DATA/cephfs/estate`) — a drift is a warn ([checks](checks.md)) |
 | `backups` | each store's backup directory and schedule |
 | `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable — `<VAR>=value`, or `<VAR>_ref=safe://…` (what `aoex safe move secrets` writes) read through safe's resolver for the probe only; both, or a reference that cannot be read, fail the probe with the why |
-| `probes` | plain probes: `port`, `unit`, `request` (`expect`: text the body must contain), `icmp` (a host), `dns` (a name; `server`, `record`, `expect`, `dnssec`), `grpc` (`host:port`; `service`, `tls`, `helper`) — [checks](checks.md#the-probe-kinds); `remote: true` runs them against every peer (`{node}` in the target) |
+| `probes` | plain probes: `port`, `unit`, `request` (`expect`: text the body must contain), `icmp` (a host), `dns` (a name; `server`, `record`, `expect`, `dnssec`), `grpc` (`host:port`; `service`, `tls`, `helper`), `plugin` (the program's absolute path; `args` — off by default, setting `hlth.plugin.enabled`) — [checks](checks.md#the-probe-kinds); `remote: true` runs them against every peer (`{node}` in the target) |
 | `journeys.login` | the login journey (off by default): `url`, `account` (default `probe`), `password_file` (default `config/hlth/probe.password`) |
 | `providers` | provider health (on by default; nothing registered = nothing reported) — see below |
 | `downtimes` | scheduled downtimes: `id`, `checks` (glob over `<component>:<check>`, default `*`), `node`, `from`, `to`, `every` (once · daily · weekly), `until`, `comment` — [checks](checks.md#scheduled-downtimes) |
@@ -63,13 +63,15 @@ topic: configs
 - The defaults are the check catalogue's ([`checks.md`](checks.md#the-check-catalogue)); a fail level looser than its warn level is refused (HLTH1002E).
 - A change applies at the next command and after a restart of `ao-hlth.service`.
 - `$AO_DATA/hlth/disk-health.json` is the drives' baseline (media errors and reallocated sectors per serial number, recorded at a drive's first reading, never raised by a run): deleting a drive's entry acknowledges a growth — the next run records the drive anew.
-- Three settings are not thresholds:
+- Five settings are not thresholds:
 
 | Setting | Default | What it does |
 |---|---|---|
 | `hlth.node.failed-units.ignore` (`AO_HLTH_NODE_FAILED_UNITS_IGNORE`) | `none` | failed units that are not AO's concern, separated by commas or blanks, `*` `?` glob: no check `failed-unit:<unit>`, only named in `failed-units`; `none` = every failed unit reported |
 | `hlth.net.ignore-ports` (`AO_HLTH_NET_IGNORE_PORTS`) | `none` (empty by default) | physical network ports, separated by commas or blanks, that are never judged for carrier or errors: a passing check `net-errors:<port>` says so; a down port that is not configured needs no entry |
 | `hlth.tls.ca-bundle` (`AO_HLTH_TLS_CA_BUNDLE`) | empty | the estate's CA certificates (one PEM file, absolute path), trusted by every certificate check, provider tls check and provider login call beside the system's store and the entry's `ca_file` |
+| `hlth.plugin.enabled` (`AO_HLTH_PLUGIN_ENABLED`) | `false` | plugin checks run at all; off, a configured plugin is a warn check and nothing is started |
+| `hlth.plugin.dirs` (`AO_HLTH_PLUGIN_DIRS`) | `/usr/local/libexec/ao-hlth-plugins /usr/lib64/nagios/plugins /usr/lib/nagios/plugins` | the directories a plugin program must lie in (absolute, resolved: no link out) |
 
 - The ignore list and the allow-list differ: an accepted unit stays visible with its reason, owner and review date; an ignored one is dropped. The shipped allow-list already accepts `pmlogger_farm.service` and `yggdrasil.service`.
 

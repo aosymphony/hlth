@@ -20,7 +20,9 @@
 //! paths — `/health` in the health family's model (the peers read it),
 //! `/health/merged`, `/health/check`, `/health/model`, `/health/report` —
 //! are the listener's extra paths ([`respond`]); `/metrics` answers the
-//! check states in the OpenMetrics text format ([`crate::metrics`]).
+//! check states in the OpenMetrics text format ([`crate::metrics`]);
+//! `/status` and `/status.json` the status page when it is switched on
+//! ([`crate::statuspage`]).
 
 use std::collections::BTreeMap;
 use std::net::TcpListener;
@@ -89,6 +91,9 @@ pub struct State {
     /// the transition ledger's file (the reports; not kept)
     #[serde(skip)]
     pub ledger: Option<PathBuf>,
+    /// the status page's configuration (hlth.yaml; not kept)
+    #[serde(skip)]
+    pub status_page: crate::statuspage::StatusPageCfg,
 }
 
 impl State {
@@ -363,6 +368,7 @@ impl Agent {
         st.model = Some(crate::model::derive_installed(&cfg, &roots.home));
         st.registry = Some(crate::providers::registry(&cfg.providers, &roots.home));
         st.ledger = Some(roots.ledger_file());
+        st.status_page = cfg.status_page.clone();
         if let Err(e) = crate::report::compact(&roots.ledger_file(), crate::report::KEEP_DAYS, Utc::now()) {
             eprintln!("hlth: the ledger was not compacted — {e}");
         }
@@ -689,6 +695,14 @@ pub fn respond(path: &str, st: &State, _t: &Thresholds, release: &str, now: Date
     }
 }
 
+/// THE STATUS PAGE of the state: the roll-up of AO health in the merged view.
+pub fn status_page(st: &State, now: DateTime<Utc>) -> crate::statuspage::Page {
+    let a = st.merged();
+    let ao = crate::providers::of_scope(&a.checks, crate::providers::Scope::Ao);
+    let r = crate::model::rollup(&st.model.clone().unwrap_or_default(), &ao);
+    crate::statuspage::page(&st.status_page, &r, &ao, now)
+}
+
 /// A query parameter's value (`?scope=ao&period=7d`), percent-decoding left out (the words are plain).
 pub fn query(path: &str, name: &str) -> Option<String> {
     let q = path.split_once('?')?.1;
@@ -752,6 +766,19 @@ fn extra(state: Arc<Mutex<State>>, registry: Arc<fndn_health::Registry>, t: Thre
                 let st = state.lock().unwrap();
                 let a = if query(path, "view").as_deref() == Some("merged") { st.merged() } else { st.answer() };
                 Some(Own { code: 200, content_type: crate::metrics::CONTENT_TYPE.into(), body: crate::metrics::render(&a) })
+            }
+            // THE STATUS PAGE (off by default): AO health's offers, no internal names
+            "/status" | "/status.json" => {
+                let st = state.lock().unwrap();
+                if !st.status_page.enabled {
+                    return Some(Own { code: 404, content_type: "text/plain; charset=utf-8".into(), body: "the status page is off (status_page.enabled in hlth.yaml)\n".into() });
+                }
+                let p = status_page(&st, Utc::now());
+                Some(if path.starts_with("/status.json") {
+                    Own { code: 200, content_type: "application/json".into(), body: serde_json::to_string_pretty(&p).unwrap_or_default() }
+                } else {
+                    Own { code: 200, content_type: "text/html; charset=utf-8".into(), body: crate::statuspage::html(&p) }
+                })
             }
             "/healthz" => {
                 let r = registry.render(fndn_health::Level::Live);
@@ -964,6 +991,31 @@ mod tests {
         let n = a.pass(Cost::Cheap);
         assert_eq!(n.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), ["hlth: ao01 app:port is fail"]);
         assert!(a.state.lock().unwrap().checks["app:port"].1.unreachable.is_none());
+    }
+
+    #[test]
+    fn the_status_page_is_off_until_switched_on() {
+        let now = Utc::now();
+        let mut st = State { node: "ao01".into(), tick: Some(now), ..Default::default() };
+        st.model = Some(crate::model::derive(&Config::default(), &[], None, None, &[]));
+        st.checks.insert("node:disk:/".into(), (Cost::Cheap, Check::new("node", "disk:/", Status::Fail, "disk", "/").output("5 % free on ao01")));
+        let ps = Arc::new(Mutex::new(st));
+        let serve = |ps: Arc<Mutex<State>>| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap().to_string();
+            std::thread::spawn(move || serve_http(l, ps, Thresholds::default(), "test".into()));
+            addr
+        };
+        let addr = serve(ps.clone());
+        assert_eq!(exec::get(&format!("http://{addr}/status"), Duration::from_secs(5), None).code, Some(404), "off by default");
+        ps.lock().unwrap().status_page = crate::statuspage::StatusPageCfg { enabled: true, title: "AO status".into() };
+        let h = exec::get(&format!("http://{addr}/status"), Duration::from_secs(5), None);
+        assert_eq!(h.code, Some(200));
+        assert!(h.body.contains("<title>AO status</title>") && h.body.contains("outage"), "{}", h.body);
+        assert!(!h.body.contains("ao01") && !h.body.contains("disk:/"), "no internal names: {}", h.body);
+        let j = exec::get(&format!("http://{addr}/status.json"), Duration::from_secs(5), None);
+        let v: serde_json::Value = serde_json::from_str(&j.body).unwrap();
+        assert_eq!(v["state"], "outage");
     }
 
     #[test]

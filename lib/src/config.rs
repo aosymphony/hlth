@@ -446,6 +446,9 @@ pub struct Config {
     /// declared dependencies (crate::deps): a child of a failing parent is unreachable, its alert held
     #[serde(default)]
     pub dependencies: Vec<crate::deps::Dependency>,
+    /// the read-only status page (crate::statuspage): off by default
+    #[serde(default)]
+    pub status_page: crate::statuspage::StatusPageCfg,
 }
 
 /// moni's maintenance windows as downtimes of hlth (crate::downtime).

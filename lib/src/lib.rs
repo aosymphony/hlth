@@ -27,6 +27,7 @@
 //! - [`journeys`] — declared multi-step journeys: steps, forms, expected text and code, time per hop
 //! - [`estate`] — the estate-wide files: this node's digests against its peers' (drift = warn)
 //! - [`metrics`] — the check states as OpenMetrics series (`/metrics`)
+//! - [`statuspage`] — the read-only status page (`/status`): offers by title, no internal names, off by default
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
 pub mod adapters;
@@ -64,6 +65,8 @@ pub mod reading;
 pub mod providers;
 pub mod report;
 pub mod standing;
+/// The read-only status page: offers by title, no internal names, off by default.
+pub mod statuspage;
 pub mod status;
 #[cfg(test)]
 mod prim_accounts_diff;

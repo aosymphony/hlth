@@ -3,8 +3,8 @@
 # SCHEDULED DOWNTIMES: an estate with one plain probe on a port nobody
 # listens on. Without a downtime `check` fails (exit 2). A downtime of
 # hlth.yaml covering `svc:*` now: the check is shown "in downtime patch
-# (hlth)", not counted — the answer passes (exit 0) and the text lists it
-# under "in downtime". The same from moni's maintenance file (a window with
+# (hlth)", not counted — the answer passes (exit 0) and the text marks it
+# "(in downtime)". The same from moni's maintenance file (a window with
 # the prefix `node:n1`): covered, source moni. A window that ended covers
 # nothing; a window that ends before it starts is refused (HLTH1001E).
 name: downtime
@@ -32,7 +32,7 @@ tasks:
     rc=0; aoex hlth check --class cheap > /dev/null || rc=$?; test "$rc" -eq 2;
     printf '%s\ndowntimes:\n- {id: patch, checks: "svc:*", from: "%s", to: "%s", comment: kernel}\n' "$base" "$from" "$to" > "${AO_HOME}/config/hlth/hlth.yaml";
     aoex hlth check --class cheap > "${WORK}/own.txt";
-    grep -q 'in downtime (planned, not counted, not alerted)' "${WORK}/own.txt"; grep -q 'in downtime patch (hlth) until' "${WORK}/own.txt";
+    grep -q '^hlth@n1 pass' "${WORK}/own.txt"; grep -q 'fail down (in downtime)  in downtime patch (hlth) until .*: kernel' "${WORK}/own.txt";
     aoex hlth check --class cheap --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); c=v["checks"]["svc:down"][0];
     assert v["status"]=="pass" and c["status"]=="fail" and c["downtime"]["id"]=="patch" and c["downtime"]["source"]=="hlth", v'
 - name: moni-window-and-negatives

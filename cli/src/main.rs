@@ -959,6 +959,17 @@ mod tests {
         assert!(t.contains("offer platform (AO platform) warn"), "{t}");
         assert!(t.contains("service ceph [worst] warn\n      node ao01 warn\n        warn ceph:quorum"), "{t}");
         assert!(t.contains("accepted (known, not counted)"), "{t}");
+        assert!(!t.contains("in downtime (planned"), "no downtime, no such list: {t}");
+    }
+
+    #[test]
+    fn status_model_tree_lists_what_is_in_downtime() {
+        let mut c = Check::new("svc", "down", Status::Fail, "port", "127.0.0.1:9").output("refused").about("ao01");
+        c.downtime = Some(serde_json::from_value(json!({"id": "patch", "source": "hlth", "comment": "kernel"})).unwrap());
+        let a = Answer::of("hlth@estate", chrono::Utc::now(), vec![c]);
+        let t = model_tree(&model::rollup(&m(), &a.checks), &a);
+        assert!(t.contains("\n  in downtime (planned, not counted, not alerted)\n    fail "), "{t}");
+        assert!(t.contains("in downtime patch (hlth)"), "{t}");
     }
 
     #[test]

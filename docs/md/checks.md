@@ -112,6 +112,14 @@ topic: checks
 
 - The allow-list ([`configs.md`](configs.md#allowyaml--known-and-accepted)): a covered check is shown with its reason, owner and review date and not counted; an expired entry is a finding of its own.
 
+## Scheduled downtimes
+
+- Planned work: a check a downtime covers is shown "in downtime <id> (<source>) until <end>: <comment>", not counted in the roll-up, raises no alert, and its time is left out of the availability.
+- The windows: `downtimes:` of `hlth.yaml` (`id`, `checks` a glob over `<component>:<check>`, `node` the node the check is about, `from`, `to` (RFC 3339, `to` exclusive), `every` once · daily · weekly, `until`, `comment`), and moni's maintenance windows (`$AO_HOME/config/moni/maintenance.yaml`, kept by `aoex moni create|delete maintenance-window`) whose `asset_prefix` is `hlth:<glob>` (`hlth:<node>/<glob>` for one node) or `node:<name>` (every check about that node); `maintenance: {moni: false}` stops reading moni's.
+- A check that goes into a downtime while it warns or fails resolves its open alert; the ledger line says so (`suppressed`): the failure is ended, but it is no recovery (no MTTR).
+- A check that comes out of its downtime still warning or failing is raised then, like a first observation.
+- `aoex hlth check` marks the checks a window covers now; the admission document is not changed by a downtime (an unfit node takes no new work, planned or not).
+
 ## The roll-up model
 
 - check → component → service → offer → estate; rules, not averages; the deciding check is named at every level.
@@ -177,7 +185,7 @@ topic: checks
 ## Reporting: the ledger
 
 - The agent appends every published change of a check to `$AO_DATA/hlth/ledger.jsonl`: `{at, scope, key, group, from, to}` — `group` the AO service (`ceph`, `family:moni`) or the provider class (`itsm`, `database`); a first observation that passes is not written. Lines older than 400 days go at the agent's start.
-- `aoex hlth report` and `/health/report?scope=&period=` read it: per scope and per group the availability (the share of the period without a fail — a warn is degraded but serving), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures) and the downtime; then the failures, newest first.
+- `aoex hlth report` and `/health/report?scope=&period=` read it: per scope and per group the availability (the share of the period without a fail — a warn is degraded but serving, a scheduled downtime is not counted), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures) and the downtime; then the failures, newest first.
 - Each agent keeps the ledger of what it published; the node that probes the providers holds provider health's.
 
 ## Metrics export

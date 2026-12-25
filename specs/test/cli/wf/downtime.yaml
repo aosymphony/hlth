@@ -1,0 +1,55 @@
+# AO workflow — scenario: downtime
+#
+# SCHEDULED DOWNTIMES: an estate with one plain probe on a port nobody
+# listens on. Without a downtime `check` fails (exit 2). A downtime of
+# hlth.yaml covering `svc:*` now: the check is shown "in downtime patch
+# (hlth)", not counted — the answer passes (exit 0) and the text lists it
+# under "in downtime". The same from moni's maintenance file (a window with
+# the prefix `node:n1`): covered, source moni. A window that ended covers
+# nothing; a window that ends before it starts is refused (HLTH1001E).
+name: downtime
+description: |-
+  Scenario: hlth check — a scheduled downtime (hlth.yaml downtimes, moni's maintenance window node:<n>) shows a failing check "in downtime", not counted (exit 0); an ended window covers nothing (exit 2); a window ending before it starts refused with HLTH1001E (exit 3).
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+audience: quick
+tasks:
+- name: covered-not-counted
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth" "${AO_HOME}/config/moni";
+    dead=$(aoex util acquire port);
+    from=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ); to=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ); old=$(date -u -d '-2 hour' +%Y-%m-%dT%H:%M:%SZ);
+    base=$(printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$dead");
+    printf '%s\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check --class cheap > /dev/null || rc=$?; test "$rc" -eq 2;
+    printf '%s\ndowntimes:\n- {id: patch, checks: "svc:*", from: "%s", to: "%s", comment: kernel}\n' "$base" "$from" "$to" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth check --class cheap > "${WORK}/own.txt";
+    grep -q 'in downtime (planned, not counted, not alerted)' "${WORK}/own.txt"; grep -q 'in downtime patch (hlth) until' "${WORK}/own.txt";
+    aoex hlth check --class cheap --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); c=v["checks"]["svc:down"][0];
+    assert v["status"]=="pass" and c["status"]=="fail" and c["downtime"]["id"]=="patch" and c["downtime"]["source"]=="hlth", v'
+- name: moni-window-and-negatives
+  depends_on: [covered-not-counted]
+  command: >-
+    set -e;
+    dead=$(aoex util acquire port);
+    from=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ); to=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ); old=$(date -u -d '-2 hour' +%Y-%m-%dT%H:%M:%SZ);
+    base=$(printf 'node: n1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\n' "$dead");
+    printf '%s\n' "$base" > "${AO_HOME}/config/hlth/hlth.yaml";
+    printf -- '- {id: mw-1, asset_prefix: "node:n1", from: "%s", to: "%s", comment: reboot}\n' "$from" "$to" > "${AO_HOME}/config/moni/maintenance.yaml";
+    aoex hlth check --class cheap --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); c=v["checks"]["svc:down"][0];
+    assert v["status"]=="pass" and c["downtime"]["source"]=="moni" and c["downtime"]["id"]=="mw-1", v';
+    printf -- '- {id: mw-1, asset_prefix: "node:n1", from: "%s", to: "%s"}\n' "$old" "$from" > "${AO_HOME}/config/moni/maintenance.yaml";
+    rc=0; aoex hlth check --class cheap > /dev/null || rc=$?; test "$rc" -eq 2;
+    printf '%s\ndowntimes:\n- {id: wrong, from: "%s", to: "%s"}\n' "$base" "$to" "$from" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth check 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^HLTH1001E .*not after' "${WORK}/e1"
+edges:
+- from: covered-not-counted
+  to: moni-window-and-negatives

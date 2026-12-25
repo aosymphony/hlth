@@ -40,6 +40,10 @@ pub struct Transition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Status>,
     pub to: Status,
+    /// from here the check is not counted — it entered a downtime, or its
+    /// parent failed (`to` is pass): a failure it ends is no recovery
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suppressed: bool,
 }
 
 /// Append lines (one write per call; the directory made).
@@ -114,6 +118,9 @@ pub struct Failure {
     pub recovered: Option<DateTime<Utc>>,
     /// seconds (to the recovery, else to the period's end)
     pub seconds: i64,
+    /// ended by a downtime or a failing parent, not by a recovery (no MTTR)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suppressed: bool,
 }
 
 /// One group's (or the scope's) figures.
@@ -192,15 +199,19 @@ pub fn report(ledger: &[Transition], scope: Scope, from: DateTime<Utc>, to: Date
             group = t.group.clone();
             if t.to == Status::Fail && status != Status::Fail {
                 down_since = Some(t.at);
-                failures.push(Failure { key: key.to_string(), group: group.clone(), at: t.at, recovered: None, seconds: 0 });
+                failures.push(Failure { key: key.to_string(), group: group.clone(), at: t.at, recovered: None, seconds: 0, suppressed: false });
                 open = Some(failures.len() - 1);
             } else if t.to != Status::Fail && status == Status::Fail {
                 if let Some(s) = down_since.take() {
                     spans.entry(group.clone()).or_default().push((s, t.at));
                 }
                 if let Some(i) = open.take() {
-                    failures[i].recovered = Some(t.at);
                     failures[i].seconds = (t.at - failures[i].at).num_seconds();
+                    if t.suppressed {
+                        failures[i].suppressed = true;
+                    } else {
+                        failures[i].recovered = Some(t.at);
+                    }
                 }
             }
             status = t.to;
@@ -273,7 +284,7 @@ mod tests {
         DateTime::parse_from_rfc3339("2026-11-01T00:00:00Z").unwrap().with_timezone(&Utc) + Duration::hours(h)
     }
     fn tr(h: i64, scope: Scope, key: &str, group: &str, from: Option<Status>, to: Status) -> Transition {
-        Transition { at: at(h), scope, key: key.into(), group: group.into(), from, to }
+        Transition { at: at(h), scope, key: key.into(), group: group.into(), from, to, suppressed: false }
     }
 
     #[test]
@@ -306,6 +317,24 @@ mod tests {
         let none = report(&[], Scope::Ao, at(0), at(24));
         assert_eq!((none.total.availability_pct, none.total.failures), (100.0, 0));
         assert!(text(&none).contains("no failure in the period"));
+    }
+
+    #[test]
+    fn a_downtime_ends_the_down_time_but_is_no_recovery() {
+        use Status::*;
+        let mut into = tr(3, Scope::Ao, "a", "g", Some(Fail), Pass);
+        into.suppressed = true;
+        let l = vec![tr(1, Scope::Ao, "a", "g", Some(Pass), Fail), into, tr(6, Scope::Ao, "a", "g", Some(Pass), Fail), tr(7, Scope::Ao, "a", "g", Some(Fail), Pass)];
+        let r = report(&l, Scope::Ao, at(0), at(10));
+        assert_eq!(r.total.down_s, 3 * 3600, "1→3 and 6→7: the downtime 3→6 is not counted");
+        assert_eq!(r.total.failures, 2);
+        assert_eq!(r.total.mttr_s, Some(3600.0), "the failure the downtime ended is no recovery");
+        let ended = r.failures.iter().find(|f| f.at == at(1)).unwrap();
+        assert!(ended.suppressed && ended.recovered.is_none() && ended.seconds == 7200, "{ended:?}");
+        // the ledger line reads back with its flag, an old line without it reads as unflagged
+        let line = serde_json::to_string(&l[1]).unwrap();
+        assert!(line.contains("\"suppressed\":true"));
+        assert!(!serde_json::to_string(&l[0]).unwrap().contains("suppressed"));
     }
 
     #[test]

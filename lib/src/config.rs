@@ -403,6 +403,30 @@ pub struct Config {
     /// the node's PKCS#11 token (crate::hsm): absent = no check
     #[serde(default)]
     pub hsm: Option<crate::hsm::HsmCfg>,
+    /// scheduled downtimes (crate::downtime): the checks covered are shown, not counted, not alerted
+    #[serde(default)]
+    pub downtimes: Vec<crate::downtime::Window>,
+    /// where else downtimes come from
+    #[serde(default)]
+    pub maintenance: Maintenance,
+}
+
+/// moni's maintenance windows as downtimes of hlth (crate::downtime).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Maintenance {
+    /// read moni's maintenance windows (`hlth:<glob>`, `node:<name>` prefixes); default on
+    #[serde(default = "yes")]
+    pub moni: bool,
+    /// the file (default: moni's, `$AO_HOME/config/moni/maintenance.yaml`)
+    #[serde(default)]
+    pub file: String,
+}
+
+impl Default for Maintenance {
+    fn default() -> Self {
+        Maintenance { moni: true, file: String::new() }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -828,6 +852,9 @@ impl Config {
             }
         }
         c.providers.check()?;
+        for d in &c.downtimes {
+            d.check()?;
+        }
         Ok(c)
     }
 
@@ -980,6 +1007,11 @@ mod tests {
         assert_eq!(n.probes.iter().map(PlainProbe::cost).collect::<Vec<_>>(), [Cost::Cheap, Cost::Cheap, Cost::Request]);
         assert!(Config::parse("probes: [{kind: dns, component: d, target: x, record: BOGUS}]\n").unwrap_err().contains("BOGUS"));
         assert!(Config::parse("formations: [{name: ''}]\n").is_err());
+        // downtimes: declared, refused when they end before they start
+        let d = Config::parse("downtimes: [{id: patch, checks: 'node:*', node: ao01, from: '2026-12-20T22:00:00Z', to: '2026-12-21T00:00:00Z', every: weekly}]\n").unwrap();
+        assert_eq!(d.downtimes.len(), 1);
+        assert!(d.maintenance.moni, "moni's windows are read by default");
+        assert!(Config::parse("downtimes: [{id: x, from: '2026-12-21T00:00:00Z', to: '2026-12-20T00:00:00Z'}]\n").unwrap_err().contains("not after"));
         assert!(Config::parse("tokens: [{name: c, url: u, env_file: e, token_var: T, auth: magic}]\n").is_err());
         assert_eq!(Config::load(Path::new("/nonexistent/hlth.yaml")).unwrap(), Config::default());
     }

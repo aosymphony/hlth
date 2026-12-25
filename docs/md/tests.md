@@ -17,14 +17,14 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 23 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 212 |
+| unit tests | `#[test]` in the crates' `src/` | 213 |
 | integration tests | `#[test]` in the crates' `tests/` | 6 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `aoex-hlth` | 11 | 0 | 0 |
+| `aoex-hlth` | 12 | 0 | 0 |
 | `hlth-lib` | 201 | 6 | 0 |
 
 ## 2. The commands and their tests
@@ -110,11 +110,11 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `status` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 | `status` | unit | `aoex-hlth` `status_tree_shows_estate_node_component_check` | test | status tree shows estate node component check |
 | `status` | unit | `aoex-hlth` `status_model_tree_walks_offer_service_node` | test | status model tree walks offer service node |
+| `status` | unit | `aoex-hlth` `status_model_tree_lists_what_is_in_downtime` | test | status model tree lists what is in downtime |
 | `status` | unit | `aoex-hlth` `exit_codes_follow_the_status` | test | exit codes follow the status |
 | `status` | unit | `aoex-hlth` `status_per_scope_shows_its_own_tree` | test | status per scope shows its own tree |
 | `status` | unit | `aoex-hlth` `the_former_forms_run_with_a_warning_until_their_release` | test | the former forms run with a warning until their release |
-| `status` | unit | `hlth-lib` `the_http_answers` | test | the http answers |
-| `status` | unit | 19 more in `hlth-lib` | test | |
+| `status` | unit | 20 more in `hlth-lib` | test | |
 | `status` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `status` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `status` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |

@@ -73,6 +73,10 @@ pub struct Check {
     /// the failing parent it is unreachable through (crate::deps): shown, not counted, its alert held
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreachable: Option<String>,
+    /// the probe itself saw that the status stands (a unit not active for the
+    /// better part of a minute): published at once, not held for a second run
+    #[serde(skip)]
+    pub stands: bool,
 }
 
 impl Check {
@@ -94,6 +98,7 @@ impl Check {
             detail: String::new(),
             downtime: None,
             unreachable: None,
+            stands: false,
         }
     }
     pub fn value(mut self, v: impl Into<Value>, unit: &str) -> Self {

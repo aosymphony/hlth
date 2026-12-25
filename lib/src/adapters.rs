@@ -961,6 +961,81 @@ pub fn accounts_in_step_of(v: &Value) -> Check {
     }
 }
 
+/// How long an engine's unit may be on its way (a restart) before that is a
+/// failure. With the cheap interval of 60 s a unit that went down is told
+/// after less than two minutes: at most one look finds it younger.
+const UNIT_GRACE: Duration = Duration::from_secs(45);
+
+/// THE ENGINES' UNITS ON THIS NODE. `systemctl --failed` does not name a
+/// unit that systemd wants to start again and cannot (`activating
+/// (auto-restart-queued)`: its processes gone, its cgroup frozen — ao01,
+/// 2026-12-25, four hours) nor one that is only stopped; and what runs under
+/// an engine (moni's standing watch) says nothing when the engine is down.
+/// This agent is a unit of its own.
+pub fn engine_units(units: &[String], t: &Thresholds) -> Vec<Check> {
+    if units.is_empty() {
+        return Vec::new();
+    }
+    let mut argv = vec!["systemctl", "show", "--no-pager", "-p", "Id,LoadState,UnitFileState,ActiveState,SubState,Result,ConditionResult,FreezerState,NRestarts,StateChangeTimestampMonotonic"];
+    argv.extend(units.iter().map(String::as_str));
+    let o = exec::run(&exec::argv(&argv), None, limit(t));
+    // no systemd here: `failed-units` says so
+    if !o.ok() {
+        return Vec::new();
+    }
+    let up = std::fs::read_to_string("/proc/uptime").ok().and_then(|u| u.split_whitespace().next()?.parse::<f64>().ok()).unwrap_or(f64::MAX);
+    engine_unit_checks(&o.stdout, up, t)
+}
+
+/// `systemctl show` of the engines' units (one block each) at the uptime
+/// `up`: a unit that is enabled has to be active.
+pub fn engine_unit_checks(show: &str, up: f64, t: &Thresholds) -> Vec<Check> {
+    let mut out = Vec::new();
+    for block in show.split("\n\n") {
+        let get = |k: &str| block.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().trim();
+        let (id, active, sub) = (get("Id"), get("ActiveState"), get("SubState"));
+        // not installed, or not meant to run (disabled, masked)
+        if id.is_empty() || get("LoadState") == "not-found" || !get("UnitFileState").starts_with("enabled") {
+            continue;
+        }
+        let check = |s: Status| Check::new("engines", &format!("unit:{id}"), s, "unit", id).detail(block.trim());
+        // its own start condition said no (ao-wlen-sched in the tiny mode)
+        if active == "inactive" && (get("ConditionResult") == "no" || get("Result") == "exec-condition") {
+            out.push(check(Status::Pass).output(format!("{id}: not started by its own start condition")));
+            continue;
+        }
+        let frozen = get("FreezerState").starts_with("fr");
+        let age = (up - get("StateChangeTimestampMonotonic").parse::<f64>().unwrap_or(0.0) / 1e6).max(0.0);
+        let restarts: u64 = get("NRestarts").parse().unwrap_or(0);
+        let way_out = if frozen { " — its cgroup is frozen: `systemctl thaw` it; systemd 257 starts no unit whose processes were killed while frozen, then only a restart of the node does" } else { "" };
+        let c = if matches!(active, "active" | "reloading") {
+            if frozen {
+                // a backup's write pause is seconds long: held like any other check
+                check(Status::Fail).output(format!("{id}: active, but frozen{way_out}"))
+            } else {
+                let s = if age < 300.0 { crate::status::unit(active, sub, restarts, t.unit_restart_warn) } else { Status::Pass };
+                check(s).output(format!("{id}: {active} ({sub}), {restarts} restart(s)"))
+            }
+        } else if age < UNIT_GRACE.as_secs_f64() {
+            check(Status::Pass).output(format!("{id}: {active} ({sub}) for {age:.0} s — a restart"))
+        } else {
+            let mut c = check(Status::Fail).output(format!("{id}: not active — {active} ({sub}) for {}{way_out}", said_age(age)));
+            c.stands = true;
+            c
+        };
+        out.push(c);
+    }
+    out
+}
+
+fn said_age(secs: f64) -> String {
+    match secs as u64 {
+        s @ 0..=119 => format!("{s} s"),
+        s @ 120..=7199 => format!("{} min", s / 60),
+        s => format!("{} h", s / 3600),
+    }
+}
+
 /// The engines' health answers (wfen, wlen).
 pub fn engines(g: &config::Gui, t: &Thresholds) -> Vec<Check> {
     g.urls
@@ -1501,5 +1576,62 @@ mod mounts_differential {
         ]);
         let arrays: Vec<MdArray> = ["mapper/rhel-home", "mapper/rhel-root"].iter().map(|n| MdArray { name: n.to_string(), ..Default::default() }).collect();
         assert_divergences("mounts", "op/hlth lib adapters.rs md_mounts", &lines, |l| legacy_md_mounts(l, &arrays), |l| md_mounts(l, &arrays), &[]);
+    }
+
+    const DOWN: &str = "Id=ao-wfen.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=activating\nSubState=auto-restart-queued\nResult=success\nConditionResult=yes\nFreezerState=frozen\nNRestarts=0\nStateChangeTimestampMonotonic=1889848161198\n";
+
+    /// AO01, 2026-12-25: both engines killed by their watchdog in a backup's
+    /// pause, their cgroups left frozen — `activating (auto-restart-queued)`
+    /// for four hours, no failed unit, no alert.
+    #[test]
+    fn an_engine_unit_that_is_not_active_fails() {
+        let t = Thresholds::default();
+        let show = format!(
+            "{DOWN}\n{}\n{}\n{}\n{}",
+            "Id=ao-wlen.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=active\nSubState=running\nResult=success\nConditionResult=yes\nFreezerState=running\nNRestarts=0\nStateChangeTimestampMonotonic=1867770865603\n",
+            "Id=ao-wlen-sched.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=inactive\nSubState=dead\nResult=exec-condition\nConditionResult=yes\nFreezerState=running\nNRestarts=0\nStateChangeTimestampMonotonic=1\n",
+            "Id=ao-x.service\nLoadState=not-found\nUnitFileState=\nActiveState=inactive\nSubState=dead\n",
+            "Id=ao-y.service\nLoadState=loaded\nUnitFileState=disabled\nActiveState=inactive\nSubState=dead\n",
+        );
+        let c = engine_unit_checks(&show, 1_904_851.79, &t);
+        let got: Vec<(&str, Status, bool)> = c.iter().map(|c| (c.check.as_str(), c.status, c.stands)).collect();
+        assert_eq!(got, [("unit:ao-wfen.service", Status::Fail, true), ("unit:ao-wlen.service", Status::Pass, false), ("unit:ao-wlen-sched.service", Status::Pass, false)]);
+        assert_eq!(c[0].component, "engines");
+        assert!(c[0].output.contains("activating (auto-restart-queued) for 4 h") && c[0].output.contains("frozen"), "{}", c[0].output);
+        // stopped, failed: the same; active but frozen: held like any other
+        for (a, s) in [("inactive", "dead"), ("failed", "failed"), ("deactivating", "stop-sigterm")] {
+            let show = DOWN.replace("activating", a).replace("auto-restart-queued", s).replace("=frozen", "=running");
+            assert_eq!(engine_unit_checks(&show, 1_904_851.0, &t)[0].status, Status::Fail, "{a}");
+        }
+        let c = &engine_unit_checks(&DOWN.replace("activating", "active").replace("auto-restart-queued", "running"), 1_904_851.0, &t)[0];
+        assert_eq!((c.status, c.stands), (Status::Fail, false));
+    }
+
+    /// CRITICAL WITHIN TWO MINUTES, whenever between two looks the engine
+    /// goes down; a restart of half a minute is told nobody.
+    #[test]
+    fn an_engine_that_goes_down_is_published_within_two_minutes() {
+        let t = Thresholds::default();
+        let every = t.interval_cheap_s;
+        let looks = |down_at: u64, back_at: u64| -> Option<u64> {
+            let mut held = None;
+            for look in (0..=10 * every).step_by(every as usize) {
+                let show = if look >= down_at && look < back_at { DOWN.replace("1889848161198", &(down_at * 1_000_000).to_string()) } else { DOWN.replace("activating", "active").replace("auto-restart-queued", "running").replace("=frozen", "=running") };
+                let c = &engine_unit_checks(&show, look as f64, &t)[0];
+                let need = if c.stands { 1 } else { t.hold_fail };
+                if let Some(ch) = crate::hold::step(&mut held, c.status, chrono::Utc::now(), need, t.hold_recover) {
+                    if ch.to == Status::Fail {
+                        return Some(look);
+                    }
+                }
+            }
+            None
+        };
+        for down_at in 1..=2 * every {
+            let told = looks(down_at, u64::MAX).expect("told");
+            assert!(told - down_at < 120, "down at {down_at} s, told at {told} s");
+            assert_eq!(looks(down_at, down_at + 30), None, "a restart of 30 s");
+        }
+        assert_eq!(crate::events::severity_of("hlth.ao.check.fail"), "critical");
     }
 }

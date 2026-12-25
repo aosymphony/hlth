@@ -180,6 +180,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
     match cost {
         Cost::Cheap => {
             out.extend(adapters::node(&cfg.node_adapter, t));
+            if cfg.node_adapter.enabled {
+                out.extend(adapters::engine_units(&cfg.node_adapter.engine_units, t));
+            }
             // THE NODE'S FITNESS FOR NEW WORK (the workload engine's admission input)
             if cfg.node_adapter.enabled && cfg.node_adapter.fitness {
                 let log = crate::fitness::kernel_log(&mut crate::fitness::KMSG_SEQ.lock().unwrap_or_else(|e| e.into_inner()));
@@ -391,6 +394,11 @@ impl Agent {
             .collect()
     }
 
+    /// How many runs in a row a worse status needs before it is published.
+    fn hold_fail_of(&self, c: &Check) -> u32 {
+        if c.stands { 1 } else { self.t.hold_fail }
+    }
+
     /// ONE PASS of a class: probe, hold, allow, raise, keep.
     pub fn pass(&self, cost: Cost) -> Vec<events::Notice> {
         let now = Utc::now();
@@ -448,7 +456,7 @@ impl Agent {
         let mut parent_status: BTreeMap<String, Status> = st.checks.iter().map(|(k, (_, c))| (k.clone(), c.status)).collect();
         for c in fresh.iter().chain(gone.iter()) {
             let mut h = st.held.get(&c.key()).cloned();
-            hold::step(&mut h, c.status, now, self.t.hold_fail, self.t.hold_recover);
+            hold::step(&mut h, c.status, now, self.hold_fail_of(c), self.t.hold_recover);
             if let Some(h) = h {
                 parent_status.insert(c.key(), h.status);
             }
@@ -467,7 +475,7 @@ impl Agent {
             let was_quiet = st.suppressed.contains_key(&k);
             let mut h = st.held.get(&k).cloned();
             let before = h.as_ref().map(|x| x.status);
-            let change = hold::step(&mut h, measured, now, self.t.hold_fail, self.t.hold_recover);
+            let change = hold::step(&mut h, measured, now, self.hold_fail_of(&c), self.t.hold_recover);
             let held_now = h.as_ref().map(|x| x.status).unwrap_or(measured);
             let (scope, group, prov) = st.group_of(&c);
             let tr = |from: Option<Status>, to: Status, suppressed: bool| crate::report::Transition { at: now, scope, key: k.clone(), group: group.clone(), from, to, suppressed };

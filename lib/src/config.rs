@@ -536,6 +536,11 @@ pub struct NodeAdapter {
     pub disks: Vec<String>,
     #[serde(default = "yes")]
     pub failed_units: bool,
+    /// check unit:<unit> of the component `engines`: the engines' units
+    /// (default ao-wfen, ao-wlen, ao-wlen-sched) — an enabled one that is not
+    /// active is fail; `[]` = no check
+    #[serde(default = "default_engine_units")]
+    pub engine_units: Vec<String>,
     #[serde(default = "yes")]
     pub time_sync: bool,
     /// check disk-health: the drives' SMART / NVMe health and the multipath
@@ -605,12 +610,15 @@ pub struct NodeAdapter {
 
 impl Default for NodeAdapter {
     fn default() -> Self {
-        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, fitness: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), build_cache_size: true, mountinfo: default_mountinfo() }
+        NodeAdapter { enabled: true, disks: default_disks(), failed_units: true, engine_units: default_engine_units(), time_sync: true, disk_health: true, disk_health_helper: default_blk_helper(), ib_sm: true, ib_sm_helper: default_ib_sm_helper(), ib_sm_sysfs: default_ib_sysfs(), readings: default_readings(), md: true, fitness: true, mdstat: default_mdstat(), ceph_mon: true, ceph_mon_dirs: Vec::new(), build_caches: default_build_caches(), build_cache_size: true, mountinfo: default_mountinfo() }
     }
 }
 
 fn yes() -> bool {
     true
+}
+fn default_engine_units() -> Vec<String> {
+    ["ao-wfen.service", "ao-wlen.service", "ao-wlen-sched.service"].map(String::from).to_vec()
 }
 fn default_readings() -> String {
     crate::reading::DIR.to_string()

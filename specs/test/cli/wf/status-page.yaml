@@ -38,5 +38,5 @@ tasks:
     aoex util fetch url --url "http://127.0.0.1:$port/status" --headers-file "${WORK}/s.head" --output-file "${WORK}/s.html";
     grep -qi '^content-type: text/html' "${WORK}/s.head";
     grep -q '<title>Lab status</title>' "${WORK}/s.html"; grep -q 'AO platform' "${WORK}/s.html"; grep -q 'outage' "${WORK}/s.html";
-    ! grep -q 'nodeq1' "${WORK}/s.html"; ! grep -q 'svc:down' "${WORK}/s.html";
+    ! grep -q 'nodeq1' "${WORK}/s.html" || exit 1; ! grep -q 'svc:down' "${WORK}/s.html" || exit 1;
     aoex util fetch url --url "http://127.0.0.1:$port/status.json" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["state"]=="outage" and v["title"]=="Lab status", v; assert "nodeq1" not in json.dumps(v)'

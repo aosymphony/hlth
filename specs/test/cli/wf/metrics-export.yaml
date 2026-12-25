@@ -41,5 +41,5 @@ tasks:
     grep -q '^hlth_check_status{key="svc:down",.*} 2$' "${WORK}/m.txt";
     grep -q '^hlth_check_observed{key="svc:up",.*unit="ms"} [0-9]' "${WORK}/m.txt";
     test "$(tail -n 1 "${WORK}/m.txt")" = '# EOF';
-    ! grep -q 'does not answer' "${WORK}/m.txt";
+    ! grep -q 'does not answer' "${WORK}/m.txt" || exit 1;
     aoex util fetch url --url "http://127.0.0.1:$port/metrics?view=merged" | aoex util check text --file - --contains 'hlth_status{service="hlth@estate"} 2'

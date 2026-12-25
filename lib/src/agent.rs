@@ -205,7 +205,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
                     }
                 }
             }
-            for p in cfg.probes.iter().filter(|p| p.kind != "request") {
+            for p in cfg.probes.iter().filter(|p| p.cost() == Cost::Cheap) {
                 out.push(plain(p, &p.target, t));
             }
         }
@@ -238,7 +238,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
                 out.extend(adapters::engines(e, t));
             }
             out.extend(crate::standing::standing(&cfg.standing, roots, t));
-            for p in cfg.probes.iter().filter(|p| p.kind == "request") {
+            for p in cfg.probes.iter().filter(|p| p.cost() == Cost::Request) {
                 out.push(plain(p, &p.target, t));
             }
             if cfg.journeys.login.enabled {
@@ -268,14 +268,18 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
     out
 }
 
-/// A plain probe of the configuration (port, unit, request).
+/// A plain probe of the configuration (port, unit, request, icmp, dns, grpc).
 pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Check {
+    use crate::netprobes;
     let name = if p.check.is_empty() { format!("{}:{}", p.kind, target) } else { p.check.clone() };
     let limit = Duration::from_secs(t.probe_timeout_s);
     match p.kind.as_str() {
         "port" => probes::port(&p.component, &name, target, limit),
         "unit" => probes::unit(&p.component, &name, target, t),
-        _ => probes::request(&p.component, &name, target, "", limit),
+        "icmp" => netprobes::icmp(&p.component, &name, target, limit),
+        "dns" => netprobes::dns(&p.component, &name, target, &p.server, &p.record, &p.expect, p.dnssec, limit),
+        "grpc" => netprobes::grpc(&p.component, &name, target, &p.service, p.tls, &p.helper, limit),
+        _ => probes::request(&p.component, &name, target, &p.expect, limit),
     }
 }
 
@@ -283,7 +287,7 @@ pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Che
 pub fn remote_probes(cfg: &Config, t: &Thresholds, cost: Cost) -> Vec<Check> {
     let mut out = Vec::new();
     for (peer, _) in cfg.peer_list() {
-        for p in cfg.probes.iter().filter(|p| p.remote && p.kind != "unit" && ((p.kind == "request") == (cost == Cost::Request))) {
+        for p in cfg.probes.iter().filter(|p| p.remote && p.kind != "unit" && p.cost() == cost) {
             out.push(plain(p, &p.target.replace("{node}", &peer), t).about(&peer));
         }
     }

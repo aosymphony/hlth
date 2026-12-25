@@ -34,7 +34,7 @@ topic: configs
 | `estate` | the estate-wide files compared with the peers (`enabled`, default on; `inventory`: default the installed ao family's `specs/install/estate-sync.yaml`; `plane`: the estate store, default `$AO_DATA/cephfs/estate`) — a drift is a warn ([checks](checks.md)) |
 | `backups` | each store's backup directory and schedule |
 | `tokens` | a read-only URL each external credential must be accepted at; the credential named by its env file and variable — `<VAR>=value`, or `<VAR>_ref=safe://…` (what `aoex safe move secrets` writes) read through safe's resolver for the probe only; both, or a reference that cannot be read, fail the probe with the why |
-| `probes` | plain probes: `port`, `unit`, `request`; `remote: true` runs them against every peer (`{node}` in the target) |
+| `probes` | plain probes: `port`, `unit`, `request` (`expect`: text the body must contain), `icmp` (a host), `dns` (a name; `server`, `record`, `expect`, `dnssec`), `grpc` (`host:port`; `service`, `tls`, `helper`) — [checks](checks.md#the-probe-kinds); `remote: true` runs them against every peer (`{node}` in the target) |
 | `journeys.login` | the login journey (off by default): `url`, `account` (default `probe`), `password_file` (default `config/hlth/probe.password`) |
 | `providers` | provider health (on by default; nothing registered = nothing reported) — see below |
 

@@ -379,6 +379,12 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
                 c.node = node.clone();
             }
             hlth_lib::downtime::mark(&mut checks, &hlth_lib::downtime::in_force(&cfg, &roots.home), &node, chrono::Utc::now());
+            hlth_lib::deps::mark(&mut checks, &node, &cfg.dependencies);
+            for c in checks.iter_mut().filter(|c| c.downtime.is_none()) {
+                if let Some(p) = &c.unreachable {
+                    c.output = format!("{} — {}", hlth_lib::deps::words(p), c.output);
+                }
+            }
             let findings = allow.apply(&mut checks, &node, chrono::Utc::now().date_naive());
             checks.extend(findings);
             let a = Answer::of(&format!("hlth@{node}"), chrono::Utc::now(), checks);
@@ -761,6 +767,8 @@ fn mark(c: &Check) -> &'static str {
         " (accepted)"
     } else if c.downtime.is_some() {
         " (in downtime)"
+    } else if c.unreachable.is_some() {
+        " (unreachable)"
     } else {
         ""
     }

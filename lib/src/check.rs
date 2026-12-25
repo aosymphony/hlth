@@ -70,6 +70,9 @@ pub struct Check {
     /// covered by a scheduled downtime (crate::downtime): shown, not counted, no alert
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub downtime: Option<crate::downtime::Downtime>,
+    /// the failing parent it is unreachable through (crate::deps): shown, not counted, its alert held
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreachable: Option<String>,
 }
 
 impl Check {
@@ -90,6 +93,7 @@ impl Check {
             accepted: None,
             detail: String::new(),
             downtime: None,
+            unreachable: None,
         }
     }
     pub fn value(mut self, v: impl Into<Value>, unit: &str) -> Self {
@@ -122,9 +126,10 @@ impl Check {
             format!("{}/{}:{}", self.about, self.component, self.check)
         }
     }
-    /// Counted in the roll-up: not covered by the allow-list, not in a downtime.
+    /// Counted in the roll-up: not covered by the allow-list, not in a
+    /// downtime, not unreachable through a failing parent.
     pub fn counted(&self) -> bool {
-        self.accepted.is_none() && self.downtime.is_none()
+        self.accepted.is_none() && self.downtime.is_none() && self.unreachable.is_none()
     }
 }
 

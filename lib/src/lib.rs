@@ -15,6 +15,7 @@
 //! - [`ibsm`] — the InfiniBand subnet manager the node's active InfiniBand ports see, through the kit's read-only helper
 //! - [`reading`] — a root-only reading without privilege for the reader: the node's published readings (/run/ao-read), else root, else `sudo -n`
 //! - [`downtime`] — scheduled downtimes (hlth.yaml's, moni's maintenance windows): shown, not counted, not alerted
+//! - [`deps`] — dependencies that suppress: a child of a failing parent is unreachable, its alert held
 //! - [`hold`] — hold against flapping (2 runs to fail, 3 to recover)
 //! - [`allow`] — known and accepted (the allow-list per estate)
 //! - [`events`] — a published change as an event through ntfr to Alertmanager
@@ -39,6 +40,8 @@ pub mod config;
 pub mod estate;
 /// Scheduled downtimes: hlth.yaml's and moni's maintenance windows.
 pub mod downtime;
+/// Dependencies that suppress: a child of a failing parent is unreachable.
+pub mod deps;
 /// The node's fitness for new work and the admission document (fndn-hostread).
 pub mod fitness;
 pub mod events;

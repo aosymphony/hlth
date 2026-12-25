@@ -101,6 +101,11 @@ pub fn render(a: &Answer) -> String {
     for c in &a.checks {
         let _ = writeln!(o, "hlth_check_accepted{{{}}} {}", labels(c), u8::from(c.accepted.is_some()));
     }
+    family(&mut o, "hlth_check_suppressed", "1 while a check is not counted and its alert held: in a scheduled downtime, or unreachable through a failing parent.");
+    for c in &a.checks {
+        let why = if c.downtime.is_some() { "downtime" } else if c.unreachable.is_some() { "unreachable" } else { "" };
+        let _ = writeln!(o, "hlth_check_suppressed{{{},why=\"{why}\"}} {}", labels(c), u8::from(!why.is_empty()));
+    }
     o.push_str("# EOF\n");
     o
 }
@@ -137,7 +142,8 @@ mod tests {
         assert!(t.contains("check=\"up \\\"a\\\"\""), "{t}");
         assert!(!t.contains("secret-free text"));
         // each family declared once, before its samples
-        for f in ["hlth_status", "hlth_checks", "hlth_check_status", "hlth_check_observed", "hlth_check_held", "hlth_check_accepted"] {
+        assert!(t.contains("hlth_check_suppressed{key=\"ao02/svc:up \\\"a\\\"\"") , "{t}");
+        for f in ["hlth_status", "hlth_checks", "hlth_check_status", "hlth_check_observed", "hlth_check_held", "hlth_check_accepted", "hlth_check_suppressed"] {
             assert_eq!(t.matches(&format!("# TYPE {f} gauge\n")).count(), 1, "{f}");
         }
     }

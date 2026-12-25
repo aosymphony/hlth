@@ -409,6 +409,9 @@ pub struct Config {
     /// where else downtimes come from
     #[serde(default)]
     pub maintenance: Maintenance,
+    /// declared dependencies (crate::deps): a child of a failing parent is unreachable, its alert held
+    #[serde(default)]
+    pub dependencies: Vec<crate::deps::Dependency>,
 }
 
 /// moni's maintenance windows as downtimes of hlth (crate::downtime).
@@ -855,6 +858,9 @@ impl Config {
         for d in &c.downtimes {
             d.check()?;
         }
+        for d in &c.dependencies {
+            d.check()?;
+        }
         Ok(c)
     }
 
@@ -1012,6 +1018,8 @@ mod tests {
         assert_eq!(d.downtimes.len(), 1);
         assert!(d.maintenance.moni, "moni's windows are read by default");
         assert!(Config::parse("downtimes: [{id: x, from: '2026-12-21T00:00:00Z', to: '2026-12-20T00:00:00Z'}]\n").unwrap_err().contains("not after"));
+        assert_eq!(Config::parse("dependencies: [{child: 'pg-*:*', parent: 'ceph:health'}]\n").unwrap().dependencies.len(), 1);
+        assert!(Config::parse("dependencies: [{child: 'x', parent: 'ceph'}]\n").unwrap_err().contains("no check key"));
         assert!(Config::parse("tokens: [{name: c, url: u, env_file: e, token_var: T, auth: magic}]\n").is_err());
         assert_eq!(Config::load(Path::new("/nonexistent/hlth.yaml")).unwrap(), Config::default());
     }

@@ -720,7 +720,7 @@ settings:
     file: config/hlth/hlth.env
     env: AO_HLTH_OTLP_ENDPOINT
     label: OTLP metrics receiver
-    type: string
+    type: url
     default: ""
     help: >-
       The OTLP/HTTP metrics URL the agent pushes the check states to after
@@ -742,7 +742,7 @@ settings:
     file: config/hlth/hlth.env
     env: AO_HLTH_OTLP_TOKEN
     label: OTLP push token (a reference)
-    type: string
+    type: secret-ref
     default: ""
     help: >-
       The bearer token of the OTLP push, as a secret reference — `env:NAME`,

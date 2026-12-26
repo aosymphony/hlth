@@ -1,4 +1,4 @@
-# ao-hlth — the platform's health
+# hlth — the platform's health
 
 **One answer, at any moment, to "is the platform healthy, and are the providers it works with, and if not, what exactly is broken": a health agent on every node probes the node and the services AO runs, checks the other nodes, probes the providers registered with prvd, rolls the checks up in two scopes — AO health and provider health — and raises each change as an alert.**
 

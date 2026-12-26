@@ -27,7 +27,7 @@ topic: provider-health
 | A compact transition ledger, one line per published change | the reports (availability, failures, MTTR) need the history the state does not keep; the published (held) changes are what the alerts said, so the report and the alerts agree |
 | Downtime counts fail only | warn is degraded but serving, by the contract |
 
-## Not in this release
+## Not built
 
-- The `describe` handshake of an external provider's own probe (prvd's planned `probe` operation per contribution): provider health uses the type's known read-only call instead.
+- The `describe` handshake of an external provider's own probe: prvd's `probe` checks a part's tools and connections, the handshake per contribution is not built; provider health uses the type's known read-only call instead.
 - A login call for every connection type: types without one check that their secret references resolve.

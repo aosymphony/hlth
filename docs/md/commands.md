@@ -130,4 +130,4 @@ aoex hlth serve [--listen ADDR] [--config PATH] [--once true] [--output json]
 
 ## set policy · get policy
 
-- The fleet's parameter policies (ao-clap), as in every family: [`policies.md`](policies.md).
+- The fleet's parameter policies (clap), as in every family: [`policies.md`](policies.md).

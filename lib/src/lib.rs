@@ -59,6 +59,7 @@ pub mod model;
 /// The network probe kinds: icmp, dns, grpc.
 pub mod netprobes;
 /// Plugin checks: a program in the Nagios plugin contract, off by default, allow-listed by place.
+pub mod otlp;
 pub mod plugins;
 pub mod probes;
 pub mod reading;

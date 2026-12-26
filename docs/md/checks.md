@@ -22,6 +22,8 @@ topic: checks
 
 - Every answer is `application/health+json`: `status` (`pass`, `warn`, `fail`), `serviceId`, `releaseId`, `output` (the deciding check and its reason), `checks` keyed `<component>:<check>` (a remote one `<node>/<component>:<check>`).
 - Each check carries `componentId`, `status`, `observedValue` and `observedUnit`, `time`, `output`, `probe` (kind and target), `node` (who measured), `about` (what it is about), `since`, `measured` (the status this run when the hold kept another), `accepted` (the allow-list entry).
+- The draft's optional fields: a check that is not pass and probed an http(s) URL carries `affectedEndpoints` (that URL without user part and query); a check carries `notes` when it is accepted, in a downtime, unreachable through a parent or held against this run's measurement; the answer carries `links` (`alternate` = `/metrics`, `describedby` = `/health/model`, `related` = `/health/report`) and `notes` with the number of checks shown and not counted.
+- On read the draft's aliases are taken: `ok` and `up` = pass, `error` and `down` = fail; any other word is no answer and never a pass.
 - Warn = degraded but serving, or one failure from a fail. A warn answers HTTP 200, a fail 503.
 - The agent's own answers: `/health/live` (the loop ticks), `/health/ready` (the first pass is done), `/health`, `/health/merged`, `/health/model`; `/healthz` = live; `/metrics` the check states as OpenMetrics ([metrics export](#metrics-export)); `/status` the status page when switched on ([the status page](#the-status-page)).
 
@@ -212,6 +214,15 @@ topic: checks
 - Series: `hlth_status` (the answer's status, 0 pass, 1 warn, 2 fail), `hlth_checks` (checks per status), and per check `hlth_check_status` (the held status), `hlth_check_observed` (the observed value when it is a number, its unit a label), `hlth_check_held` (1 while the hold keeps another status than measured), `hlth_check_accepted` (1 when the allow-list covers it).
 - Labels per check: `key`, `component`, `check`, `node` (who measured), `about`, `scope` (`ao`, `provider`), `probe` (the kind). No output text and no detail: nothing a health answer does not already carry in its status and observedValue.
 - A Prometheus server, an OpenTelemetry collector's Prometheus receiver or obsv's scrape reads it from the agent's port (7899, the node network).
+
+### OTLP push
+
+- Off by default. With `hlth.otlp.endpoint` set, the agent pushes the same series itself after every cheap pass: one OTLP/HTTP request (JSON encoding) to the receiver's metrics URL — obsv's intake or an OpenTelemetry collector.
+- The resource is `service.name` `hlth`, `service.instance.id` the answer's service (`hlth@<node>`), `service.version` the release; every series is a gauge, one data point per check with the labels of `/metrics` as attributes, stamped with the answer's time.
+- `hlth.otlp.token` names the bearer token by reference; the agent resolves it for each push and keeps it nowhere.
+- A push runs on its own thread with a limit of 10 s; one push at a time — a receiver slower than the interval skips a push.
+- A failing push is said once in the agent's journal (`hlth: the OTLP push failed — …`), the recovery once; the checks, the alerts and `/metrics` do not depend on it.
+- `http` is accepted to a loopback address only; a URL with credentials in it is refused.
 
 ## The status page
 

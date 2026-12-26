@@ -414,7 +414,9 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
     if a.failed_units {
         let o = exec::run(&exec::argv(&["systemctl", "--failed", "--plain", "--no-legend", "--no-pager"]), None, limit(t));
         if o.ok() {
-            out.extend(failed_unit_checks(&parse_failed_units(&o.stdout), &t.failed_units_ignore));
+            let units = parse_failed_units(&o.stdout);
+            let foreign = foreign_units(&units, t);
+            out.extend(failed_unit_checks(&units, &t.failed_units_ignore, &foreign));
         } else {
             out.push(Check::new("node", "failed-units", Status::Warn, "unit", "systemctl --failed").output(format!("not readable: {}", o.why())));
         }
@@ -451,11 +453,44 @@ pub fn load_check(load5: Option<f64>, cpus: usize, t: &Thresholds) -> Check {
     }
 }
 
-/// One fail per failed unit (`failed-unit:<name>`), else one pass. The
-/// allow-list decides which of them are known and accepted; `ignore`
-/// (setting hlth.node.failed-units.ignore: names or globs) are units that
-/// are not AO's concern — named in the summary, no check of their own.
-pub fn failed_unit_checks(all: &[String], ignore: &[String]) -> Vec<Check> {
+/// THE FAILED UNITS THAT ARE THE OPERATING SYSTEM'S OWN, of `units`. Empty
+/// where systemd does not say: then every one counts as before.
+fn foreign_units(units: &[String], t: &Thresholds) -> Vec<String> {
+    if units.is_empty() {
+        return Vec::new();
+    }
+    let mut argv = vec!["systemctl", "show", "--no-pager", "-p", "Id,FragmentPath,DropInPaths", "--"];
+    argv.extend(units.iter().map(String::as_str));
+    let o = exec::run(&exec::argv(&argv), None, limit(t));
+    if o.ok() { parse_foreign_units(&o.stdout) } else { Vec::new() }
+}
+
+/// `systemctl show` of units (one block each) → those of the operating
+/// system: the unit file lies where its packages put them (`/usr/lib/systemd`),
+/// nobody changed it on this node (no drop-in outside `/usr/lib`), and it is
+/// none of AO's (`ao-*`). What the node's own configuration made or changed
+/// (`/etc`, a quadlet, a transient unit) is the estate's: Ceph's units, the
+/// proxy, OpenBao, the certificate sync.
+pub fn parse_foreign_units(show: &str) -> Vec<String> {
+    let vendor = |p: &str| p.starts_with("/usr/lib/systemd/") || p.starts_with("/lib/systemd/");
+    show.split("\n\n")
+        .filter_map(|block| {
+            let get = |k: &str| block.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().trim();
+            let id = get("Id");
+            (!id.is_empty() && !id.starts_with("ao-") && vendor(get("FragmentPath")) && get("DropInPaths").split_whitespace().all(vendor)).then(|| id.to_string())
+        })
+        .collect()
+}
+
+/// One check per failed unit (`failed-unit:<name>`), else one pass: a fail,
+/// or a warning for a unit of the operating system that is not AO's
+/// (`foreign`) — a fail of the component `node` stops the workload engine on
+/// the node, and a printer's upgrade script that failed is no reason for that
+/// (ao02, 2026-12-26). The allow-list decides which of them are known and
+/// accepted; `ignore` (setting hlth.node.failed-units.ignore: names or globs)
+/// are units that are not AO's concern — named in the summary, no check of
+/// their own.
+pub fn failed_unit_checks(all: &[String], ignore: &[String], foreign: &[String]) -> Vec<Check> {
     let (ignored, units): (Vec<String>, Vec<String>) = all.iter().cloned().partition(|u| ignore.iter().any(|p| crate::allow::glob(p, u)));
     let also = if ignored.is_empty() { String::new() } else { format!(" (ignored by hlth.node.failed-units.ignore: {})", ignored.join(", ")) };
     if units.is_empty() {
@@ -463,7 +498,8 @@ pub fn failed_unit_checks(all: &[String], ignore: &[String]) -> Vec<Check> {
     }
     let mut out = vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(units.len() as u64, "units").output(format!("{} failed unit(s): {}{also}", units.len(), units.join(", ")))];
     for u in &units {
-        out.push(Check::new("node", &format!("failed-unit:{u}"), Status::Fail, "unit", u).output(format!("{u} is failed")));
+        let (s, whose) = if foreign.contains(u) { (Status::Warn, " (a unit of the operating system, none of AO's: a warning)") } else { (Status::Fail, "") };
+        out.push(Check::new("node", &format!("failed-unit:{u}"), s, "unit", u).output(format!("{u} is failed{whose}")));
     }
     out
 }
@@ -971,20 +1007,61 @@ const UNIT_GRACE: Duration = Duration::from_secs(45);
 /// (auto-restart-queued)`: its processes gone, its cgroup frozen — ao01,
 /// 2026-12-25, four hours) nor one that is only stopped; and what runs under
 /// an engine (moni's standing watch) says nothing when the engine is down.
-/// This agent is a unit of its own.
+/// This agent is a unit of its own. AO's other units (`ao-*`) are asked for the
+/// one state no other check shows: frozen.
 pub fn engine_units(units: &[String], t: &Thresholds) -> Vec<Check> {
     if units.is_empty() {
         return Vec::new();
     }
     let mut argv = vec!["systemctl", "show", "--no-pager", "-p", "Id,LoadState,UnitFileState,ActiveState,SubState,Result,ConditionResult,FreezerState,NRestarts,StateChangeTimestampMonotonic"];
     argv.extend(units.iter().map(String::as_str));
+    argv.push("ao-*.service");
     let o = exec::run(&exec::argv(&argv), None, limit(t));
     // no systemd here: `failed-units` says so
     if !o.ok() {
         return Vec::new();
     }
     let up = std::fs::read_to_string("/proc/uptime").ok().and_then(|u| u.split_whitespace().next()?.parse::<f64>().ok()).unwrap_or(f64::MAX);
-    engine_unit_checks(&o.stdout, up, t)
+    // one the pattern names too is said once
+    let mut seen = std::collections::BTreeSet::new();
+    let (mut engines, mut others) = (Vec::new(), Vec::new());
+    for b in o.stdout.split("\n\n") {
+        let id = b.lines().find_map(|l| l.strip_prefix("Id=")).unwrap_or_default().trim();
+        if seen.insert(id.to_string()) {
+            if units.iter().any(|u| u == id) { &mut engines } else { &mut others }.push(b);
+        }
+    }
+    let mut out = engine_unit_checks(&engines.join("\n\n"), up, t);
+    out.extend(frozen_unit_checks(&others.join("\n\n"), up));
+    out
+}
+
+/// What frees a unit that systemd keeps frozen.
+fn frozen_way_out(id: &str) -> String {
+    format!(" — its cgroup is frozen: `systemctl thaw {id}`; killed while it was frozen (a backup's write pause and its watchdog) systemd refuses that and every start: `sudo bash <op/ao>/deploy/host/free-frozen-unit.sh {id}` frees and starts it")
+}
+
+/// `systemctl show` of AO's units (one block each) at the uptime `up`: one
+/// fail per FROZEN unit (`engines:frozen-unit:<unit>`), nothing for the
+/// others. A backup's write pause freezes them for seconds: the check has to
+/// fail in `hlth.hold.fail` looks in a row (two minutes) before it is told; a
+/// unit that is not active either will not come back by itself and is told at
+/// once. Of the component `engines`, not `node`: it stops no work on the node.
+pub fn frozen_unit_checks(show: &str, up: f64) -> Vec<Check> {
+    show.split("\n\n")
+        .filter_map(|block| {
+            let get = |k: &str| block.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().trim();
+            let (id, active) = (get("Id"), get("ActiveState"));
+            if id.is_empty() || !get("FreezerState").starts_with("fr") {
+                return None;
+            }
+            let age = (up - get("StateChangeTimestampMonotonic").parse::<f64>().unwrap_or(0.0) / 1e6).max(0.0);
+            let mut c = Check::new("engines", &format!("frozen-unit:{id}"), Status::Fail, "unit", id).detail(block.trim());
+            c = c.output(format!("{id}: frozen, {active} ({}){}", get("SubState"), frozen_way_out(id)));
+            c.stands = active != "active" && age >= UNIT_GRACE.as_secs_f64();
+            Some(c)
+        })
+        .collect()
 }
 
 /// `systemctl show` of the engines' units (one block each) at the uptime
@@ -1007,7 +1084,7 @@ pub fn engine_unit_checks(show: &str, up: f64, t: &Thresholds) -> Vec<Check> {
         let frozen = get("FreezerState").starts_with("fr");
         let age = (up - get("StateChangeTimestampMonotonic").parse::<f64>().unwrap_or(0.0) / 1e6).max(0.0);
         let restarts: u64 = get("NRestarts").parse().unwrap_or(0);
-        let way_out = if frozen { " — its cgroup is frozen: `systemctl thaw` it; systemd 257 starts no unit whose processes were killed while frozen, then only a restart of the node does" } else { "" };
+        let way_out = if frozen { frozen_way_out(id) } else { String::new() };
         let c = if matches!(active, "active" | "reloading") {
             if frozen {
                 // a backup's write pause is seconds long: held like any other check
@@ -1368,20 +1445,20 @@ mod tests {
         assert_eq!(load_check(Some(24.0), 8, &t()).status, Status::Warn);
         assert_eq!(load_check(Some(40.0), 8, &t()).status, Status::Fail);
         assert_eq!(load_check(None, 8, &t()).status, Status::Fail);
-        let f = failed_unit_checks(&["pmlogger_farm.service".into()], &[]);
+        let f = failed_unit_checks(&["pmlogger_farm.service".into()], &[], &[]);
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].status, Status::Fail);
-        assert_eq!(failed_unit_checks(&[], &[])[0].status, Status::Pass);
+        assert_eq!(failed_unit_checks(&[], &[], &[])[0].status, Status::Pass);
         // hlth.node.failed-units.ignore: names or globs, named in the summary, no check of their own
         let units: Vec<String> = ["yggdrasil.service", "pmlogger_farm.service", "ao-lab-expose-18006.socket"].iter().map(|u| u.to_string()).collect();
-        let f = failed_unit_checks(&units, &["yggdrasil.service".into(), "ao-lab-*".into()]);
+        let f = failed_unit_checks(&units, &["yggdrasil.service".into(), "ao-lab-*".into()], &[]);
         assert_eq!(f.len(), 2, "{f:?}");
         assert_eq!(f[1].check, "failed-unit:pmlogger_farm.service");
         assert!(f[0].output.contains("ignored by hlth.node.failed-units.ignore: yggdrasil.service, ao-lab-expose-18006.socket"), "{}", f[0].output);
-        let all = failed_unit_checks(&units, &["*".into()]);
+        let all = failed_unit_checks(&units, &["*".into()], &[]);
         assert_eq!((all.len(), all[0].status), (1, Status::Pass));
         // a pattern that names nothing hides nothing
-        assert_eq!(failed_unit_checks(&units, &["nginx.service".into()]).len(), 4);
+        assert_eq!(failed_unit_checks(&units, &["nginx.service".into()], &[]).len(), 4);
         assert_eq!(clock_check(Some((3.0, true)), &t()).status, Status::Pass);
         assert_eq!(clock_check(Some((3000.0, true)), &t()).status, Status::Fail);
         assert_eq!(clock_check(None, &t()).status, Status::Warn);
@@ -1605,6 +1682,55 @@ mod mounts_differential {
         }
         let c = &engine_unit_checks(&DOWN.replace("activating", "active").replace("auto-restart-queued", "running"), 1_904_851.0, &t)[0];
         assert_eq!((c.status, c.stands), (Status::Fail, false));
+    }
+
+    /// AO02, 2026-12-26 08:22: foomaticrip-upgrade.service of cups-filters had
+    /// failed (start-limit-hit), the node was `overloaded` for the workload
+    /// engine and ao-icsf waited. A failed unit of the operating system warns;
+    /// one of AO's, or one the estate configured, still stops admission.
+    #[test]
+    fn a_failed_unit_of_the_operating_system_stops_no_work() {
+        let show = "Id=foomaticrip-upgrade.service\nFragmentPath=/usr/lib/systemd/system/foomaticrip-upgrade.service\nDropInPaths=\n\n\
+                    Id=yggdrasil.service\nFragmentPath=/usr/lib/systemd/system/yggdrasil.service\nDropInPaths=/usr/lib/systemd/system/yggdrasil.service.d/rhcd.conf\n\n\
+                    Id=ao-wfen.service\nFragmentPath=/etc/systemd/system/ao-wfen.service\nDropInPaths=\n\n\
+                    Id=ao-packaged.service\nFragmentPath=/usr/lib/systemd/system/ao-packaged.service\nDropInPaths=\n\n\
+                    Id=openbao.service\nFragmentPath=/usr/lib/systemd/system/openbao.service\nDropInPaths=/etc/systemd/system/openbao.service.d/ao.conf\n\n\
+                    Id=pa-routes.service\nFragmentPath=/etc/systemd/system/pa-routes.service\nDropInPaths=\n\n\
+                    Id=keycloak.service\nFragmentPath=/run/systemd/generator/keycloak.service\nDropInPaths=\n\n\
+                    Id=gone.service\nFragmentPath=\nDropInPaths=\n";
+        let foreign = parse_foreign_units(show);
+        assert_eq!(foreign, ["foomaticrip-upgrade.service", "yggdrasil.service"]);
+        let verdict = |u: &str| {
+            let c = failed_unit_checks(&[u.to_string()], &[], &foreign);
+            assert!(c[1].output.contains(u), "{}", c[1].output);
+            crate::fitness::admission("ao02", &c, &[], 1).status
+        };
+        assert_eq!(verdict("foomaticrip-upgrade.service"), "warn");
+        for own in ["ao-wfen.service", "ao-packaged.service", "openbao.service", "pa-routes.service", "keycloak.service", "gone.service"] {
+            assert_eq!(verdict(own), "fail", "{own}");
+        }
+    }
+
+    /// Any unit of AO's that stays frozen fails with what frees it; a backup's
+    /// pause of seconds is seen by one look at most and told nobody.
+    #[test]
+    fn a_frozen_unit_fails_with_the_way_out() {
+        let unit = |active: &str, sub: &str, freezer: &str| format!("Id=ao-mail.service\nActiveState={active}\nSubState={sub}\nFreezerState={freezer}\nStateChangeTimestampMonotonic=1000000\n");
+        assert!(frozen_unit_checks(&unit("active", "running", "running"), 500.0).is_empty());
+        let c = &frozen_unit_checks(&unit("active", "running", "frozen"), 500.0)[0];
+        assert_eq!((c.component.as_str(), c.check.as_str(), c.status, c.stands), ("engines", "frozen-unit:ao-mail.service", Status::Fail, false));
+        assert!(c.output.contains("systemctl thaw ao-mail.service") && c.output.contains("free-frozen-unit.sh ao-mail.service"), "{}", c.output);
+        let c = &frozen_unit_checks(&unit("activating", "auto-restart-queued", "frozen"), 500.0)[0];
+        assert!(c.stands, "killed while frozen: it does not come back by itself");
+        assert_eq!(crate::fitness::admission("ao01", std::slice::from_ref(c), &[], 1).status, "pass", "it stops no work on the node");
+        // one look of the pause, then running: never published
+        let t = Thresholds::default();
+        let mut held = None;
+        let mut step = |s: Status| crate::hold::step(&mut held, s, chrono::Utc::now(), t.hold_fail, t.hold_recover).map(|c| c.to);
+        assert_ne!((step(Status::Pass), step(Status::Fail)).1, Some(Status::Fail));
+        assert_ne!(step(Status::Pass), Some(Status::Fail));
+        step(Status::Fail);
+        assert_eq!(step(Status::Fail), Some(Status::Fail), "two looks in a row");
     }
 
     /// CRITICAL WITHIN TWO MINUTES, whenever between two looks the engine

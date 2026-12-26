@@ -13,11 +13,11 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 30 cases in 30 scenario files |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 31 cases in 31 scenario files |
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 23 |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 24 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 213 |
+| unit tests | `#[test]` in the crates' `src/` | 220 |
 | integration tests | `#[test]` in the crates' `tests/` | 6 |
 
 ### Rust tests per crate
@@ -25,7 +25,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 12 | 0 | 0 |
-| `hlth-lib` | 201 | 6 | 0 |
+| `hlth-lib` | 208 | 6 | 0 |
 
 ## 2. The commands and their tests
 
@@ -57,7 +57,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `node_checks` | test | node checks |
 | `check` | unit | `hlth-lib` `an_accepted_check_and_other_checks_have_no_limit` | test | an accepted check and other checks have no limit |
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
-| `check` | unit | 13 more in `hlth-lib` | test | |
+| `check` | unit | 14 more in `hlth-lib` | test | |
 | `check` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
 | `check` | integration | `hlth-lib` `the_check_an_operator_reads` | test | the check an operator reads |
 | `check` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
@@ -90,6 +90,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | cli | `alerts-to-notifier` | exit | hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.ao.check.fail (critical, labels scope/node/component/check, dedup key), its recovery after three runs resolves it (h… |
 | `serve` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
 | `serve` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
+| `serve` | cli | `otlp-push` | asserted | hlth serve with hlth.otlp.endpoint — the agent pushes the check states as an OTLP/JSON metrics request (resource hlth@n1, hlth_status, hlth_check_status per check, hlth_check_observed with its unit |
 | `serve` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `serve` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `serve` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
@@ -98,6 +99,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | unit | `aoex-hlth` `the_former_forms_run_with_a_warning_until_their_release` | test | the former forms run with a warning until their release |
 | `serve` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
 | `serve` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
+| `serve` | integration | `otlp-push` | asserted | hlth serve with hlth.otlp.endpoint — the agent pushes the check states as an OTLP/JSON metrics request (resource hlth@n1, hlth_status, hlth_check_status per check, hlth_check_observed with its unit |
 | `serve` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `serve` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `serve` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |

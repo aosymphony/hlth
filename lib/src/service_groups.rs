@@ -511,7 +511,8 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held)
         Status::Warn => "warning",
         Status::Fail => "not healthy",
     };
-    let mut state = format!("{word}, {up} of {of} {}", if t == Together::Copies { "copies run" } else { "members" });
+    // (separate copies have no health of a cluster: only where they run is said)
+    let mut state = if t == Together::Copies { format!("runs on {up} of {of} nodes") } else { format!("{word}, {up} of {of} members") };
     // (one more word, the weightiest)
     if lost_leader {
         state.push_str(", none leads");
@@ -681,7 +682,7 @@ mod tests {
         let asked: Asked = N.iter().enumerate().map(|(i, n)| said(n, vec![h("guip", Together::Copies, None), h("keycloak", Together::Active, None), h("aopg2", Together::Standby, Some(i == 2)), h("openbao", Together::Consensus, None)])).collect();
         let l = merge(&c, &asked);
         let g = of(&l, "guip");
-        assert_eq!((g.summary.kind.as_str(), g.summary.leader.as_str(), g.summary.fault_tolerance.text.as_str(), g.summary.state.as_str()), ("separate copies", "–", "–", "healthy, 3 of 3 copies run"));
+        assert_eq!((g.summary.kind.as_str(), g.summary.leader.as_str(), g.summary.fault_tolerance.text.as_str(), g.summary.state.as_str()), ("separate copies", "–", "–", "runs on 3 of 3 nodes"));
         assert!(g.summary.absent["leader"].contains("know nothing of each other") && g.summary.absent.contains_key("fault_tolerance"));
         let k = of(&l, "keycloak");
         assert_eq!((k.summary.kind.as_str(), k.summary.fault_tolerance.text.as_str(), k.status), ("all active", "1 of 3", Status::Pass));
@@ -732,7 +733,7 @@ mod tests {
         }
         // a copy down is a warning: the others are no part of it
         let l = merge(&c, &N.iter().enumerate().map(|(i, x)| said(x, vec![if i < 2 { down(h("wfen", Together::Copies, None)) } else { h("wfen", Together::Copies, None) }])).collect());
-        assert_eq!((of(&l, "wfen").status, of(&l, "wfen").summary.state.as_str()), (Status::Warn, "warning, 1 of 3 copies run"));
+        assert_eq!((of(&l, "wfen").status, of(&l, "wfen").summary.state.as_str()), (Status::Warn, "runs on 1 of 3 nodes"));
         // set up differently on one node
         let l = merge(&c, &N.iter().enumerate().map(|(i, x)| said(x, vec![h("guip", if i == 0 { Together::Active } else { Together::Copies }, None)])).collect());
         assert_eq!((of(&l, "guip").summary.kind.as_str(), of(&l, "guip").status), ("separate copies", Status::Warn));

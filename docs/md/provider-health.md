@@ -5,9 +5,9 @@ topic: provider-health
 
 # Provider health — design note
 
-*Why health has two scopes and how provider health is built. The mechanics: [`checks.md`](checks.md#provider-health); the configuration: [`configs.md`](configs.md#providers--provider-health). The architecture: the Claude Doc "AO health check architecture".*
+*Why health has two scopes and how provider health is built. The mechanics: [`checks.md`](checks.md#provider-health); the configuration: [`configs.md`](configs.md#providers--provider-health).*
 
-## The ruling
+## The principle
 
 - Health checks the health of the AO family and of the providers, and reports them apart: AO health and provider health.
 

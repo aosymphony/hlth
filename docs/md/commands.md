@@ -58,7 +58,7 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 ## status
 
 ```sh
-aoex hlth status [--scope all|ao|provider] [--url URL] [--node] [--json]
+aoex hlth status [--scope all|ao|provider] [--url URL] [--node] [--output json]
 ```
 
 - Reads the agent (default `http://127.0.0.1:7899`): `/health/merged` — this node's checks and every peer's last answer.
@@ -72,7 +72,7 @@ aoex hlth status [--scope all|ao|provider] [--url URL] [--node] [--json]
 ## check
 
 ```sh
-aoex hlth check [--scope all|ao|provider] [--class all|cheap|request|hourly] [--component C] [--config PATH] [--json]
+aoex hlth check [--scope all|ao|provider] [--class all|cheap|request|hourly] [--component C] [--config PATH] [--output json]
 ```
 
 - `--scope provider`: only the providers' checks (component `provider`, the sources `providers`); they run in the class `request`.
@@ -83,7 +83,7 @@ aoex hlth check [--scope all|ao|provider] [--class all|cheap|request|hourly] [--
 ## explain
 
 ```sh
-aoex hlth explain [--scope all|ao|provider] [--check NAME] [--url URL] [--json]
+aoex hlth explain [--scope all|ao|provider] [--check NAME] [--url URL] [--output json]
 ```
 
 - `--scope provider`: from the provider verdict through the class, the subclass and the provider to the check, its probe, value, output and the provider's source (its connection file); `--check` names a provider (`servicenow/prod`), its check (`servicenow/prod/provider:login`), a prvd provider (`servicenow`) or a class (`itsm`).
@@ -95,7 +95,7 @@ aoex hlth explain [--scope all|ao|provider] [--check NAME] [--url URL] [--json]
 ## report
 
 ```sh
-aoex hlth report [--scope all|ao|provider] [--window 30d] [--url URL] [--json]
+aoex hlth report [--scope all|ao|provider] [--window 30d] [--url URL] [--output json]
 ```
 
 - Reporting per scope over the period back from now (`90m`, `24h`, `7d`, `2w`; a bare number = seconds), from the transition ledger ([`checks.md`](checks.md#reporting-the-ledger)).

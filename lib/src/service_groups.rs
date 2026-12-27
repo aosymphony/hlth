@@ -472,14 +472,41 @@ fn held(has: &[(&String, &Here)]) -> Held {
         .collect()
 }
 
-fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held) -> Row {
+/// WHO DECIDES A TAKEOVER, where that is a service of its own: on one node only, the
+/// others stand in for each other while that node is there; on none, nobody does.
+/// True: nobody can take over now.
+fn decided_by(ft: &mut Tolerance, word: &str, on: &[&String], silent: bool) -> bool {
+    match on {
+        [one] => {
+            ft.text.push_str(&format!(", not {one}"));
+            ft.means.push_str(&format!("; but while {one} is off, nobody takes over: {word} runs only there"));
+        }
+        [] if silent => {
+            ft.text = "not known".into();
+            ft.means = format!("it is not known on which node {word} runs");
+        }
+        [] => {
+            (ft.survives, ft.text) = (Some(0), format!("0 of {}", ft.of.unwrap_or(0)));
+            ft.means = format!("{word} runs nowhere: nobody takes over");
+            return true;
+        }
+        _ => {}
+    }
+    false
+}
+
+fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held, helpers: &[&String]) -> Row {
     use crate::Status;
     let of = members.len();
     let up = members.iter().filter(|m| m.answers == Some(true)).count();
     let unknown = members.iter().filter(|m| m.answers.is_none()).count();
     let down = of - up - unknown;
     let (survives, loss) = e.at(t);
-    let ft = tolerance(survives, t, of);
+    let mut ft = tolerance(survives, t, of);
+    let stuck = match &e.helper {
+        Some(x) if t.leads() && ft.survives.is_some() => decided_by(&mut ft, &x.word, helpers, unknown > 0),
+        _ => false,
+    };
     // (of several addresses each has a holder of its own: `ao01 .226, ao02 .227`)
     let leaders: Vec<String> = if held.is_empty() { members.iter().filter(|m| m.role == "primary").map(|m| m.node.clone()).collect() } else { held.iter().filter_map(|(id, w)| Some((id, w.as_ref().filter(|w| !w.is_empty())?))).map(|(id, w)| format!("{} .{id}", w.join(" + "))).collect() };
     let too_many = if held.is_empty() { leaders.len() > 1 } else { held.values().flatten().any(|w| w.len() > 1) };
@@ -501,7 +528,7 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held)
     let lost_leader = unknown == 0 && if held.is_empty() { t.leads() && leaders.is_empty() && e.leader_unknown.is_empty() } else { held.values().flatten().any(|w| w.is_empty()) };
     let status = if up == 0 && unknown == 0 || lost_leader || (t != Together::Copies && ft.survives.is_some_and(|s| down > s)) {
         Status::Fail
-    } else if down > 0 || unknown > 0 || too_many || differs {
+    } else if down > 0 || unknown > 0 || too_many || differs || stuck {
         Status::Warn
     } else {
         Status::Pass
@@ -520,6 +547,8 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held)
         state.push_str(", more than one leads");
     } else if unknown > 0 {
         state.push_str(&format!(", {} not known", plural(unknown, "node", "nodes")));
+    } else if stuck {
+        state.push_str(", nobody can take over");
     } else if differs {
         state.push_str(", not set up alike on every node");
     }
@@ -602,7 +631,8 @@ pub fn merge(cat: &[Entry], asked: &Asked) -> List {
         let mut members: Vec<Member> = has.iter().map(|(n, h)| member(e, n, h)).collect();
         members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), answers: None, note: why.clone() }));
         members.sort_by(|a, b| a.node.cmp(&b.node));
-        out.groups.push(row(e, t, members, kinds.len() > 1, &if t == Together::Address { held(&has) } else { Held::new() }));
+        let helpers: Vec<&String> = has.iter().filter(|(_, h)| h.helper).map(|(n, _)| *n).collect();
+        out.groups.push(row(e, t, members, kinds.len() > 1, &if t == Together::Address { held(&has) } else { Held::new() }, &helpers));
     }
     out
 }
@@ -679,7 +709,7 @@ mod tests {
     #[test]
     fn every_kind_says_its_type_and_only_what_it_has() {
         let c = catalogue().unwrap();
-        let asked: Asked = N.iter().enumerate().map(|(i, n)| said(n, vec![h("guip", Together::Copies, None), h("keycloak", Together::Active, None), h("aopg2", Together::Standby, Some(i == 2)), h("openbao", Together::Consensus, None)])).collect();
+        let asked: Asked = N.iter().enumerate().map(|(i, n)| said(n, vec![h("guip", Together::Copies, None), h("keycloak", Together::Active, None), Here { helper: i == 1, ..h("aopg2", Together::Standby, Some(i == 2)) }, h("openbao", Together::Consensus, None)])).collect();
         let l = merge(&c, &asked);
         let g = of(&l, "guip");
         assert_eq!((g.summary.kind.as_str(), g.summary.leader.as_str(), g.summary.fault_tolerance.text.as_str(), g.summary.state.as_str()), ("separate copies", "–", "–", "runs on 3 of 3 nodes"));
@@ -737,6 +767,33 @@ mod tests {
         // set up differently on one node
         let l = merge(&c, &N.iter().enumerate().map(|(i, x)| said(x, vec![h("guip", if i == 0 { Together::Active } else { Together::Copies }, None)])).collect());
         assert_eq!((of(&l, "guip").summary.kind.as_str(), of(&l, "guip").status), ("separate copies", Status::Warn));
+    }
+
+    // tests: list service-groups
+    #[test]
+    fn the_node_with_the_monitor_is_said_as_the_one_that_may_not_fail() {
+        let c = catalogue().unwrap();
+        let at = |on: &[usize], silent: bool| {
+            let mut a: Asked = N.iter().enumerate().map(|(i, n)| said(n, vec![Here { helper: on.contains(&i), ..h("aopg2", Together::Standby, Some(i == 2)) }])).collect();
+            if silent {
+                a.insert("n1".into(), Err("its health agent does not answer".into()));
+            }
+            of(&merge(&c, &a), "aopg2").clone()
+        };
+        let g = at(&[1], false);
+        assert_eq!((g.summary.fault_tolerance.text.as_str(), g.summary.fault_tolerance.survives, g.status), ("1 of 3, not n2", Some(1), Status::Pass));
+        assert!(g.summary.fault_tolerance.means.contains("while n2 is off, nobody takes over"), "{:?}", g.summary.fault_tolerance);
+        // it moved: the text goes with it
+        assert_eq!(at(&[0], false).summary.fault_tolerance.text, "1 of 3, not n1");
+        // two of them stand in for each other
+        assert_eq!(at(&[0, 1], false).summary.fault_tolerance.text, "1 of 3");
+        // it runs nowhere, or nobody knows where
+        let g = at(&[], false);
+        assert_eq!((g.summary.fault_tolerance.text.as_str(), g.status, g.summary.state.as_str()), ("0 of 3", Status::Warn, "warning, 3 of 3 members, nobody can take over"));
+        assert_eq!(at(&[], true).summary.fault_tolerance.text, "not known");
+        // a service that decides by itself has no such node
+        let l = merge(&c, &N.iter().enumerate().map(|(i, n)| said(n, vec![h("ceph-mgr", Together::Standby, Some(i == 1))])).collect());
+        assert_eq!(of(&l, "ceph-mgr").summary.fault_tolerance.text, "1 of 3");
     }
 
     // tests: list service-groups

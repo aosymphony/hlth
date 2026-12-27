@@ -13,11 +13,11 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 31 cases in 31 scenario files |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 32 cases in 32 scenario files |
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 24 |
-| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 6 |
-| unit tests | `#[test]` in the crates' `src/` | 224 |
+| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 7 |
+| unit tests | `#[test]` in the crates' `src/` | 235 |
 | integration tests | `#[test]` in the crates' `tests/` | 6 |
 
 ### Rust tests per crate
@@ -25,11 +25,11 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 12 | 0 | 0 |
-| `hlth-lib` | 212 | 6 | 0 |
+| `hlth-lib` | 223 | 6 | 0 |
 
 ## 2. The commands and their tests
 
-9 commands; 6 have every test kind their class requires.
+10 commands; 7 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -58,7 +58,6 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `an_accepted_check_and_other_checks_have_no_limit` | test | an accepted check and other checks have no limit |
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
 | `check` | unit | 14 more in `hlth-lib` | test | |
-| `check` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
 | `check` | integration | `hlth-lib` `the_check_an_operator_reads` | test | the check an operator reads |
 | `check` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
 | `check` | cli, integration | `ceph-live` | live-unverified | hlth's ceph adapter live against a Ceph 19 cluster (one mon, one mgr, two memstore OSDs) in podman — HEALTH_OK, quorum and OSDs pass |
@@ -76,8 +75,15 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `explain` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
 | `explain` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `explain` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
-| `explain` | integration | `cimp:rca-root-cause` (rca-root-cause) | exit | cimp analyze estate --analyser obsv,rca against stand-ins — the check deciding the estate with its path, a forecast on ao01 under ao01's failing check (root cause) |
 | `get policy` | — | — | — | excluded by the test plan |
+| `list service-groups` | cli | `service-groups` | asserted | hlth list service-groups — two stand-in agents and a silent third node: primary and standby with its leader, all active, separate copies that say only on how many nodes they run, the silent node named with its reason an… |
+| `list service-groups` | unit | `hlth-lib` `the_catalogue_is_whole` | test | the catalogue is whole |
+| `list service-groups` | unit | `hlth-lib` `every_kind_says_its_type_and_only_what_it_has` | test | every kind says its type and only what it has |
+| `list service-groups` | unit | `hlth-lib` `a_node_that_does_not_answer_is_not_known_and_never_down` | test | a node that does not answer is not known and never down |
+| `list service-groups` | unit | `hlth-lib` `what_fails_is_said` | test | what fails is said |
+| `list service-groups` | unit | `hlth-lib` `a_service_of_one_node_is_no_cluster` | test | a service of one node is no cluster |
+| `list service-groups` | unit | `hlth-lib` `a_node_looks_at_itself_without_any_right` | test | a node looks at itself without any right |
+| `list service-groups` | unit | 5 more in `hlth-lib` | test | |
 | `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `report` | unit | `hlth-lib` `availability_failures_and_mttr_per_scope` | test | availability failures and mttr per scope |
 | `report` | unit | `hlth-lib` `a_downtime_ends_the_down_time_but_is_no_recovery` | test | a downtime ends the down time but is no recovery |
@@ -85,7 +91,6 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `report` | unit | `hlth-lib` `the_ledger_appends_reads_and_compacts` | test | the ledger appends reads and compacts |
 | `report` | unit | `hlth-lib` `periods_parse` | test | periods parse |
 | `report` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
-| `report` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
 | `serve` | cli | `admission-alert` | asserted | hlth serve — a file system nears and crosses the level at which the node takes no new work: hlth.admission.warn, then hlth.admission.fail arrive at a stand-in webhook through the real notifier and its shipped route hlth… |
 | `serve` | cli | `alerts-to-notifier` | exit | hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.ao.check.fail (critical, labels scope/node/component/check, dedup key), its recovery after three runs resolves it (h… |
 | `serve` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
@@ -122,7 +127,6 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `status` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
 | `status` | integration | `hlth-lib` `the_agent_answers_the_three_endpoints` | test | the agent answers the three endpoints |
 | `status` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
-| `status` | cli, integration | `cimp:live-estate` | live-unverified | Scenario (live): cimp analyze estate as a dry run against the real families of the estate (hlth, bnch, moni, obsv, wfen, wlen) — hlth ran, every finding names the aoex commands that read it, rca and dora ran or said why… |
 
 ## 3. Not tested yet
 

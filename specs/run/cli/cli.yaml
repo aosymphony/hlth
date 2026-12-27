@@ -209,6 +209,53 @@ commands:
             possible_values:
             - text
             - json
+  list:
+    about: |-
+      List: service-groups — the services that run on several nodes,
+      and how their nodes belong together
+    compiled: true
+    commands:
+      service-groups:
+        about: |-
+          The services that run on two nodes or more: how the nodes belong
+          together, who leads, how many may fail, how it stands
+        about_long: |-
+          The services that run on two nodes or more: how the nodes belong
+          together, who leads, how many may fail, how it stands.
+
+          The types: primary and standby (one leads, the others take
+          over), all active (every node serves the same), one active,
+          address moves, and separate copies (every node has its own, and
+          they know nothing of each other). Clusters whose members vote
+          are `aoex rftm list clusters`. The health agent of every node
+          says what runs on it; the nodes are those of the estate's node
+          list, the peers of hlth.yaml and this one, so every node gives
+          the same list. A node that does not answer is "not known", never
+          down. Nothing needs a right, no key is read. Exit 0; 3 no node
+          could be asked and this one could not be looked at.
+        parameters:
+          timeout:
+            help: |-
+              How long a node's agent may take, in seconds (1–60)
+            type: uint
+            value: TIMEOUT
+            default: '3'
+          config:
+            help: |-
+              The estate's configuration file; empty =
+              `$AO_HOME/config/hlth/hlth.yaml`
+            type: path
+            value: CONFIG
+            default: ''
+          output:
+            help: |-
+              What is written on stdout: text | json
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
   report:
     about: |-
       Reporting per scope: availability, failures and MTTR over a
@@ -332,6 +379,7 @@ commands:
             - explain
             - report
             - serve
+            - list service-groups
             - show hsm
           name:
             help: |-
@@ -378,6 +426,14 @@ commands:
             parameters:
             - check
             - url
+            - output
+          list service-groups:
+            about: |-
+              The services that run on two nodes or more: how the nodes belong
+              together, who leads, how many may fail, how it stands
+            parameters:
+            - timeout
+            - config
             - output
           report:
             about: |-

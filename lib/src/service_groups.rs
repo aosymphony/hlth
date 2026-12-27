@@ -90,6 +90,8 @@ pub struct Entry {
     #[serde(default)]
     pub needs: String,
     #[serde(default)]
+    pub in_step: String,
+    #[serde(default)]
     pub helper: Option<Helper>,
     pub loss: String,
 }
@@ -417,6 +419,8 @@ pub struct Row {
     pub loss: String,
     /// what it cannot work without, a sentence; "" = nothing said
     pub needs: String,
+    /// how its members stay in step, a sentence; "" = nothing said, or separate copies
+    pub in_step: String,
     pub starts: String,
     pub summary: Summary,
     pub service_members: Vec<Member>,
@@ -559,6 +563,7 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held,
         units: e.units.clone(),
         loss: loss.into(),
         needs: if ft.survives.is_some() { e.needs.clone() } else { String::new() },
+        in_step: if t == Together::Copies { String::new() } else { e.in_step.clone() },
         starts: "systemd starts it on every node, each for itself".into(),
         summary: Summary {
             kind: t.word().into(),
@@ -794,6 +799,20 @@ mod tests {
         // a service that decides by itself has no such node
         let l = merge(&c, &N.iter().enumerate().map(|(i, n)| said(n, vec![h("ceph-mgr", Together::Standby, Some(i == 1))])).collect());
         assert_eq!(of(&l, "ceph-mgr").summary.fault_tolerance.text, "1 of 3");
+    }
+
+    // tests: list service-groups
+    #[test]
+    fn a_cluster_says_how_its_members_stay_in_step_and_separate_copies_do_not() {
+        let c = catalogue().unwrap();
+        let l = merge(&c, &N.iter().map(|n| said(n, vec![h("keycloak", Together::Active, None), h("wikijs", Together::Active, None), h("arti", Together::Copies, None)])).collect());
+        assert!(of(&l, "keycloak").in_step.contains("speak with each other"));
+        assert!(of(&l, "wikijs").in_step.contains("only through the database"));
+        assert_eq!(of(&l, "arti").in_step, "");
+        // every service that is a cluster from the start says it
+        for e in c.iter().filter(|e| !matches!(e.together, Together::Copies | Together::Consensus)) {
+            assert!(!e.in_step.is_empty(), "{}", e.name);
+        }
     }
 
     // tests: list service-groups

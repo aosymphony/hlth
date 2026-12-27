@@ -80,6 +80,10 @@ pub struct State {
     /// their events held back, raised when they come out still failing
     #[serde(default)]
     pub suppressed: BTreeMap<String, String>,
+    /// what of the services over several nodes runs here (crate::service_groups;
+    /// looked at in every cheap pass, not kept)
+    #[serde(skip)]
+    pub service_groups: Option<crate::service_groups::NodeAnswer>,
     /// the last loop tick (live)
     pub tick: Option<DateTime<Utc>>,
     /// the roll-up model (derived at the start; not kept)
@@ -286,6 +290,13 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
     out
 }
 
+/// This node's part of the services over several nodes; none: it could not be looked at.
+pub fn service_groups_here(cfg: &Config, t: &Thresholds, roots: &Roots, now: DateTime<Utc>) -> Option<crate::service_groups::NodeAnswer> {
+    use crate::service_groups as sg;
+    let groups = sg::catalogue().and_then(|c| sg::here(&c, &sg::Look::at(&roots.home, Duration::from_secs(t.probe_timeout_s)))).map_err(|e| eprintln!("hlth: {e}")).ok()?;
+    Some(sg::NodeAnswer { node: cfg.node_name(), time: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), groups })
+}
+
 /// A plain probe of the configuration (port, unit, request, icmp, dns, grpc, plugin).
 pub fn plain(p: &crate::config::PlainProbe, target: &str, t: &Thresholds) -> Check {
     use crate::netprobes;
@@ -417,7 +428,14 @@ impl Agent {
             };
             let checks = poll_peers(&self.cfg, &self.t, &mut peers, started, now);
             let drift = crate::estate::drift(&fresh, &peers);
-            self.state.lock().unwrap().peers = peers;
+            let own = service_groups_here(&self.cfg, &self.t, &self.roots, now);
+            let mut st = self.state.lock().unwrap();
+            st.peers = peers;
+            // (one look that failed keeps the last one, with its time)
+            if own.is_some() {
+                st.service_groups = own;
+            }
+            drop(st);
             fresh.extend(checks);
             fresh.extend(drift);
         }
@@ -698,6 +716,12 @@ pub fn respond(path: &str, st: &State, _t: &Thresholds, release: &str, now: Date
                 None => (404, serde_json::json!({"key": key, "status": "fail", "output": format!("no check {key} on this node (not configured, or the agent has not run it yet)")})),
             }
         }
+        // WHAT RUNS HERE of the services over several nodes: names, states, who
+        // leads as far as a node sees it — no secret, no address
+        crate::service_groups::PATH => match &st.service_groups {
+            Some(a) => (200, serde_json::json!(a)),
+            None => (503, serde_json::json!({"status": "fail", "output": "the services of this node were not looked at yet"})),
+        },
         "/health/model" => {
             let scope = match crate::providers::Scope::parse(query(full, "scope").as_deref().unwrap_or("all")) {
                 Ok(s) => s,
@@ -720,7 +744,7 @@ pub fn respond(path: &str, st: &State, _t: &Thresholds, release: &str, now: Date
             let ledger = st.ledger.as_deref().map(crate::report::read).unwrap_or_default();
             (200, report_answer(&ledger, scope, now - period, now))
         }
-        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/check, /health/model, /health/report, /metrics")})),
+        _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/check, /health/model, /health/report, /health/service-groups, /metrics")})),
     }
 }
 
@@ -953,6 +977,11 @@ mod tests {
         assert_eq!((code, body["status"].as_str()), (503, Some("fail")));
         assert!(body["output"].as_str().unwrap().contains("node:disk:/"));
         assert_eq!(respond("/nope", &st, &t, "r", now).0, 404);
+        // the services over several nodes: not looked at yet, then this node's part
+        assert_eq!(respond("/health/service-groups", &st, &t, "r", now).0, 503);
+        st.service_groups = Some(crate::service_groups::NodeAnswer { node: "ao01".into(), ..Default::default() });
+        let (sc, sb) = respond("/health/service-groups", &st, &t, "r", now);
+        assert_eq!((sc, sb["node"].as_str(), sb["groups"].as_array().map(Vec::len)), (200, Some("ao01"), Some(0)));
         // one check by its key: the status, 503 on fail, 404 unknown, 400 no key
         let (cc, cb) = respond("/health/check?key=node:disk:/", &st, &t, "r", now);
         assert_eq!((cc, cb["status"].as_str(), cb["output"].as_str()), (503, Some("fail"), Some("5 % free")));

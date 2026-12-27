@@ -1,0 +1,39 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-list-service-groups 1  "aoex-hlth-list-service-groups " 
+.SH NAME
+aoex\-hlth\-list\-service\-groups \- The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands
+.SH SYNOPSIS
+\fBaoex\-hlth\-list\-service\-groups\fR [\fB\-\-timeout\fR] [\fB\-\-config\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands.
+.PP
+The types: primary and standby (one leads, the others take over), all active (every node serves the same), one active, address moves, and separate copies (every node has its own, and they know nothing of each other). Clusters whose members vote are `aoex rftm list clusters`. The health agent of every node says what runs on it; the nodes are those of the estate\*(Aqs node list, the peers of hlth.yaml and this one, so every node gives the same list. A node that does not answer is "not known", never down. Nothing needs a right, no key is read. Exit 0; 3 no node could be asked and this one could not be looked at.
+.SH OPTIONS
+.TP
+\fB\-\-timeout\fR \fI<TIMEOUT>\fR [default: 3]
+How long a node\*(Aqs agent may take, in seconds (1–60)
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR [default: ]
+The estate\*(Aqs configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+What is written on stdout: text | json
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth list service\-groups
+  aoex hlth list service\-groups \-\-output json
+  aoex hlth list service\-groups \-\-timeout 5

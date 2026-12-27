@@ -1,0 +1,52 @@
+# THE SERVICES THAT RUN ON SEVERAL NODES, and how their nodes belong together (hlth-lib service_groups).
+# The agent of every node looks which of them run on it; `aoex hlth list service-groups` puts the nodes together.
+#
+#   name      the row's name: short, fixed, the technical name the estate uses
+#   what      what it is, in a few words
+#   units     the systemd services a node runs it as (`*`: any characters)
+#   without   units of that pattern that are not it
+#   together  how the nodes belong together:
+#               standby    one node leads, the others follow and take over
+#               active     every node serves, all on the same data
+#               address    one node serves, its address moves to another one when it fails
+#               copies     every node has its own, and they know nothing of each other
+#               consensus  the members vote: that is rftm's (`aoex rftm list clusters`); here only its nodes are told
+#   when      settings of the node that change it, the first that holds: {var, file (under $AO_HOME/config), is, together, survives, loss}
+#               is: set (not empty, not none) | shared (a folder on a file system of several nodes, or copied to every node by the estate's store) | a beginning ("fs:")
+#               published: a file with the nodes the way in leads to (`<node> in-step`); two at least, else it does not hold
+#   leads     how a node sees that it leads: postgres (the server's own processes) | port:<n> (a port only the leader opens) |
+#               address:<beginning of the files> (keepalived's own word, a file per address)
+#   leader_unknown  why nobody says who leads, where that is so
+#   survives  how many nodes may fail: one | others (all but one); not given = none is made up for
+#   needs     what it cannot work without, as a sentence
+#   in_step   how its members stay in step, as a sentence (not said of separate copies)
+#   helper    a service on one node only that the takeover needs: {unit, word}
+#   loss      what it means when one node fails
+groups:
+  - {name: guip, what: "AO's GUI", units: [ao-guip-estate.service], together: copies, when: [{var: AO_SESSION_DIR, file: ao.env, is: shared, published: /run/front-door/gui-nodes, together: active, survives: others, loss: "the GUIs of the other nodes go on, with the same sign-ins"}], loss: "the GUI of that node is gone, with the sign-ins made there; the GUIs of the other nodes go on"}
+  - {name: wfen, what: "the workflow engine", units: [ao-wfen.service], together: copies, when: &plane [{var: AO_ENGINE_PLANE, file: ao.env, is: set, together: active, survives: one, loss: "the other nodes take over its work"}, {var: AO_HA_PLANE, file: ao.env, is: set, together: active, survives: one, loss: "the other nodes take over its work"}], loss: "the workflows and schedules of that node stand still until it is back; no other node takes them over"}
+  - {name: wlen, what: "the workload engine", units: [ao-wlen.service], together: copies, when: *plane, loss: "the workloads of that node stand still until it is back; no other node takes them over"}
+  - {name: wlen-sched, what: "the workload engine's scheduler", units: [ao-wlen-sched.service], together: copies, when: *plane, loss: "the queue of that node is not worked on until it is back"}
+  - {name: dmsp, what: "the document store", units: [ao-dmsp.service], together: copies, loss: "the documents kept on that node cannot be read until it is back"}
+  - {name: arti, what: "the artifact repository", units: [ao-arti.service], together: copies, when: [{var: AO_ARTI_STORE_DIR, file: arti/arti.env, is: shared, together: active, survives: one, loss: "the other nodes go on with the same artifacts"}], needs: "It cannot work without the shared file system under it.", in_step: "Its members do not speak with each other: they work in the same folder of the shared file system.", loss: "the artifacts kept on that node cannot be fetched until it is back"}
+  - {name: ctpl, what: "AO's control plane", units: [ao-ctpl.service], together: copies, loss: "the control plane of that node is gone until it is back"}
+  - {name: hlth, what: "the health agents", units: [ao-hlth.service], together: copies, loss: "that node is not checked until it is back"}
+  - {name: mail, what: "the mail relay", units: [ao-mail.service], together: copies, loss: "the mails waiting on that node are sent when it is back"}
+  - {name: shpp, what: "the shop pages", units: [ao-shpp-serve.service], together: copies, loss: "the shop pages of that node are gone; those of the other nodes go on"}
+  - {name: keycloak, what: "Keycloak, the sign-in", units: [kc-node.service, keycloak-node.service], together: active, survives: one, needs: "It cannot work without its database.", in_step: "Its members form a cluster of their own and speak with each other (Infinispan); who is signed in is kept in its database.", loss: "a sign-in under way fails once; who is signed in stays so"}
+  - {name: pomerium, what: "Pomerium, the access proxy", units: [pomerium.service], together: active, survives: one, needs: "It cannot work without its database.", in_step: "Its members do not speak with each other: they stay in step only through the database.", loss: "who came in through that node comes in through another one, if the public address leads there"}
+  - {name: pa-routes, what: "the access proxy's routes", units: [pa-routes.service], together: active, survives: one, needs: "It cannot work without the database the routes are in.", in_step: "Its members do not speak with each other: they stay in step only through the database.", loss: "the other nodes keep their routes up to date"}
+  - {name: keepalived, what: "the public address", units: [keepalived.service], together: address, leads: "address:/run/front-door/front_door_", leader_unknown: "the nodes do not say which of them holds the address", in_step: "The nodes watch each other over the network (VRRP).", loss: "the address moves to another node"}
+  - {name: aopg2, what: "PostgreSQL with pg_auto_failover, the databases of the wikis", units: [apps-pg.service], together: standby, leads: postgres, survives: one, helper: {unit: apps-pgaf-monitor.service, word: "the monitor that decides a takeover"}, in_step: "The primary sends every change to the standbys.", loss: "if the primary fails, the monitor makes a standby the primary; while the monitor's node is down, nobody takes over"}
+  - {name: kc-pooler, what: "the connection pooler before aopg1", units: [kc-pooler.service, keycloak-pooler.service], together: copies, loss: "only the services of that node used it"}
+  - {name: apps-pooler, what: "the connection pooler before aopg2", units: [apps-pooler.service], together: copies, loss: "only the services of that node used it"}
+  - {name: wikijs, what: "the wiki", units: [wikijs-node.service], together: active, survives: one, needs: "It cannot work without its database.", in_step: "Its members do not speak with each other: they stay in step only through the database.", loss: "the other nodes go on with the same pages"}
+  - {name: wikijs3, what: "the wiki, version 3", units: [wikijs3-node.service], together: active, survives: one, needs: "It cannot work without its database.", in_step: "Its members do not speak with each other: they stay in step only through the database.", loss: "the other nodes go on with the same pages"}
+  - {name: ceph-mgr, what: "Ceph's managers", units: ["ceph-*@mgr.*.service"], together: standby, leads: "port:8765", survives: one, needs: "It cannot work without the majority of Ceph's monitors.", in_step: "Ceph's monitors decide which of them leads.", loss: "if the one that leads fails, a standby takes over"}
+  - {name: ceph-mds, what: "Ceph's file system servers", units: ["ceph-*@mds.*.service"], together: standby, leader_unknown: "only Ceph's administrators may ask which of them lead", survives: one, needs: "It cannot work without the majority of Ceph's monitors.", in_step: "Ceph's monitors decide which of them leads.", loss: "access to shared files waits until a standby has taken over"}
+  - {name: ceph-osd, what: "Ceph's disks", units: ["ceph-*@osd.*.service"], together: active, survives: one, needs: "It cannot work without the majority of Ceph's monitors.", in_step: "The disks speak with each other: every change is written on several nodes.", loss: "every piece of data is still there on the other nodes"}
+  - {name: rustfs, what: "the backup store (S3)", units: [rustfs.service], together: active, survives: one, needs: "It cannot work without four of its six disks.", in_step: "Its members speak with each other: every object is spread over the disks of all nodes.", loss: "the other nodes go on reading and writing"}
+  - {name: ceph, what: "Ceph's monitors", units: ["ceph-*@mon.*.service", "ceph-mon@*.service"], together: consensus, loss: ""}
+  - {name: openbao, what: "OpenBao, the key store", units: [openbao.service], together: consensus, loss: ""}
+  - {name: gui-store, what: "the store of the GUI's sign-ins", units: [ao-gui-store.service], together: consensus, loss: ""}
+  - {name: estate-store, what: "the estate's store", units: [ao-estate-store.service], together: consensus, loss: ""}

@@ -66,6 +66,8 @@ pub mod reading;
 pub mod providers;
 pub mod report;
 pub mod standing;
+/// The services that run on several nodes, and how their nodes belong together.
+pub mod service_groups;
 /// The read-only status page: offers by title, no internal names, off by default.
 pub mod statuspage;
 pub mod status;

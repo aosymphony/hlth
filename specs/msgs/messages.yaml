@@ -44,6 +44,10 @@ messages:
     severity: W
     text: "{url}: no agent answers ({reason}) — the report from the ledger here ({ledger})"
 
+  1012:
+    severity: E
+    text: "the services over several nodes cannot be listed: {reason}"
+
   # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
   # every family) ─────────────────────────────────────────────────
   8001:

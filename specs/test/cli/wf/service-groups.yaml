@@ -1,0 +1,61 @@
+# AO workflow — scenario: service-groups
+#
+# THE SERVICES OVER SEVERAL NODES (list service-groups): two stand-in agents
+# answer /health/service-groups for n1 and n2 (fixtures/service-groups.py), n3
+# is a peer nobody answers for. A service that follows a primary, one that
+# serves everywhere and one that every node has for itself are three types; the
+# copies never say that they are healthy; n3 is not known, never down; a
+# cluster whose members vote is only named, it is rftm's row. While a release
+# is rolled out, a node still runs the agent of the release before: it is not
+# known either, with that reason, and counted nowhere as running or down.
+name: service-groups
+description: |-
+  Scenario: hlth list service-groups — two stand-in agents and a silent third node: primary and standby with its leader, all active, separate copies that say only on how many nodes they run, the silent node named with its reason and never called down, a cluster that votes left to rftm; the text names the same.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (service-groups.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single-fake
+audience: quick
+tasks:
+- name: three-types-and-a-silent-node
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    a=$(aoex util acquire port); b=$(aoex util acquire port); c=$(aoex util acquire port);
+    python3 "${FIXTURES}/service-groups.py" n1 "$a" & s1=$!; python3 "${FIXTURES}/service-groups.py" n2 "$b" & s2=$!;
+    trap 'kill $s1 $s2 2>/dev/null' EXIT; sleep 1;
+    printf 'node: n1\nlisten: 127.0.0.1:%s\npeers: [n2=127.0.0.1:%s, n3=127.0.0.1:%s]\n' "$a" "$b" "$c" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth list service-groups --timeout 3 --output json > "${WORK}/out.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); g={x["cluster"]: x for x in v["groups"]};
+    s=lambda n: g[n]["summary"];
+    assert (s("aopg2")["type"], s("aopg2")["leader"])==("primary and standby","n2"), s("aopg2");
+    assert s("keycloak")["type"]=="all active" and s("keycloak")["state"].startswith("warning, 2 of 3 members"), s("keycloak");
+    assert s("guip")["type"]=="separate copies" and s("guip")["state"].startswith("runs on 2 of 3 nodes") and "healthy" not in s("guip")["state"], s("guip");
+    assert "n3" in v["silent"] and "not healthy" not in json.dumps(g), v;
+    assert "ceph" not in g and [c["cluster"] for c in v["consensus"]]==["ceph"], v' "${WORK}/out.json";
+    aoex hlth list service-groups --timeout 3 > "${WORK}/out.txt";
+    grep -q 'separate copies' "${WORK}/out.txt"; grep -q 'n3 is not known' "${WORK}/out.txt"; grep -q 'aoex rftm show cluster --cluster ceph' "${WORK}/out.txt"
+- name: a-node-with-the-agent-of-the-release-before
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    a=$(aoex util acquire port); b=$(aoex util acquire port); c=$(aoex util acquire port);
+    python3 "${FIXTURES}/service-groups.py" n1 "$a" & s1=$!; python3 "${FIXTURES}/service-groups.py" n2 "$b" & s2=$!; python3 "${FIXTURES}/service-groups.py" n3 "$c" older & s3=$!;
+    trap 'kill $s1 $s2 $s3 2>/dev/null' EXIT; sleep 1;
+    printf 'node: n1\nlisten: 127.0.0.1:%s\npeers: [n2=127.0.0.1:%s, n3=127.0.0.1:%s]\n' "$a" "$b" "$c" > "${AO_HOME}/config/hlth/hlth.yaml";
+    aoex hlth list service-groups --timeout 3 --output json > "${WORK}/older.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); g={x["cluster"]: x for x in v["groups"]};
+    s=lambda n: g[n]["summary"]["state"];
+    assert "older release" in v["silent"]["n3"], v["silent"];
+    assert s("keycloak")=="warning, 2 of 3 members, 1 node not known", s("keycloak");
+    assert s("guip")=="runs on 2 of 3 nodes, 1 node not known", s("guip");
+    assert s("aopg2").endswith("1 node not known") and g["aopg2"]["summary"]["leader"]=="n2", g["aopg2"]["summary"];
+    m={x["node"]: x for x in g["keycloak"]["service_members"]};
+    assert m["n3"]["state"]=="not known" and m["n3"]["answers"] is None, m["n3"];
+    assert "not healthy" not in json.dumps(g) and "down" not in json.dumps(g["keycloak"]), g["keycloak"]' "${WORK}/older.json";
+    aoex hlth list service-groups --timeout 3 > "${WORK}/older.txt";
+    grep -q 'n3 is not known' "${WORK}/older.txt"; grep -q 'older release' "${WORK}/older.txt"

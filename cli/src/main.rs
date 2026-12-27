@@ -120,6 +120,34 @@ enum ShowWhat {
     },
 }
 
+/// What `list` lists.
+#[derive(Subcommand)]
+enum ListWhat {
+    /// The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands.
+    ///
+    /// The types: primary and standby (one leads, the others take over), all
+    /// active (every node serves the same), one active, address moves, and
+    /// separate copies (every node has its own, and they know nothing of each
+    /// other). Clusters whose members vote are `aoex rftm list clusters`.
+    /// The health agent of every node says what runs on it; the nodes are
+    /// those of the estate's node list, the peers of hlth.yaml and this one,
+    /// so every node gives the same list. A node that does not answer is "not
+    /// known", never down. Nothing needs a right, no key is read. Exit 0; 3
+    /// no node could be asked and this one could not be looked at.
+    #[command(after_long_help = "Examples:\n  aoex hlth list service-groups\n  aoex hlth list service-groups --output json\n  aoex hlth list service-groups --timeout 5")]
+    ServiceGroups {
+        /// How long a node's agent may take, in seconds (1–60).
+        #[arg(long, value_name = "TIMEOUT", default_value_t = 3, value_parser = clap::value_parser!(u64).range(1..=60))]
+        timeout: u64,
+        /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
+        #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
+        config: String,
+        /// What is written on stdout: text | json.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
+}
+
 #[derive(Subcommand)]
 enum Top {
     /// The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check).
@@ -256,6 +284,11 @@ enum Top {
         /// The form of the answer: text or json (json: with --once true: the health+json answer instead of lines).
         #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
+    },
+    /// List: service-groups — the services that run on several nodes, and how their nodes belong together.
+    List {
+        #[command(subcommand)]
+        what: ListWhat,
     },
     /// Show a reading of this node, read only: `show hsm` — the PKCS#11 tokens (HSMs).
     Show {
@@ -453,6 +486,14 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             a.run_forever();
             Ok(ExitCode::SUCCESS)
         }
+        Top::List { what: ListWhat::ServiceGroups { timeout, config, output } } => {
+            let l = service_groups(&config, Duration::from_secs(timeout))?;
+            match output {
+                Output::Json => println!("{}", serde_json::to_string_pretty(&l).unwrap_or_default()),
+                Output::Text => println!("{}", service_groups_text(&l)),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Top::Show { what: ShowWhat::Hsm { pkcs11_module, token_label, key_label, output } } => {
             let module = fndn_pkcs11::module_for(pkcs11_module.trim());
             let facts = fndn_pkcs11::read(Path::new(&module), fndn_pkcs11::ReadOpts::default());
@@ -471,6 +512,49 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
         Top::GenMan { out } => gen_man(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
         Top::GenSpecsCli { out } => gen_specs_cli(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
     }
+}
+
+/// THE SERVICES OVER SEVERAL NODES: every node of the estate asked. This node is
+/// looked at directly when its agent does not say (stopped, or of an older release).
+fn service_groups(config: &str, limit: Duration) -> Result<hlth_lib::service_groups::List, Fail> {
+    use hlth_lib::service_groups as sg;
+    let (roots, cfg, t, _) = load(config)?;
+    let cat = sg::catalogue().map_err(|e| Fail(3, msg(1012, &[("reason", &e)])))?;
+    let me = cfg.node_name();
+    let plane = if cfg.estate.plane.trim().is_empty() { [roots.data.join("estate"), roots.data.join("cephfs/estate")].into_iter().find(|d| d.is_dir()).unwrap_or_else(|| roots.data.join("estate")) } else { PathBuf::from(cfg.estate.plane.trim()) };
+    let mut nodes: std::collections::BTreeMap<String, String> = sg::estate_nodes(&plane).into_iter().map(|n| (n.clone(), format!("{n}:{DEFAULT_PORT}"))).collect();
+    nodes.extend(cfg.peer_list());
+    let listen = cfg.listen_addr();
+    nodes.insert(me.clone(), format!("127.0.0.1:{}", listen.rsplit(':').next().unwrap_or("7899")));
+    let mut asked = sg::ask(&nodes, limit);
+    if asked.get(&me).is_none_or(|a| a.is_err()) {
+        if let Some(a) = agent::service_groups_here(&cfg, &t, &roots, chrono::Utc::now()) {
+            asked.insert(me, Ok(a));
+        }
+    }
+    if asked.values().all(|a| a.is_err()) {
+        return Err(Fail(3, msg(1012, &[("reason", "no node said what runs on it")])));
+    }
+    Ok(sg::merge(&cat, &asked))
+}
+
+fn service_groups_text(l: &hlth_lib::service_groups::List) -> String {
+    let head = ["CLUSTER", "TYPE", "FAULT TOLERANCE", "NODES", "LEADER", "STATE"].map(String::from);
+    let rows: Vec<[String; 6]> = std::iter::once(head)
+        .chain(l.groups.iter().map(|g| {
+            let s = &g.summary;
+            [g.cluster.clone(), s.kind.clone(), s.fault_tolerance.text.clone(), s.nodes.join(", "), s.leader.clone(), s.state.clone()]
+        }))
+        .collect();
+    let wide: Vec<usize> = (0..6).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
+    let mut o: Vec<String> = rows.iter().map(|r| (0..6).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
+    for v in &l.consensus {
+        o.push(format!("{} votes: aoex rftm show cluster --cluster {}", v.cluster, v.cluster));
+    }
+    for (n, why) in &l.silent {
+        o.push(format!("{n} is not known: {why}"));
+    }
+    o.join("\n")
 }
 
 /// `show hsm` as text: the module, each slot and token, the findings.

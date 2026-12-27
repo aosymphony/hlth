@@ -16,7 +16,7 @@
 | Crate | What it holds |
 |---|---|
 | `hlth-lib` | the status functions, the check and the health+json answer, the probes, the adapters, the hold, the allow-list, the roll-up model, provider health, the ledger and the reports, the login journey, the events, the agent (loop, peers, state, HTTP answers) |
-| `aoex-hlth` | `aoex hlth status` (the trees per scope), `check` (the probes now), `explain` (a fail walked down to its probe), `report` (availability, failures, MTTR per scope), `serve` (the agent, unit `ao-hlth`) |
+| `aoex-hlth` | `aoex hlth status` (the trees per scope), `check` (the probes now), `explain` (a fail walked down to its probe), `report` (availability, failures, MTTR per scope), `list service-groups` (the services over several nodes, how their nodes belong together), `serve` (the agent, unit `ao-hlth`) |
 
 > **substrate · platform** · kind service · surfaces: CLI (`aoex hlth`), daemon (`ao-hlth.service`, port 7899)
 
@@ -28,6 +28,7 @@ aoex hlth status --scope provider
 aoex hlth explain --check ceph:quorum
 aoex hlth report --scope provider --window 7d
 aoex hlth check --class cheap --component node
+aoex hlth list service-groups
 aoex hlth serve --once true
 ```
 

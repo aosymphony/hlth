@@ -123,7 +123,7 @@ aoex hlth show hsm [--pkcs11-module nitrokey|yubihsm|softhsm|PATH] [--token-labe
 aoex hlth serve [--listen ADDR] [--config PATH] [--once true] [--output json]
 ```
 
-- The agent (unit `hlth`): the probes by cost, the hold, the allow-list, the events, the peers, the state; answers GET `/health/live`, `/health/ready`, `/health`, `/health/merged`, `/health/model?scope=ao|provider|all`, `/health/report?scope=…&period=…` (`/healthz` = live) as `application/health+json`.
+- The agent (unit `ao-hlth`): the probes by cost, the hold, the allow-list, the events, the peers, the state; answers GET `/health/live`, `/health/ready`, `/health`, `/health/merged`, `/health/model?scope=ao|provider|all`, `/health/report?scope=…&period=…` (`/healthz` = live) as `application/health+json`.
 - Probes the providers when `providers.node` names this node or is empty; appends every published change to the ledger.
 - `--listen`: default the configuration's `listen`, else `0.0.0.0:7899`; a port it cannot bind: HLTH1006E.
 - `--once`: every class once, the answer printed, the state written, the events raised; exit by the status.

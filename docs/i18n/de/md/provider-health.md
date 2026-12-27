@@ -1,14 +1,14 @@
 ---
 kind: design
 topic: provider-health
-translated_from: {source: md/provider-health.md, sha256: fd31c489b2b5b973902327a896f5b0cc796618b9f298871e6126de1a5bd52040, lang: de}
+translated_from: {source: md/provider-health.md, sha256: e51a9d9be99611b82ec98700cc02f6f9e24835e401fcf5523fbb6f8b6ef93818, lang: de}
 ---
 
 # Provider-Health – Designnotiz
 
-*Warum Health zwei Geltungsbereiche hat und wie Provider-Health gebaut ist. Die Mechanik: [`checks.md`](checks.md#provider-health); die Konfiguration: [`configs.md`](configs.md#providers--provider-health). Die Architektur: das Claude Doc „AO health check architecture“.*
+*Warum Health zwei Geltungsbereiche hat und wie Provider-Health gebaut ist. Die Mechanik: [`checks.md`](checks.md#provider-health); die Konfiguration: [`configs.md`](configs.md#providers--provider-health).*
 
-## Die Festlegung
+## Das Prinzip
 
 - Health prüft den Zustand der AO-Familie und der Provider und meldet beide getrennt: AO-Health und Provider-Health.
 

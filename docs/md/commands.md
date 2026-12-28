@@ -111,7 +111,9 @@ aoex hlth report [--scope all|ao|provider] [--window 30d] [--url URL] [--output 
 aoex hlth list service-groups [--timeout SECONDS] [--config PATH] [--output text|json]
 ```
 
-- The services that run on two nodes or more, one row each: name, type, how many nodes may fail, nodes, who leads, how it stands. The window Clusters (Common ▸ Status) shows the same rows beside those of `aoex rftm list clusters`.
+- The services that run all the time, on one node or on several, one row each: name, kind, nodes, state, whether it is a cluster, and of a service of several nodes its type, how many nodes may fail and who leads.
+- The window Services (Common ▸ Status ▸ Runtime) shows them without the engines; the window Clusters beside it shows those that are a cluster, with the rows of `aoex rftm list clusters`.
+- `services` in the JSON holds every service: `name`, `what`, `is` (what it does, a sentence), `kind`, `units`, `nodes`, `state`, `status`, `loss` (when a node fails), `clustering` with `clustering_why`, and one of `members` per node with `state` and `since`. `groups` holds those of two nodes or more, with their type.
 - The type says how the nodes belong together:
 
 | type | meaning | who leads | how many may fail |
@@ -121,13 +123,31 @@ aoex hlth list service-groups [--timeout SECONDS] [--config PATH] [--output text
 | `one active, address moves` | one node serves, its address moves when it fails | the node with the address | said where it is known |
 | `separate copies` | every node has its own, and they know nothing of each other | nobody | a dash: no other node stands in |
 
+- The kind says who needs the service:
+
+| kind | meaning |
+|---|---|
+| `engine` | it runs work: workflows, workloads, the queue |
+| `service` | people or programs use it |
+| `helper` | it belongs to its node: every node needs its own |
+
+- The column CLUSTER says whether its nodes are one, else whether they become one; the reason is `clustering_why`:
+
+| cluster | meaning |
+|---|---|
+| `in a cluster` | its nodes belong together: another one goes on when a node fails |
+| `planned` | it is to be one, or it is switched on per installation |
+| `possible` | it could be one |
+| `not needed` | every node needs its own |
+
 - CFT and BFT are words of clusters whose members vote: those are rftm's rows, never one of these. Of a cluster that votes only its nodes are told (`consensus` in the JSON).
 - A dash always has its reason (`summary.absent` in the JSON).
 - Where it comes from: the health agent of every node looks in each cheap pass which services of the catalogue ([`service-groups.yaml`](../../specs/configs/service-groups.yaml)) run on it, and answers `/health/service-groups`: one `systemctl show`, the settings that change how the nodes belong together (`AO_SESSION_DIR` on a shared file system or in the tree the estate's store copies to every node, `AO_ENGINE_PLANE`, `AO_HA_PLANE`, `AO_ARTI_STORE_DIR`), and of who leads only what a node sees of itself: PostgreSQL's own processes, a port only the leader opens, keepalived's word per address (counted only while the node has the address). No right, no key and no password is needed.
 - Which nodes are asked: the estate's node list (`estate.plane`, folder `nodes`), the `peers` of `hlth.yaml` and this node; so every node gives the same list.
 - A node whose agent does not answer is `not known`, never down. An agent of an older release says so. This node is looked at directly when its own agent does not say.
-- A service of one node only is no row. A service set up differently on the nodes is `separate copies` with a warning.
-- Another service over several nodes: one entry in the catalogue; its head explains the fields.
+- A service of one node only is listed with `runs on 1 of 1 node`; it is no cluster. A service set up differently on the nodes is `separate copies` with a warning.
+- Another service over several nodes: one entry in the catalogue; its head explains the fields. An entry without `is` and `kind` is an error, and so is a `copies` entry without `clustering` and `clustering_why`. An entry whose name has a `*` stands for one service per unit (`pgha-*`: each database under pgha).
+- `since` is worked out from systemd's own clock and the time the node is up; an agent of an older release does not say it, then it is not known.
 - Exit 0; 3 when no node could be asked and this one could not be looked at (HLTH1012E).
 
 ## show hsm

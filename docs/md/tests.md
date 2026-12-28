@@ -17,7 +17,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 24 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 7 |
-| unit tests | `#[test]` in the crates' `src/` | 240 |
+| unit tests | `#[test]` in the crates' `src/` | 241 |
 | integration tests | `#[test]` in the crates' `tests/` | 6 |
 
 ### Rust tests per crate
@@ -25,7 +25,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 12 | 0 | 0 |
-| `hlth-lib` | 228 | 6 | 0 |
+| `hlth-lib` | 229 | 6 | 0 |
 
 ## 2. The commands and their tests
 
@@ -82,7 +82,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `list service-groups` | unit | `hlth-lib` `the_catalogue_is_whole` | test | the catalogue is whole |
 | `list service-groups` | unit | `hlth-lib` `a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster` | test | a service says its kind and separate copies whether they become a cluster |
 | `list service-groups` | unit | `hlth-lib` `every_kind_says_its_type_and_only_what_it_has` | test | every kind says its type and only what it has |
-| `list service-groups` | unit | `hlth-lib` `a_node_that_does_not_answer_is_not_known_and_never_down` | test | a node that does not answer is not known and never down |
+| `list service-groups` | unit | `hlth-lib` `an_agent_of_an_older_release_is_not_known_and_an_older_command_reads_the_new_answer` | test | an agent of an older release is not known and an older command reads the new answer |
 | `list service-groups` | unit | `hlth-lib` `what_fails_is_said` | test | what fails is said |
 | `list service-groups` | unit | `hlth-lib` `the_node_with_the_monitor_is_said_as_the_one_that_may_not_fail` | test | the node with the monitor is said as the one that may not fail |
 | `list service-groups` | unit | 10 more in `hlth-lib` | test | |

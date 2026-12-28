@@ -294,7 +294,7 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
 pub fn service_groups_here(cfg: &Config, t: &Thresholds, roots: &Roots, now: DateTime<Utc>) -> Option<crate::service_groups::NodeAnswer> {
     use crate::service_groups as sg;
     let groups = sg::catalogue().and_then(|c| sg::here(&c, &sg::Look::at(&roots.home, Duration::from_secs(t.probe_timeout_s)))).map_err(|e| eprintln!("hlth: {e}")).ok()?;
-    Some(sg::NodeAnswer { node: cfg.node_name(), time: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), groups })
+    Some(sg::NodeAnswer { node: cfg.node_name(), time: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), format: sg::FORMAT, groups })
 }
 
 /// A plain probe of the configuration (port, unit, request, icmp, dns, grpc, plugin).

@@ -227,8 +227,16 @@ pub struct Here {
 pub struct NodeAnswer {
     pub node: String,
     pub time: String,
+    /// [`FORMAT`]; 0: an agent from before it was said
+    #[serde(default)]
+    pub format: u32,
     pub groups: Vec<Here>,
 }
+
+/// WHAT AN AGENT LOOKS FOR, raised with every service that is added to the catalogue. While
+/// the nodes take a new release one after the other, an agent of the older one does not name
+/// the new services: its answer would read as "they do not run here", and is not taken.
+pub const FORMAT: u32 = 2;
 
 /// Where a node's facts are read (a test's own folders and programs).
 pub struct Look<'a> {
@@ -829,6 +837,14 @@ pub fn merge(cat: &[Entry], asked: &Asked) -> List {
 /// The path of a node's answer on its agent.
 pub const PATH: &str = "/health/service-groups";
 
+fn read_answer(body: &str) -> Result<NodeAnswer, String> {
+    let a: NodeAnswer = serde_json::from_str(body).map_err(|_| "its health agent's answer cannot be read".to_string())?;
+    if a.format < FORMAT {
+        return Err("its health agent is of an older release".into());
+    }
+    Ok(a)
+}
+
 /// Ask every node's agent, side by side, each at most `limit`.
 pub fn ask(nodes: &BTreeMap<String, String>, limit: Duration) -> Asked {
     let jobs: Vec<_> = nodes
@@ -839,7 +855,7 @@ pub fn ask(nodes: &BTreeMap<String, String>, limit: Duration) -> Asked {
                 let h = exec::get(&url, limit, None);
                 let said = match (h.code, &h.error) {
                     (_, Some(_)) => Err("its health agent does not answer".to_string()),
-                    (Some(200), _) => serde_json::from_str::<NodeAnswer>(&h.body).map_err(|_| "its health agent's answer cannot be read".to_string()),
+                    (Some(200), _) => read_answer(&h.body),
                     (Some(404), _) => Err("its health agent is of an older release".to_string()),
                     (Some(503), _) => Err("its health agent has not looked yet".to_string()),
                     (c, _) => Err(format!("its health agent answered {}", c.unwrap_or(0))),
@@ -873,7 +889,7 @@ mod tests {
         Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false, since: String::new(), of: String::new() }
     }
     fn said(node: &str, groups: Vec<Here>) -> (String, Result<NodeAnswer, String>) {
-        (node.into(), Ok(NodeAnswer { node: node.into(), time: String::new(), groups }))
+        (node.into(), Ok(NodeAnswer { node: node.into(), time: String::new(), format: FORMAT, groups }))
     }
     fn of<'a>(l: &'a List, n: &str) -> &'a Row {
         l.groups.iter().find(|g| g.cluster == n).unwrap_or_else(|| panic!("no row {n}: {l:?}"))
@@ -945,6 +961,33 @@ mod tests {
     }
 
     // tests: list service-groups
+    #[test]
+    fn an_agent_of_an_older_release_is_not_known_and_an_older_command_reads_the_new_answer() {
+        // what v1.1.84's agent sends: no format, no `since`, and nothing of a service it does not look for
+        let old = r#"{"node":"n1","time":"2026-12-28T20:00:00Z","groups":[{"name":"guip","together":"copies","units":1,"running":1,"state":"active (running)","enabled":true}]}"#;
+        assert_eq!(read_answer(old).unwrap_err(), "its health agent is of an older release");
+        assert_eq!(read_answer("{").unwrap_err(), "its health agent's answer cannot be read");
+        let here = h("guip", Together::Copies, None);
+        let new = NodeAnswer { node: "n2".into(), time: String::new(), format: FORMAT, groups: vec![here] };
+        assert_eq!(read_answer(&serde_json::to_string(&new).unwrap()).unwrap(), new);
+        let asked: Asked = [("n1".to_string(), read_answer(old)), ("n2".into(), Ok(new))].into();
+        let l = merge(&catalogue().unwrap(), &asked);
+        assert_eq!((l.services.len(), l.services[0].members[0].answers, l.services[0].members[0].state.as_str()), (1, None, "not known"));
+        // the older command takes what it knows and leaves the rest
+        #[derive(Deserialize)]
+        struct Old {
+            node: String,
+            groups: Vec<OldHere>,
+        }
+        #[derive(Deserialize)]
+        struct OldHere {
+            name: String,
+            running: usize,
+        }
+        let o: Old = serde_json::from_str(&serde_json::to_string(&asked["n2"].as_ref().unwrap()).unwrap()).unwrap();
+        assert_eq!((o.node.as_str(), o.groups[0].name.as_str(), o.groups[0].running), ("n2", "guip", 1));
+    }
+
     #[test]
     fn a_node_that_does_not_answer_is_not_known_and_never_down() {
         let c = catalogue().unwrap();

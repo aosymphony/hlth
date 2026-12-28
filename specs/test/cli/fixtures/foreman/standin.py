@@ -30,6 +30,11 @@ def key_of(path):
                 k = "tasks-" + w
     return k
 class H(http.server.BaseHTTPRequestHandler):
+    def end_headers(self):
+        # HTTP/1.0 without it: the caller may use the connection again before it sees the close
+        self.send_header("Connection", "close")
+        super().end_headers()
+
     def send(self, code, body):
         b = body.encode()
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)

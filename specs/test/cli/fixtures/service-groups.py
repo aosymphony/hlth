@@ -19,6 +19,11 @@ ANSWER = {"node": NODE, "time": "", "format": 2, "groups": [
 
 
 class Agent(http.server.BaseHTTPRequestHandler):
+    def end_headers(self):
+        # HTTP/1.0 without it: the caller may use the connection again before it sees the close
+        self.send_header("Connection", "close")
+        super().end_headers()
+
     def do_GET(self):
         known = self.path == "/health/service-groups" and not OLDER
         body = json.dumps(ANSWER if known else {"status": "fail", "output": f"no such path: {self.path}"}).encode()

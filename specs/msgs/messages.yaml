@@ -47,6 +47,21 @@ messages:
   1012:
     severity: E
     text: "the services over several nodes cannot be listed: {reason}"
+  1013:
+    severity: I
+    text: "{act} {service} on {node} by {by}: {detail}{why}"
+  1014:
+    severity: E
+    text: "{act} {service} on {node} is refused: {detail}"
+  1015:
+    severity: E
+    text: "{act} {service} on {node}: {detail}"
+  1016:
+    severity: E
+    text: "{act} service: {reason}"
+  1017:
+    severity: I
+    text: "{by} asks to {act} {service} on {node}, reason: {reason}"
 
   # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
   # every family) ─────────────────────────────────────────────────

@@ -36,5 +36,6 @@ report-scopes       single        wf/report-scopes.yaml
 serve-agent         single        wf/serve-agent.yaml
 serve-concurrent    single        wf/serve-concurrent.yaml
 service-groups      single-fake   wf/service-groups.yaml
+service-acts        single-fake   wf/service-acts.yaml
 status-page         single        wf/status-page.yaml
 tls-trust           single        wf/tls-trust.yaml

@@ -1,0 +1,76 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-start-service 1  "aoex-hlth-start-service " 
+.SH NAME
+aoex\-hlth\-start\-service \- Start a service again that was stopped by hand, on one node or on every one
+.SH SYNOPSIS
+\fBaoex\-hlth\-start\-service\fR <\fB\-\-service\fR> [\fB\-\-node\fR] [\fB\-\-reason\fR] [\fB\-\-confirm\-service\fR] [\fB\-\-confirm\-warning\fR] [\fB\-\-timeout\fR] [\fB\-\-dry\-run\fR] [\fB\-\-config\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Start a service again that was stopped by hand, on one node or on every one.
+.PP
+The record of its stop is taken away, so the boot and an update start it again from now on. What systemd stopped with it starts too. Another node does it itself: its GUI daemon runs this command there. Needs the `operate\-services` permission: administrators have it. Exit 0 it runs; 1 not on every node, or not in time; 2 refused.
+.SH OPTIONS
+.TP
+\fB\-\-service\fR \fI<SERVICE>\fR
+The service, as `aoex hlth list service\-groups` names it (keycloak, wikijs, aopg1)
+.TP
+\fB\-\-node\fR \fI<NODE>\fR [default: ]
+The node to do it on; empty = this one, all = every node that has the service
+.TP
+\fB\-\-reason\fR \fI<REASON>\fR [default: ]
+Why, in a few words: it is kept with the record, and shown wherever the service is missed. A stop and a restart need one
+.TP
+\fB\-\-confirm\-service\fR \fI<CONFIRM_SERVICE>\fR [default: ]
+With \-\-node all: the service\*(Aqs name once more. Every node is meant
+.TP
+\fB\-\-confirm\-warning\fR [\fI<CONFIRM_WARNING>\fR] [default: false]
+true = the warning the service has was read (a dry run shows it)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-timeout\fR \fI<TIMEOUT>\fR [default: 120]
+How long a node waits until the service runs, or is stopped, in seconds (5–3600)
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = every check is made and what would stop is said; nothing changes
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR [default: ]
+The estate\*(Aqs configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+What is written on stdout: text | json
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth start service \-\-service wikijs \-\-node ao02
+  aoex hlth start service \-\-service wikijs \-\-node all

@@ -80,11 +80,11 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `get policy` | — | — | — | excluded by the test plan |
 | `list service-groups` | cli | `service-groups` | asserted | hlth list service-groups — two stand-in agents and a silent third node: primary and standby with its leader, all active, separate copies that say only on how many nodes they run, the silent node named with its reason an… |
 | `list service-groups` | unit | `hlth-lib` `the_catalogue_is_whole` | test | the catalogue is whole |
+| `list service-groups` | unit | `hlth-lib` `a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster` | test | a service says its kind and separate copies whether they become a cluster |
 | `list service-groups` | unit | `hlth-lib` `every_kind_says_its_type_and_only_what_it_has` | test | every kind says its type and only what it has |
 | `list service-groups` | unit | `hlth-lib` `a_node_that_does_not_answer_is_not_known_and_never_down` | test | a node that does not answer is not known and never down |
 | `list service-groups` | unit | `hlth-lib` `what_fails_is_said` | test | what fails is said |
 | `list service-groups` | unit | `hlth-lib` `the_node_with_the_monitor_is_said_as_the_one_that_may_not_fail` | test | the node with the monitor is said as the one that may not fail |
-| `list service-groups` | unit | `hlth-lib` `a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster` | test | a service says its kind and separate copies whether they become a cluster |
 | `list service-groups` | unit | 10 more in `hlth-lib` | test | |
 | `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `report` | unit | `hlth-lib` `availability_failures_and_mttr_per_scope` | test | availability failures and mttr per scope |

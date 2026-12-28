@@ -876,9 +876,13 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
                 // does (found live: without it a self-signed chain is no answer;
                 // with it alone a public chain is none)
                 let trust = probes::Trust::new(&[&i.ca_file, &t.tls_ca_bundle]);
-                let call = exec::Call { auth, ca_file: Some(trust.bundle()) };
-                let h = exec::get(&url, limit, Some(&call));
-                out.push(login_check(i, &url, h.code, h.error.as_deref()));
+                if let Some(p) = &trust.problem {
+                    out.push(ck(i, "login", Status::Fail, "token", &url).output(format!("{}: not tried — {p}", i.id)));
+                } else {
+                    let call = exec::Call { auth, ca_file: Some(trust.bundle()) };
+                    let h = exec::get(&url, limit, Some(&call));
+                    out.push(login_check(i, &url, h.code, h.error.as_deref()));
+                }
             }
             Ok(_) => out.push(ck(i, "login", Status::Fail, "token", &url).output(format!("{}: not tried — the endpoint cannot be reached", i.id))),
             Err(e) => out.push(ck(i, "login", Status::Fail, "secret", &secret).output(format!("{}: the credential does not resolve — {e}", i.id))),

@@ -5,6 +5,7 @@
 name: list service-groups
 kind: atomic
 group: execute
+permission: read
 description: |-
   The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands
 runner: shell

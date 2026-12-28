@@ -233,6 +233,7 @@ commands:
           the same list. A node that does not answer is "not known", never
           down. Nothing needs a right, no key is read. Exit 0; 3 no node
           could be asked and this one could not be looked at.
+        permission: read
         parameters:
           timeout:
             help: |-

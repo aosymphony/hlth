@@ -974,7 +974,11 @@ fn explain(a: &Answer, m: &model::Model, target: &str) -> Option<(Value, String)
 fn gen_specs_cli(out: &Path) -> Result<(), String> {
     use clap::CommandFactory;
     let cmd = command_spec::clap_bridge::with_policy(Cli::command(), "hlth");
-    let spec = command_spec::clap_bridge::dump(&cmd, "hlth", "aoex-hlth", false);
+    let mut spec = command_spec::clap_bridge::dump(&cmd, "hlth", "aoex-hlth", false);
+    // the right each asks, declared
+    if let Some(c) = spec.commands.subcommands.get_mut("list").and_then(|n| n.subcommands.get_mut("service-groups")) {
+        c.permission = Some("read".into());
+    }
     let head = "\
 # `hlth` — CLI surface spec: the valid commands at every level (a
 # level's children live under its `commands:` wrapper) and every

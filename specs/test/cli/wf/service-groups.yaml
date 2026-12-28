@@ -41,8 +41,9 @@ tasks:
     aoex hlth list service-groups --timeout 3 > "${WORK}/out.txt";
     grep -q 'separate copies' "${WORK}/out.txt"; grep -q 'n3 is not known' "${WORK}/out.txt"; grep -q 'aoex rftm show cluster --cluster ceph' "${WORK}/out.txt"
 - name: a-node-with-the-agent-of-the-release-before
+  # a home and a scratch of its own: the steps run side by side, and both write the agent's settings
   command: >-
-    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    set -e; export AO_HOME="${AO_HOME}/older" WORK="${WORK}/older"; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
     a=$(aoex util acquire port); b=$(aoex util acquire port); c=$(aoex util acquire port);
     python3 "${FIXTURES}/service-groups.py" n1 "$a" & s1=$!; python3 "${FIXTURES}/service-groups.py" n2 "$b" & s2=$!; python3 "${FIXTURES}/service-groups.py" n3 "$c" older & s3=$!;
     trap 'kill $s1 $s2 $s3 2>/dev/null' EXIT; for p in "$a" "$b" "$c"; do for i in $(seq 100); do (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && break; sleep 0.1; done; done;

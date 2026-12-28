@@ -28,7 +28,7 @@ tasks:
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
     a=$(aoex util acquire port); b=$(aoex util acquire port); c=$(aoex util acquire port);
     python3 "${FIXTURES}/service-groups.py" n1 "$a" & s1=$!; python3 "${FIXTURES}/service-groups.py" n2 "$b" & s2=$!;
-    trap 'kill $s1 $s2 2>/dev/null' EXIT; sleep 1;
+    trap 'kill $s1 $s2 2>/dev/null' EXIT; for p in "$a" "$b"; do for i in $(seq 100); do (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && break; sleep 0.1; done; done;
     printf 'node: n1\nlisten: 127.0.0.1:%s\npeers: [n2=127.0.0.1:%s, n3=127.0.0.1:%s]\n' "$a" "$b" "$c" > "${AO_HOME}/config/hlth/hlth.yaml";
     aoex hlth list service-groups --timeout 3 --output json > "${WORK}/out.json";
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); g={x["cluster"]: x for x in v["groups"]};
@@ -45,7 +45,7 @@ tasks:
     set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
     a=$(aoex util acquire port); b=$(aoex util acquire port); c=$(aoex util acquire port);
     python3 "${FIXTURES}/service-groups.py" n1 "$a" & s1=$!; python3 "${FIXTURES}/service-groups.py" n2 "$b" & s2=$!; python3 "${FIXTURES}/service-groups.py" n3 "$c" older & s3=$!;
-    trap 'kill $s1 $s2 $s3 2>/dev/null' EXIT; sleep 1;
+    trap 'kill $s1 $s2 $s3 2>/dev/null' EXIT; for p in "$a" "$b" "$c"; do for i in $(seq 100); do (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && break; sleep 0.1; done; done;
     printf 'node: n1\nlisten: 127.0.0.1:%s\npeers: [n2=127.0.0.1:%s, n3=127.0.0.1:%s]\n' "$a" "$b" "$c" > "${AO_HOME}/config/hlth/hlth.yaml";
     aoex hlth list service-groups --timeout 3 --output json > "${WORK}/older.json";
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); g={x["cluster"]: x for x in v["groups"]};

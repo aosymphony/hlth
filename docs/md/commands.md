@@ -144,10 +144,10 @@ aoex hlth list service-groups [--timeout SECONDS] [--config PATH] [--output text
 - A dash always has its reason (`summary.absent` in the JSON).
 - Where it comes from: the health agent of every node looks in each cheap pass which services of the catalogue ([`service-groups.yaml`](../../specs/configs/service-groups.yaml)) run on it, and answers `/health/service-groups`: one `systemctl show`, the settings that change how the nodes belong together (`AO_SESSION_DIR` on a shared file system or in the tree the estate's store copies to every node, `AO_ENGINE_PLANE`, `AO_HA_PLANE`, `AO_ARTI_STORE_DIR`), and of who leads only what a node sees of itself: PostgreSQL's own processes, a port only the leader opens, keepalived's word per address (counted only while the node has the address). No right, no key and no password is needed.
 - Which nodes are asked: the estate's node list (`estate.plane`, folder `nodes`), the `peers` of `hlth.yaml` and this node; so every node gives the same list.
-- A node whose agent does not answer is `not known`, never down. An agent of an older release says so. This node is looked at directly when its own agent does not say.
+- A node whose agent does not answer is `not known`, never down. An agent of an older release is not known either, whatever it answers: it does not look for the services that were added since, and its silence would read as "not there". The answer's `format` tells it. This node is looked at directly when its own agent does not say.
 - A service of one node only is listed with `runs on 1 of 1 node`; it is no cluster. A service set up differently on the nodes is `separate copies` with a warning.
 - Another service over several nodes: one entry in the catalogue; its head explains the fields. An entry without `is` and `kind` is an error, and so is a `copies` entry without `clustering` and `clustering_why`. An entry whose name has a `*` stands for one service per unit (`pgha-*`: each database under pgha).
-- `since` is worked out from systemd's own clock and the time the node is up; an agent of an older release does not say it, then it is not known.
+- `since` is worked out from systemd's own clock and the time the node is up; where systemd does not say it, it is not known.
 - Exit 0; 3 when no node could be asked and this one could not be looked at (HLTH1012E).
 
 ## show hsm

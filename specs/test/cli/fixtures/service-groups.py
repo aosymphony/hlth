@@ -14,7 +14,7 @@ def one(name, together, **more):
     return dict({"name": name, "together": together, "units": 1, "running": 1, "state": "active (running)", "enabled": True}, **more)
 
 
-ANSWER = {"node": NODE, "time": "", "groups": [
+ANSWER = {"node": NODE, "time": "", "format": 2, "groups": [
     one("aopg2", "standby", leads=NODE == "n2"), one("keycloak", "active"), one("guip", "copies"), one("ceph", "consensus")]}
 
 

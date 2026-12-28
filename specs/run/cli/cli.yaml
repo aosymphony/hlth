@@ -211,28 +211,34 @@ commands:
             - json
   list:
     about: |-
-      List: service-groups — the services that run on several nodes,
-      and how their nodes belong together
+      List: service-groups — the services that run all the time, and
+      how their nodes belong together
     compiled: true
     commands:
       service-groups:
         about: |-
-          The services that run on two nodes or more: how the nodes belong
-          together, who leads, how many may fail, how it stands
+          The services that run all the time, on one node or on several:
+          what each is, where it runs, whether it is a cluster, how it
+          stands
         about_long: |-
-          The services that run on two nodes or more: how the nodes belong
-          together, who leads, how many may fail, how it stands.
+          The services that run all the time, on one node or on several:
+          what each is, where it runs, whether it is a cluster, how it
+          stands.
 
-          The types: primary and standby (one leads, the others take
-          over), all active (every node serves the same), one active,
-          address moves, and separate copies (every node has its own, and
-          they know nothing of each other). Clusters whose members vote
-          are `aoex rftm list clusters`. The health agent of every node
-          says what runs on it; the nodes are those of the estate's node
-          list, the peers of hlth.yaml and this one, so every node gives
-          the same list. A node that does not answer is "not known", never
-          down. Nothing needs a right, no key is read. Exit 0; 3 no node
-          could be asked and this one could not be looked at.
+          The kinds: engine (it runs work), service (people or programs
+          use it) and helper (it belongs to its node). The cluster: in a
+          cluster, planned, possible or not needed. The types say how the
+          nodes of a service belong together: primary and standby (one
+          leads, the others take over), all active (every node serves the
+          same), one active, address moves, and separate copies (every
+          node has its own, and they know nothing of each other). Clusters
+          whose members vote are `aoex rftm list clusters`. The health
+          agent of every node says what runs on it; the nodes are those of
+          the estate's node list, the peers of hlth.yaml and this one, so
+          every node gives the same list. A node that does not answer is
+          "not known", never down. Nothing needs a right, no key is read.
+          Exit 0; 3 no node could be asked and this one could not be
+          looked at.
         permission: read
         parameters:
           timeout:
@@ -430,8 +436,9 @@ commands:
             - output
           list service-groups:
             about: |-
-              The services that run on two nodes or more: how the nodes belong
-              together, who leads, how many may fail, how it stands
+              The services that run all the time, on one node or on several:
+              what each is, where it runs, whether it is a cluster, how it
+              stands
             parameters:
             - timeout
             - config

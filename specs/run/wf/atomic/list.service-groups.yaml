@@ -7,7 +7,7 @@ kind: atomic
 group: execute
 permission: read
 description: |-
-  The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands
+  The services that run all the time, on one node or on several: what each is, where it runs, whether it is a cluster, how it stands
 runner: shell
 variables:
   WORKFLOW: 'wfen'  # wfen | queue — the workflow engine that runs this card

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # list service-groups.sh — standalone shell form of ../../../specs/run/wf/atomic/list.service-groups.yaml.
-# The services that run on two nodes or more: how the nodes belong
-# together, who leads, how many may fail, how it stands
+# The services that run all the time, on one node or on several: what
+# each is, where it runs, whether it is a cluster, how it stands
 # 1 step(s).
 # Optional (--flag, or environment variable): --workflow, --workload,
 # --timeout, --config, --output, --time-limit, --memory-limit

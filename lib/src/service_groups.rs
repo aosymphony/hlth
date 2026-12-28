@@ -1,6 +1,6 @@
-//! THE SERVICES THAT RUN ON SEVERAL NODES, and how their nodes belong together:
-//! one that leads with standbys, all active, one with a moving address, or
-//! separate copies that know nothing of each other. The clusters that vote are
+//! THE SERVICES THAT RUN ALL THE TIME, on one node or on several, and how their
+//! nodes belong together: one that leads with standbys, all active, one with a
+//! moving address, or separate copies that know nothing of each other. The clusters that vote are
 //! rftm's (`aoex rftm list clusters`); here only their nodes are told.
 //!
 //! - THE CATALOGUE (specs/configs/service-groups.yaml) names the services.
@@ -47,6 +47,47 @@ impl Together {
     }
 }
 
+/// WHAT KIND OF SERVICE IT IS: an engine runs work, a service is used,
+/// a helper belongs to its node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Engine,
+    Service,
+    Helper,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Engine => "engine",
+            Kind::Service => "service",
+            Kind::Helper => "helper",
+        }
+    }
+}
+
+/// Does it become a cluster?
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Clustering {
+    #[serde(rename = "planned")]
+    Planned,
+    #[serde(rename = "possible")]
+    Possible,
+    #[serde(rename = "not needed")]
+    NotNeeded,
+}
+
+impl Clustering {
+    pub fn word(self) -> &'static str {
+        match self {
+            Clustering::Planned => "planned",
+            Clustering::Possible => "possible",
+            Clustering::NotNeeded => "not needed",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct When {
@@ -75,10 +116,17 @@ pub struct Helper {
 pub struct Entry {
     pub name: String,
     pub what: String,
+    /// what it does, one plain sentence
+    pub is: String,
+    pub kind: Kind,
     pub units: Vec<String>,
     #[serde(default)]
     pub without: Vec<String>,
     pub together: Together,
+    #[serde(default)]
+    pub clustering: Option<Clustering>,
+    #[serde(default)]
+    pub clustering_why: String,
     #[serde(default)]
     pub when: Vec<When>,
     #[serde(default)]
@@ -103,7 +151,44 @@ struct File {
 
 /// The catalogue as it is shipped.
 pub fn catalogue() -> Result<Vec<Entry>, String> {
-    serde_yaml::from_str::<File>(CATALOGUE).map(|f| f.groups).map_err(|e| format!("service-groups.yaml: {e}"))
+    read_catalogue(CATALOGUE)
+}
+
+/// Every service says its kind and what it does; one of separate copies also
+/// whether it becomes a cluster, with the reason, and no other one does.
+fn read_catalogue(text: &str) -> Result<Vec<Entry>, String> {
+    let l = serde_yaml::from_str::<File>(text).map(|f| f.groups).map_err(|e| format!("service-groups.yaml: {e}"))?;
+    for e in &l {
+        if e.is.trim().is_empty() {
+            return Err(format!("service-groups.yaml: {}: is: what it does, a sentence", e.name));
+        }
+        let said = [e.clustering.is_some(), !e.clustering_why.trim().is_empty()];
+        if e.together == Together::Copies && said != [true; 2] {
+            return Err(format!("service-groups.yaml: {}: separate copies need clustering and clustering_why", e.name));
+        }
+        if e.together != Together::Copies && said != [false; 2] {
+            return Err(format!("service-groups.yaml: {}: clustering and clustering_why are only for separate copies", e.name));
+        }
+    }
+    Ok(l)
+}
+
+/// ONE ENTRY FOR SEVERAL SERVICES (`pgha-*`): one for each name its star stands for.
+fn each(cat: &[Entry], names: impl Fn(&Entry) -> BTreeSet<String>) -> Vec<Entry> {
+    cat.iter()
+        .flat_map(|e| {
+            if !e.name.contains('*') {
+                return vec![e.clone()];
+            }
+            names(e).into_iter().map(|n| Entry { units: vec![e.units[0].replacen('*', &n, 1)], name: n, ..e.clone() }).collect()
+        })
+        .collect()
+}
+
+/// What the one `*` of a pattern stands for in a unit's name.
+fn star<'a>(pattern: &str, id: &'a str) -> Option<&'a str> {
+    let (a, b) = pattern.split_once('*')?;
+    id.strip_prefix(a)?.strip_suffix(b).filter(|n| !n.is_empty())
 }
 
 // ── one node ─────────────────────────────────────────────────────────
@@ -120,6 +205,12 @@ pub struct Here {
     pub state: String,
     /// started when the node boots
     pub enabled: bool,
+    /// since when it is in this state (RFC 3339, UTC); "" = not known
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub since: String,
+    /// the entry with a `*` it comes from
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub of: String,
     /// leads | follows; none: not seen here, or nobody leads
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leads: Option<bool>,
@@ -307,9 +398,20 @@ fn together(look: &Look, e: &Entry) -> Together {
     e.together
 }
 
+/// SINCE WHEN: systemd's own clock (microseconds since the boot) against the
+/// time the node is up, to the second. Its written times are in the node's language.
+fn since(entered: &str, up_for: Option<f64>, now: chrono::DateTime<chrono::Utc>) -> String {
+    let (Ok(at), Some(up)) = (entered.parse::<f64>(), up_for) else { return String::new() };
+    let ago = up - at / 1e6;
+    if at <= 0.0 || ago < -1.0 {
+        return String::new();
+    }
+    (now - chrono::Duration::milliseconds((ago.max(0.0) * 1000.0) as i64)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
 /// What of the catalogue this node has. One command, then files of /proc.
 pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
-    let mut argv = vec![look.systemctl.to_string(), "show".into(), "-p".into(), "Id,LoadState,ActiveState,SubState,UnitFileState,ControlGroup".into(), "--".into()];
+    let mut argv = vec![look.systemctl.to_string(), "show".into(), "-p".into(), "Id,LoadState,ActiveState,SubState,UnitFileState,ControlGroup,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic".into(), "--".into()];
     let all: BTreeSet<&String> = cat.iter().flat_map(|e| e.units.iter().chain(e.helper.iter().map(|h| &h.unit))).collect();
     argv.extend(all.into_iter().cloned());
     let o = exec::run(&argv, None, look.limit);
@@ -318,9 +420,13 @@ pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
     }
     let units: Vec<BTreeMap<String, String>> = units_of(&o.stdout).into_iter().filter(|u| u.get("LoadState").map(String::as_str) == Some("loaded")).collect();
     let get = |u: &BTreeMap<String, String>, k: &str| u.get(k).cloned().unwrap_or_default();
+    let fits = |e: &Entry, id: &str| e.units.iter().any(|p| matches(p, id)) && !e.without.iter().any(|p| matches(p, id));
+    let of_star = |e: &Entry, id: &str| star(&e.units[0], id).filter(|_| e.name.contains('*') && fits(e, id)).map(String::from);
+    let whole = each(cat, |e| units.iter().filter_map(|u| of_star(e, &get(u, "Id"))).collect());
+    let up_for = std::fs::read_to_string(look.proc.join("uptime")).ok().and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok());
     let mut out = Vec::new();
-    for e in cat {
-        let mine: Vec<_> = units.iter().filter(|u| { let id = get(u, "Id"); e.units.iter().any(|p| matches(p, &id)) && !e.without.iter().any(|p| matches(p, &id)) }).collect();
+    for e in &whole {
+        let mine: Vec<_> = units.iter().filter(|u| fits(e, &get(u, "Id"))).collect();
         if mine.is_empty() {
             continue;
         }
@@ -352,6 +458,8 @@ pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
             running: mine.iter().filter(|u| runs(u)).count(),
             state: if get(shown, "ActiveState") == "active" && !runs(shown) { "no process runs".into() } else { format!("{} ({})", get(shown, "ActiveState"), get(shown, "SubState")) },
             enabled,
+            since: since(&get(shown, if get(shown, "ActiveState") == "active" { "ActiveEnterTimestampMonotonic" } else { "InactiveEnterTimestampMonotonic" }), up_for, chrono::Utc::now()),
+            of: cat.iter().find(|c| of_star(c, &get(shown, "Id")).as_deref() == Some(&e.name)).map(|c| c.name.clone()).unwrap_or_default(),
             leads,
             addresses: addr,
             helper: e.helper.as_ref().is_some_and(|h| units.iter().any(|u| get(u, "Id") == h.unit && runs(u))),
@@ -404,6 +512,8 @@ pub struct Member {
     /// primary | standby | active | copy; "" = not known
     pub role: String,
     pub state: String,
+    /// since when it is in this state (RFC 3339, UTC); "" = not known
+    pub since: String,
     /// none: its node did not answer
     pub answers: Option<bool>,
     pub note: String,
@@ -436,8 +546,35 @@ pub struct Votes {
     pub nodes: Vec<String>,
 }
 
+/// A SERVICE THAT RUNS ALL THE TIME, on one node or on several, in a cluster or not.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Service {
+    pub name: String,
+    pub what: String,
+    /// what it does, one plain sentence
+    pub is: String,
+    /// engine | service | helper
+    pub kind: String,
+    pub units: Vec<String>,
+    pub nodes: Vec<String>,
+    pub state: String,
+    pub status: crate::Status,
+    /// what it means when one node fails
+    pub loss: String,
+    /// "in a cluster" | planned | possible | not needed
+    pub clustering: String,
+    /// the reason; "" = it is one
+    pub clustering_why: String,
+    pub members: Vec<Member>,
+}
+
+/// The word of a service whose nodes are a cluster now.
+pub const CLUSTERED: &str = "in a cluster";
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct List {
+    /// every service, in the catalogue's order; `groups` and `consensus` are those of several nodes
+    pub services: Vec<Service>,
     pub groups: Vec<Row>,
     pub consensus: Vec<Votes>,
     /// the nodes that did not say, with the reason
@@ -613,31 +750,78 @@ fn member(e: &Entry, node: &str, h: &Here) -> Member {
     if !h.enabled {
         note.push("not started when the node boots".into());
     }
-    Member { node: node.into(), role: role.into(), state: h.state.clone(), answers: Some(h.running == h.units), note: note.join("; ") }
+    Member { node: node.into(), role: role.into(), state: h.state.clone(), since: h.since.clone(), answers: Some(h.running == h.units), note: note.join("; ") }
 }
 
-/// EVERY NODE'S ANSWER PUT TOGETHER: a service of two nodes or more is a row; a
-/// service of one node is none, unless a node that may have it did not answer.
+/// A service of one node, or one whose members vote: on which nodes it runs is all the agents know.
+fn runs(members: &[Member]) -> (String, crate::Status) {
+    use crate::Status;
+    let up = members.iter().filter(|m| m.answers == Some(true)).count();
+    let unknown = members.iter().filter(|m| m.answers.is_none()).count();
+    let mut state = format!("runs on {up} of {}", plural(members.len(), "node", "nodes"));
+    if unknown > 0 {
+        state.push_str(&format!(", {} not known", plural(unknown, "node", "nodes")));
+    }
+    (state, if up == 0 && unknown == 0 { Status::Fail } else if up < members.len() { Status::Warn } else { Status::Pass })
+}
+
+fn service(e: &Entry, t: Together, members: Vec<Member>, row: Option<&Row>) -> Service {
+    let alone = members.len() < 2;
+    let (state, status) = row.map_or_else(|| runs(&members), |r| (r.summary.state.clone(), r.status));
+    let (clustering, why) = match e.clustering {
+        Some(c) if alone || t == Together::Copies => (c.word(), e.clustering_why.as_str()),
+        _ if alone => (Clustering::Possible.word(), "it runs on one node only; set up on several, its nodes are a cluster"),
+        _ => (CLUSTERED, ""),
+    };
+    let loss = match row {
+        Some(r) => r.loss.as_str(),
+        None if alone && e.kind != Kind::Helper => "nobody stands in for it: it is gone until its node is back",
+        None => e.at(t).1,
+    };
+    Service {
+        name: e.name.clone(),
+        what: e.what.clone(),
+        is: e.is.clone(),
+        kind: e.kind.word().into(),
+        units: e.units.clone(),
+        nodes: members.iter().map(|m| m.node.clone()).collect(),
+        state,
+        status,
+        loss: loss.into(),
+        clustering: clustering.into(),
+        clustering_why: why.into(),
+        members,
+    }
+}
+
+/// EVERY NODE'S ANSWER PUT TOGETHER: every service is one of `services`; one of
+/// two nodes or more is a row of `groups` (or named in `consensus`) as well. A node
+/// that did not answer may have each of them: it is a member that is not known.
 pub fn merge(cat: &[Entry], asked: &Asked) -> List {
     let silent: BTreeMap<String, String> = asked.iter().filter_map(|(n, a)| a.as_ref().err().map(|e| (n.clone(), e.clone()))).collect();
-    let mut out = List { groups: vec![], consensus: vec![], silent: silent.clone() };
-    for e in cat {
+    let mut out = List { services: vec![], groups: vec![], consensus: vec![], silent: silent.clone() };
+    let whole = each(cat, |e| asked.values().flatten().flat_map(|a| &a.groups).filter(|h| h.of == e.name).map(|h| h.name.clone()).collect());
+    for e in &whole {
         let has: Vec<(&String, &Here)> = asked.iter().filter_map(|(n, a)| Some((n, a.as_ref().ok()?.groups.iter().find(|g| g.name == e.name)?))).collect();
-        if has.is_empty() || has.len() + silent.len() < 2 {
+        if has.is_empty() {
             continue;
         }
         let kinds: BTreeSet<&str> = has.iter().map(|(_, h)| h.together.word()).collect();
         // (set up differently: what holds for all of them is only that each has its own)
         let t = if kinds.len() == 1 { has[0].1.together } else { Together::Copies };
-        if t == Together::Consensus {
-            out.consensus.push(Votes { cluster: e.name.clone(), what: e.what.clone(), units: e.units.clone(), nodes: has.iter().map(|(n, _)| n.to_string()).collect() });
-            continue;
-        }
         let mut members: Vec<Member> = has.iter().map(|(n, h)| member(e, n, h)).collect();
-        members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), answers: None, note: why.clone() }));
+        members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), since: String::new(), answers: None, note: why.clone() }));
         members.sort_by(|a, b| a.node.cmp(&b.node));
-        let helpers: Vec<&String> = has.iter().filter(|(_, h)| h.helper).map(|(n, _)| *n).collect();
-        out.groups.push(row(e, t, members, kinds.len() > 1, &if t == Together::Address { held(&has) } else { Held::new() }, &helpers));
+        let several = members.len() > 1;
+        if several && t == Together::Consensus {
+            out.consensus.push(Votes { cluster: e.name.clone(), what: e.what.clone(), units: e.units.clone(), nodes: has.iter().map(|(n, _)| n.to_string()).collect() });
+        }
+        let row = (several && t != Together::Consensus).then(|| {
+            let helpers: Vec<&String> = has.iter().filter(|(_, h)| h.helper).map(|(n, _)| *n).collect();
+            row(e, t, members.clone(), kinds.len() > 1, &if t == Together::Address { held(&has) } else { Held::new() }, &helpers)
+        });
+        out.services.push(service(e, t, members, row.as_ref()));
+        out.groups.extend(row);
     }
     out
 }
@@ -686,7 +870,7 @@ mod tests {
     use crate::Status;
 
     fn h(name: &str, t: Together, leads: Option<bool>) -> Here {
-        Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false }
+        Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false, since: String::new(), of: String::new() }
     }
     fn said(node: &str, groups: Vec<Here>) -> (String, Result<NodeAnswer, String>) {
         (node.into(), Ok(NodeAnswer { node: node.into(), time: String::new(), groups }))
@@ -704,10 +888,35 @@ mod tests {
         assert_eq!(names.len(), c.len(), "a name twice");
         for e in &c {
             assert!(!e.units.is_empty() && !e.what.is_empty(), "{}", e.name);
-            assert!(e.together == Together::Consensus || !e.loss.is_empty(), "{}: what a failed node means", e.name);
-            assert!(e.name.len() <= 40 && e.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", e.name);
+            assert!(!e.loss.is_empty(), "{}: what a failed node means", e.name);
+            assert!(!e.name.contains('*') || (e.units.len() == 1 && e.units[0].matches('*').count() == 1), "{}: one star, one name", e.name);
+            assert!(e.is.ends_with('.') && !e.is.trim_end_matches('.').contains(". "), "{}: one sentence", e.name);
+            assert!(e.name.len() <= 40 && e.name.replacen('*', "x", 1).chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", e.name);
             assert!(!e.together.leads() || !e.leads.is_empty() || !e.leader_unknown.is_empty(), "{}: who leads, or why it is not known", e.name);
         }
+    }
+
+    // tests: list service-groups
+    #[test]
+    fn a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster() {
+        let c = catalogue().unwrap();
+        let of_kind = |k: Kind| c.iter().filter(|e| e.kind == k).map(|e| e.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(of_kind(Kind::Engine), ["wfen", "wlen", "wlen-sched"]);
+        assert_eq!(of_kind(Kind::Helper), ["hlth", "kc-pooler", "apps-pooler", "ceph-crash"]);
+        let at = |x: Clustering| c.iter().filter(|e| e.clustering == Some(x)).map(|e| e.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(at(Clustering::Planned), ["guip", "wfen", "wlen", "wlen-sched", "dmsp"]);
+        assert_eq!(at(Clustering::NotNeeded), of_kind(Kind::Helper), "every node needs its own");
+        for e in &c {
+            // a general reason: no release and no node of an estate
+            assert!(!e.clustering_why.chars().any(|x| x.is_ascii_digit()), "{}: {}", e.name, e.clustering_why);
+        }
+        let one = |more: &str, t: &str| read_catalogue(&format!("groups:\n  - {{name: a, what: b, is: Does b., units: [a.service], together: {t}, loss: c{more}}}\n"));
+        assert!(one(", kind: service", "active").is_ok() && one(", kind: service, clustering: not needed, clustering_why: d", "copies").is_ok());
+        for bad in ["", ", kind: service", ", kind: service, clustering: planned", ", kind: service, clustering: planned, clustering_why: ' '", ", clustering: planned, clustering_why: d", ", kind: other, clustering: planned, clustering_why: d"] {
+            assert!(one(bad, "copies").is_err(), "{bad}");
+        }
+        assert!(one("", "active").is_err(), "every service says its kind");
+        assert!(one(", kind: service, clustering: planned, clustering_why: d", "active").unwrap_err().contains("only for separate copies"));
     }
 
     // tests: list service-groups
@@ -817,10 +1026,53 @@ mod tests {
 
     // tests: list service-groups
     #[test]
-    fn a_service_of_one_node_is_no_cluster() {
+    fn a_service_of_one_node_is_no_cluster_and_is_listed_all_the_same() {
         let c = catalogue().unwrap();
-        let l = merge(&c, &[said("n1", vec![h("rustfs", Together::Active, None)]), said("n2", vec![])].into_iter().collect());
-        assert!(l.groups.is_empty(), "{l:?}");
+        let l = merge(&c, &[said("n1", vec![h("rustfs", Together::Active, None), h("icsf", Together::Copies, None), h("wfen", Together::Copies, None), h("openbao", Together::Consensus, None)]), said("n2", vec![])].into_iter().collect());
+        assert!(l.groups.is_empty() && l.consensus.is_empty(), "{l:?}");
+        assert_eq!(l.services.iter().map(|s| (s.name.as_str(), s.kind.as_str(), s.clustering.as_str())).collect::<Vec<_>>(), [("wfen", "engine", "planned"), ("icsf", "service", "possible"), ("rustfs", "service", "possible"), ("openbao", "service", "possible")]);
+        for s in &l.services {
+            assert_eq!((s.state.as_str(), s.status), ("runs on 1 of 1 node", Status::Pass));
+            assert!(!s.clustering_why.is_empty() && s.loss.starts_with("nobody stands in"), "{}: {}", s.name, s.loss);
+        }
+    }
+
+    // tests: list service-groups
+    #[test]
+    fn every_row_of_the_other_lists_is_a_service_in_the_same_words() {
+        let c = catalogue().unwrap();
+        let on = |i: usize| -> Vec<Here> {
+            let orders = Here { of: "pgha-*".into(), since: "2026-01-01T00:00:00Z".into(), ..h("orders", Together::Consensus, None) };
+            let mut l: Vec<Here> = c.iter().filter(|e| !e.name.contains('*')).map(|e| h(&e.name, e.together, Some(i == 0))).chain([orders]).collect();
+            l.iter_mut().filter(|x| i == 1 && x.name == "openbao").for_each(|x| x.running = 0);
+            l
+        };
+        let mut asked: Asked = [said("n1", on(0)), said("n2", on(1))].into_iter().collect();
+        asked.insert("n3".into(), Err("its health agent does not answer".into()));
+        let l = merge(&c, &asked);
+        assert_eq!(l.services.len(), c.len(), "every entry, the one with a star once");
+        assert_eq!(l.groups.len() + l.consensus.len(), l.services.len(), "each is in one of the other lists");
+        let s = |n: &str| l.services.iter().find(|s| s.name == n).unwrap();
+        for g in &l.groups {
+            let s = s(&g.cluster);
+            assert_eq!((&s.state, &s.loss, s.status, &s.members), (&g.summary.state, &g.loss, g.status, &g.service_members), "{}", s.name);
+            assert_eq!(s.clustering == CLUSTERED, g.together != Together::Copies, "{}", s.name);
+        }
+        let o = s("orders");
+        assert_eq!((o.units[0].as_str(), o.clustering.as_str(), o.state.as_str(), o.status), ("pgha-orders.service", CLUSTERED, "runs on 2 of 3 nodes, 1 node not known", Status::Warn));
+        assert_eq!((o.members[0].since.as_str(), o.members[2].since.as_str()), ("2026-01-01T00:00:00Z", ""));
+        assert_eq!(s("openbao").state, "runs on 1 of 3 nodes, 1 node not known");
+    }
+
+    // tests: list service-groups
+    #[test]
+    fn since_when_a_service_runs() {
+        let now = chrono::DateTime::from_timestamp(1_000_000, 0).unwrap();
+        assert_eq!(since("400000000", Some(1000.0), now), "1970-01-12T13:36:40Z");
+        // never in that state, a clock nobody can read, no answer
+        for (at, up) in [("0", Some(10.0)), ("", Some(10.0)), ("5", None), ("99000000", Some(10.0))] {
+            assert_eq!(since(at, up, now), "", "{at}");
+        }
     }
 
     /// A node of stand-ins: a systemctl that prints a file, a /proc, control groups.
@@ -835,6 +1087,7 @@ mod tests {
         w("show", show);
         w("proc/self/mountinfo", "1 0 0:1 / / rw - xfs /dev/a rw\n2 1 0:2 / /dat/shared rw - autofs systemd-1 rw\n3 2 0:3 / /dat/shared rw - ceph x rw\n");
         w("proc/net/tcp", "  sl  local_address rem_address   st\n   0: 0100007F:223D 00000000:0000 0A 0\n   1: 0100007F:1F90 0100007F:223E 01 0\n");
+        w("proc/uptime", "3600.00 1.0\n");
         w("cgroup/pg/payload/cgroup.procs", "11\n12\n");
         w("proc/11/cmdline", "postgres: walwriter \0");
         w("proc/12/cmdline", "postgres: walsender x 10.0.0.2(1) streaming\0");
@@ -865,15 +1118,19 @@ mod tests {
             unit("ceph-f@mgr.n1.ab.service", "active", "enabled", "/x"),
             unit("ceph-f@osd.1.service", "active", "enabled", "/x"),
             unit("ceph-f@osd.2.service", "failed", "enabled", "/x"),
+            unit("pgha-orders.service", "active", "generated", "/x").replace("\n\n", "\nActiveEnterTimestampMonotonic=60000000\n\n"),
+            unit("pgha-orders-let-go.service", "active", "enabled", "/x"),
             "Id=ao-dmsp.service\nLoadState=not-found\nActiveState=inactive\n".into(),
         ]
         .concat();
         let s = node(d, &show);
         let l = look(d, s.to_str().unwrap(), &d.join("home"), &d.join("cgroup"), &d.join("proc"));
         let g = |n: &str| l.iter().find(|x| x.name == n);
-        assert_eq!(l.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["guip", "wfen", "aopg2", "ceph-mgr", "ceph-osd"], "what is not there, or switched off, is no member");
+        assert_eq!(l.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["guip", "wfen", "aopg2", "aopg2-monitor", "orders", "ceph-mgr", "ceph-osd"], "what is not there, or switched off, is no member");
         assert_eq!(g("guip").unwrap().together, Together::Copies, "the sign-ins are shared, but no way in leads to two GUIs");
         assert_eq!(g("wfen").unwrap().together, Together::Copies);
+        let o = g("orders").unwrap();
+        assert!(o.of == "pgha-*" && o.since.ends_with('Z') && g("wfen").unwrap().since.is_empty(), "{o:?}");
         assert_eq!((g("aopg2").unwrap().leads, g("aopg2").unwrap().helper), (Some(true), true));
         assert_eq!(g("ceph-mgr").unwrap().leads, Some(true));
         assert_eq!((g("ceph-osd").unwrap().units, g("ceph-osd").unwrap().running, g("ceph-osd").unwrap().state.as_str()), (2, 1, "failed (running)"));

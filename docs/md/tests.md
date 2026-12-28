@@ -17,7 +17,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 24 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 7 |
-| unit tests | `#[test]` in the crates' `src/` | 237 |
+| unit tests | `#[test]` in the crates' `src/` | 240 |
 | integration tests | `#[test]` in the crates' `tests/` | 6 |
 
 ### Rust tests per crate
@@ -25,7 +25,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 12 | 0 | 0 |
-| `hlth-lib` | 225 | 6 | 0 |
+| `hlth-lib` | 228 | 6 | 0 |
 
 ## 2. The commands and their tests
 
@@ -84,8 +84,8 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `list service-groups` | unit | `hlth-lib` `a_node_that_does_not_answer_is_not_known_and_never_down` | test | a node that does not answer is not known and never down |
 | `list service-groups` | unit | `hlth-lib` `what_fails_is_said` | test | what fails is said |
 | `list service-groups` | unit | `hlth-lib` `the_node_with_the_monitor_is_said_as_the_one_that_may_not_fail` | test | the node with the monitor is said as the one that may not fail |
-| `list service-groups` | unit | `hlth-lib` `a_cluster_says_how_its_members_stay_in_step_and_separate_copies_do_not` | test | a cluster says how its members stay in step and separate copies do not |
-| `list service-groups` | unit | 7 more in `hlth-lib` | test | |
+| `list service-groups` | unit | `hlth-lib` `a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster` | test | a service says its kind and separate copies whether they become a cluster |
+| `list service-groups` | unit | 10 more in `hlth-lib` | test | |
 | `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `report` | unit | `hlth-lib` `availability_failures_and_mttr_per_scope` | test | availability failures and mttr per scope |
 | `report` | unit | `hlth-lib` `a_downtime_ends_the_down_time_but_is_no_recovery` | test | a downtime ends the down time but is no recovery |

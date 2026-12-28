@@ -123,9 +123,12 @@ enum ShowWhat {
 /// What `list` lists.
 #[derive(Subcommand)]
 enum ListWhat {
-    /// The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands.
+    /// The services that run all the time, on one node or on several: what each is, where it runs, whether it is a cluster, how it stands.
     ///
-    /// The types: primary and standby (one leads, the others take over), all
+    /// The kinds: engine (it runs work), service (people or programs use it)
+    /// and helper (it belongs to its node). The cluster: in a cluster,
+    /// planned, possible or not needed. The types say how the nodes of a
+    /// service belong together: primary and standby (one leads, the others take over), all
     /// active (every node serves the same), one active, address moves, and
     /// separate copies (every node has its own, and they know nothing of each
     /// other). Clusters whose members vote are `aoex rftm list clusters`.
@@ -285,7 +288,7 @@ enum Top {
         #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
-    /// List: service-groups — the services that run on several nodes, and how their nodes belong together.
+    /// List: service-groups — the services that run all the time, and how their nodes belong together.
     List {
         #[command(subcommand)]
         what: ListWhat,
@@ -539,15 +542,17 @@ fn service_groups(config: &str, limit: Duration) -> Result<hlth_lib::service_gro
 }
 
 fn service_groups_text(l: &hlth_lib::service_groups::List) -> String {
-    let head = ["CLUSTER", "TYPE", "FAULT TOLERANCE", "NODES", "LEADER", "STATE"].map(String::from);
-    let rows: Vec<[String; 6]> = std::iter::once(head)
-        .chain(l.groups.iter().map(|g| {
-            let s = &g.summary;
-            [g.cluster.clone(), s.kind.clone(), s.fault_tolerance.text.clone(), s.nodes.join(", "), s.leader.clone(), s.state.clone()]
+    let head = ["SERVICE", "KIND", "NODES", "STATE", "CLUSTER", "TYPE", "FAULT TOLERANCE", "LEADER"].map(String::from);
+    // (how its nodes belong together is said of a service of several nodes; of one that votes, by rftm)
+    let more = |n: &str| l.groups.iter().find(|g| g.cluster == n).map_or(["–", "–", "–"].map(String::from), |g| [g.summary.kind.clone(), g.summary.fault_tolerance.text.clone(), g.summary.leader.clone()]);
+    let rows: Vec<[String; 8]> = std::iter::once(head)
+        .chain(l.services.iter().map(|s| {
+            let [t, ft, lead] = more(&s.name);
+            [s.name.clone(), s.kind.clone(), s.nodes.join(", "), s.state.clone(), s.clustering.clone(), t, ft, lead]
         }))
         .collect();
-    let wide: Vec<usize> = (0..6).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
-    let mut o: Vec<String> = rows.iter().map(|r| (0..6).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
+    let wide: Vec<usize> = (0..8).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
+    let mut o: Vec<String> = rows.iter().map(|r| (0..8).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
     for v in &l.consensus {
         o.push(format!("{} votes: aoex rftm show cluster --cluster {}", v.cluster, v.cluster));
     }

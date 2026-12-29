@@ -17,7 +17,7 @@ def one(name, together, **more):
 
 
 ANSWER = {"node": NODE, "time": "", "format": 2, "groups": [
-    one("aopg2", "standby", leads=NODE == "n2"), one("keycloak", "active", **({"running": 0, "state": "inactive (dead)"} if DOWN else {})), one("guip", "copies"), one("ceph", "consensus")]}
+    one("aopg2", "standby", leads=NODE == "n2", started={"what": "container", "by": "pg_autoctl", "chain": ["systemd (apps-pg.service)", "podman (container apps-pg)", "pg_autoctl", "postgres"]}), one("keycloak", "active", **({"running": 0, "state": "inactive (dead)"} if DOWN else {})), one("guip", "copies"), one("ceph", "consensus")]}
 
 
 class Agent(http.server.BaseHTTPRequestHandler):

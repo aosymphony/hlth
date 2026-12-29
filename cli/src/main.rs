@@ -700,17 +700,20 @@ fn service_groups(config: &str, limit: Duration) -> Result<hlth_lib::service_gro
 }
 
 fn service_groups_text(l: &hlth_lib::service_groups::List) -> String {
-    let head = ["SERVICE", "KIND", "NODES", "STATE", "CLUSTER", "TYPE", "FAULT TOLERANCE", "LEADER"].map(String::from);
+    const N: usize = 13;
+    let head = ["SERVICE", "KIND", "WHAT IT IS", "STARTED BY", "MADE BY", "NODES", "STATE", "CLUSTER", "CLUSTER CANDIDATE", "TYPE", "FAULT TOLERANCE", "LEADER", "WHY NO CLUSTER"].map(String::from);
     // (how its nodes belong together is said of a service of several nodes; of one that votes, by rftm)
     let more = |n: &str| l.groups.iter().find(|g| g.cluster == n).map_or(["–", "–", "–"].map(String::from), |g| [g.summary.kind.clone(), g.summary.fault_tolerance.text.clone(), g.summary.leader.clone()]);
-    let rows: Vec<[String; 8]> = std::iter::once(head)
+    let or = |t: &str, d: &str| if t.is_empty() { d.to_string() } else { t.to_string() };
+    let rows: Vec<[String; N]> = std::iter::once(head)
         .chain(l.services.iter().map(|s| {
             let [t, ft, lead] = more(&s.name);
-            [s.name.clone(), s.kind.clone(), s.nodes.join(", "), s.state.clone(), s.clustering.clone(), t, ft, lead]
+            let candidate = if s.cluster.is_empty() { s.clustering.clone() } else { "–".into() };
+            [s.name.clone(), s.kind.clone(), or(&s.what_it_is, "not known"), or(&s.started_by, "not known"), if s.vendor.is_empty() { "AO".into() } else { format!("other vendor: {}", s.vendor) }, s.nodes.join(", "), s.state.clone(), or(&s.cluster, "–"), candidate, t, ft, lead, s.clustering_why.clone()]
         }))
         .collect();
-    let wide: Vec<usize> = (0..8).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
-    let mut o: Vec<String> = rows.iter().map(|r| (0..8).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
+    let wide: Vec<usize> = (0..N).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
+    let mut o: Vec<String> = rows.iter().map(|r| (0..N).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
     for v in &l.consensus {
         o.push(format!("{} votes: aoex rftm show cluster --cluster {}", v.cluster, v.cluster));
     }

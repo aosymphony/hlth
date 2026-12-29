@@ -1075,7 +1075,7 @@ mod tests {
         assert_eq!(read_answer(old).unwrap_err(), "its health agent is of an older release");
         assert_eq!(read_answer("{").unwrap_err(), "its health agent's answer cannot be read");
         let here = h("guip", Together::Copies, None);
-        let new = NodeAnswer { node: "n2".into(), time: String::new(), format: FORMAT, groups: vec![here] };
+        let new = NodeAnswer { node: "n2".into(), time: String::new(), format: FORMAT, now: false, groups: vec![here] };
         assert_eq!(read_answer(&serde_json::to_string(&new).unwrap()).unwrap(), new);
         let asked: Asked = [("n1".to_string(), read_answer(old)), ("n2".into(), Ok(new))].into();
         let l = merge(&catalogue().unwrap(), &asked);

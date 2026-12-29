@@ -534,7 +534,7 @@ pub fn run(cat: &[Entry], p: &Place, w: &World, a: &Ask) -> Done {
     let facts = |groups: &[Here]| {
         let mut asked = (w.others)();
         left.set(asked.values().flatten().any(|n| n.groups.iter().any(|g| g.name == a.service && g.serves())));
-        asked.insert(w.me.into(), Ok(NodeAnswer { node: w.me.into(), time: String::new(), now: true, groups: groups.to_vec() }));
+        asked.insert(w.me.into(), Ok(NodeAnswer { node: w.me.into(), time: String::new(), format: crate::service_groups::FORMAT, now: true, groups: groups.to_vec() }));
         let votes = if e.stop == Stop::Majority { units.first().map_or(Votes::Keeps, |u| p.votes(u)) } else { Votes::Keeps };
         let healthy = if e.stop_healthy.is_empty() { None } else { (w.health)(&e.stop_healthy) };
         refusal(&Facts { entry: &e, me: w.me, asked: &asked, healthy, votes })

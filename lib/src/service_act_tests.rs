@@ -8,7 +8,7 @@ fn h(name: &str) -> Here {
     Here { name: name.into(), together: Together::Active, units: 1, running: 1, state: "active (running)".into(), enabled: true, since: String::new(), of: String::new(), leads: None, addresses: BTreeMap::new(), helper: false, by_hand: None, ids: vec![format!("{name}.service")] }
 }
 fn node(n: &str, groups: Vec<Here>) -> (String, Result<NodeAnswer, String>) {
-    (n.into(), Ok(NodeAnswer { node: n.into(), time: String::new(), now: true, groups }))
+    (n.into(), Ok(NodeAnswer { node: n.into(), time: String::new(), format: crate::service_groups::FORMAT, now: true, groups }))
 }
 fn hand() -> ByHand {
     ByHand { act: "stop".into(), by: "anna".into(), at: "2026-01-01T00:00:00Z".into(), reason: "a new disk".into() }

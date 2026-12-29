@@ -1376,7 +1376,7 @@ mod tests {
             use std::io::{Read, Write};
             let (mut s, _) = l.accept().unwrap();
             let _ = s.read(&mut [0u8; 1024]);
-            let b = r#"{"node":"n1","time":"","groups":[]}"#;
+            let b = format!(r#"{{"node":"n1","time":"","format":{FORMAT},"groups":[]}}"#);
             let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
         });
         let a = ask(&[("n1".to_string(), at), ("n2".to_string(), crate::testnet::dead_port().to_string())].into_iter().collect(), Duration::from_secs(3));

@@ -24,7 +24,9 @@ if verb == "show":
             print(f"Id={u}\nLoadState=not-found\n")
             continue
         s, n = state[u]
-        have = {"Id": u, "LoadState": "loaded", "ActiveState": s, "SubState": "running" if s == "active" else "dead", "UnitFileState": "enabled", "InvocationID": str(n), "KillMode": "process"}
+        have = {"Id": u, "LoadState": "loaded", "ActiveState": s, "SubState": "running" if s == "active" else "dead", "UnitFileState": "enabled", "InvocationID": str(n), "KillMode": "process",
+                # (a group of its own: an empty answer would let the program count the processes of this host's real service)
+                "ControlGroup": f"/stand-in.slice/{u}"}
         print("".join(have.get(k, "") + "\n" for k in asked) if "--value" in args else "".join(f"{k}={have.get(k, '')}\n" for k in asked))
 elif verb == "cat":
     print(f"[Unit]\nConditionPathExists=!{DATA}/moni/stopped/%n+%H")

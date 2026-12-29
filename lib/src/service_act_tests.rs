@@ -86,13 +86,13 @@ impl Lab {
         // (systemd's own rule: a start finds the door closed while the mark is there and the unit asks for it)
         let l = Lab(d, t.clone());
         l.program("systemctl", &format!(
-            r#"a=$1; shift; args=(); for x in "$@"; do case $x in --|-p|--no-block|ActiveState*|RequiredBy*|KillMode|--value) ;; *) args+=("$x");; esac; done
+            r#"a=$1; shift; args=(); for x in "$@"; do case $x in --|-p|--no-block|ActiveState*|RequiredBy*|KillMode|ControlGroup|--value|--kill-whom=all|-s) ;; *) args+=("$x");; esac; done
 all="$* "; S={t}/state
 case $a in
-show) for u in "${{args[@]}}"; do read -r s i < $S/$u; if [[ $all == *KillMode* ]]; then cat {t}/killmode; elif [[ $all == *RequiredBy* ]]; then cat {t}/along-$u 2>/dev/null; echo; else printf 'ActiveState=%s\nInvocationID=%s\n\n' "$s" "$i"; fi; done;;
+show) for u in "${{args[@]}}"; do read -r s i < $S/$u; if [[ $all == *KillMode* ]]; then cat {t}/killmode; elif [[ $all == *ControlGroup* ]]; then echo; elif [[ $all == *RequiredBy* ]]; then cat {t}/along-$u 2>/dev/null; echo; else printf 'ActiveState=%s\nInvocationID=%s\n\n' "$s" "$i"; fi; done;;
 cat) echo '[Unit]'; echo '{line}'; cat {t}/etc/${{args[0]}}.d/*.conf 2>/dev/null;;
 *) echo "$a ${{args[*]}}" >> {t}/log; for u in "${{args[@]}}"; do read -r s i < $S/$u
- case $a in stop) [ -e {t}/stuck ] || echo "inactive $i" > $S/$u;; start|restart) m={t}/data/moni/stopped/$u+$(cat /proc/sys/kernel/hostname)
+ case $a in kill) grep -q "${{args[0]}}" {t}/ends && : > {t}/groups/system.slice/ao-wfen.service/sub/cgroup.procs;; stop) [ -e {t}/stuck ] || echo "inactive $i" > $S/$u;; start|restart) m={t}/data/moni/stopped/$u+$(cat /proc/sys/kernel/hostname)
   [ -e "$m" ] || echo "$([ -e {t}/broken ] && echo failed || echo active) $((i+1))" > $S/$u;; esac; done;;
 esac; exit 0"#
         ));
@@ -106,7 +106,7 @@ esac; exit 0"#
     }
     fn place(&self) -> Place {
         let at = |x: &str| self.0.path().join(x);
-        Place { data: at("data"), etc: at("etc"), systemctl: at("bin/systemctl").display().to_string(), sudo: vec![], aoex: at("bin/aoex").display().to_string(), vouched: false, pause: Duration::from_millis(5) }
+        Place { data: at("data"), etc: at("etc"), systemctl: at("bin/systemctl").display().to_string(), sudo: vec![], aoex: at("bin/aoex").display().to_string(), groups: at("groups"), vouched: false, pause: Duration::from_millis(5) }
     }
     fn state(&self, unit: &str) -> String {
         std::fs::read_to_string(self.0.path().join("state").join(unit)).unwrap().split(' ').next().unwrap().trim().into()
@@ -185,6 +185,28 @@ fn the_workflow_runs_are_said_and_go_on_unless_they_are_ended() {
     std::fs::remove_file(format!("{}/noruns", l.1)).unwrap();
     assert_eq!(ask(Runs::End, false).result, "done");
     assert_eq!(l.log(), ["stop ao-wfen.service", "wfen stop run --run-id r1 --reason a new disk"], "the service first: nothing new starts");
+    // what left its run and is in the unit's group still: ended too, gently first
+    let group = l.0.path().join("groups/system.slice/ao-wfen.service/sub");
+    std::fs::create_dir_all(&group).unwrap();
+    let again = |ends: &str, r: Runs| {
+        std::fs::write(group.join("cgroup.procs"), "4194305\n").unwrap();
+        std::fs::write(format!("{}/ends", l.1), ends).unwrap();
+        std::fs::write(format!("{}/log", l.1), "").unwrap();
+        let d = ask(r, false);
+        (d.result, d.detail, l.log())
+    };
+    let kill = |s: &str| format!("kill {s} ao-wfen.service");
+    assert_eq!(again("TERM", Runs::End).2, ["stop ao-wfen.service".to_string(), kill("TERM")]);
+    let (r, _, log) = again("KILL", Runs::End);
+    assert_eq!((r.as_str(), log), ("done", vec!["stop ao-wfen.service".to_string(), kill("TERM"), kill("KILL")]));
+    let (r, why, _) = again("neither", Runs::End);
+    assert!(r == "late" && why.contains("not ended: 1 process(es) of ao-wfen.service"), "{why}");
+    // with keep, and where systemd ends them itself, nobody is touched
+    assert_eq!(again("TERM", Runs::Keep).2, ["stop ao-wfen.service"]);
+    mode("control-group");
+    assert_eq!(again("TERM", Runs::End).2, ["stop ao-wfen.service"]);
+    mode("process");
+    std::fs::write(group.join("cgroup.procs"), "").unwrap();
     assert_eq!(ask(Runs::Keep, true).runs, "No workflow run goes on on node n1.");
     assert!(Lab::new(&W, false).go(Act::Stop, "wikijs", &W, &Asked::new, |a| a.runs = Runs::End).detail.contains("starts none"));
     let many: Vec<Run> = (0..12).map(|i| Run { run_id: format!("r{i}"), workflow: "w".into(), since: "t".into() }).collect();

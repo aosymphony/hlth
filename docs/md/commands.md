@@ -182,7 +182,7 @@ aoex hlth start service --service S [--node N|all]
 |---|---|
 | `keep` (default) | the runs go on to their end; nothing new starts until the service is started |
 | `wait` | the service is stopped, then the command waits for the last run, without a time limit; it says every minute what it waits for. Broken off, the service stays stopped and the runs go on |
-| `end` | the service is stopped, then each run is ended in order (`aoex wfen stop run`) |
+| `end` | the service is stopped, then each run is ended in order (`aoex wfen stop run`; up to 40 s for a step that ignores its signal). What is left in the service's process group after that is ended too, so no process stays behind |
 
 - A restart with `wait` or `end` keeps the service stopped until its runs are over, then starts it. Where the runs cannot be read, `wait` and `end` are refused. A service file without `KillMode=process` takes its runs with it: then the text says so.
 - **The checks** of a stopped service say who stopped it and why; they are not counted and alert nobody. A check over all nodes stays quiet only while it warns: that nobody is left is always an alert.

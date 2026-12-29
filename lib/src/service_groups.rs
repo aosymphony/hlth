@@ -13,6 +13,7 @@
 //!   does not answer is not known, never "down".
 
 use crate::exec;
+use fndn_prim::started::{Processes, Started};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -166,6 +167,15 @@ pub struct Entry {
     /// the components of hlth's checks that are about it
     #[serde(default)]
     pub health: Vec<String>,
+    /// who makes it, when that is not AO
+    #[serde(default)]
+    pub vendor: String,
+    /// the program that is the service, where its unit's first program starts it
+    #[serde(default)]
+    pub program: String,
+    /// other units of the same kind that are no node of it
+    #[serde(default)]
+    pub also: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -250,6 +260,9 @@ pub struct Here {
     /// stopped by a person here, or being stopped or restarted now
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_hand: Option<ByHand>,
+    /// who starts it here and what it is, read from its processes; none: it does not run
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<Started>,
     /// its services on this node, by their systemd names (this node's own knowledge)
     #[serde(skip)]
     pub ids: Vec<String>,
@@ -485,7 +498,7 @@ fn since(entered: &str, up_for: Option<f64>, now: chrono::DateTime<chrono::Utc>)
 
 /// What of the catalogue this node has. One command, then files of /proc.
 pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
-    let mut argv = vec![look.systemctl.to_string(), "show".into(), "-p".into(), "Id,LoadState,ActiveState,SubState,UnitFileState,ControlGroup,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic".into(), "--".into()];
+    let mut argv = vec![look.systemctl.to_string(), "show".into(), "-p".into(), "Id,LoadState,ActiveState,SubState,UnitFileState,MainPID,ControlGroup,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic".into(), "--".into()];
     let all: BTreeSet<&String> = cat.iter().flat_map(|e| e.units.iter().chain(e.helper.iter().map(|h| &h.unit))).collect();
     argv.extend(all.into_iter().cloned());
     let o = exec::run(&argv, None, look.limit);
@@ -498,6 +511,12 @@ pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
     let of_star = |e: &Entry, id: &str| star(&e.units[0], id).filter(|_| e.name.contains('*') && fits(e, id)).map(String::from);
     let whole = each(cat, |e| units.iter().filter_map(|u| of_star(e, &get(u, "Id"))).collect());
     let up_for = std::fs::read_to_string(look.proc.join("uptime")).ok().and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok());
+    let all = std::cell::OnceCell::new();
+    let started = |e: &Entry, u: &BTreeMap<String, String>| {
+        let group = get(u, "ControlGroup");
+        let at = if group.is_empty() { std::path::PathBuf::new() } else { look.cgroup.join(group.trim_start_matches('/')) };
+        all.get_or_init(|| Processes::read(look.proc)).of_unit(&get(u, "Id"), get(u, "MainPID").parse().ok().filter(|p| *p != 0), &at, &e.program)
+    };
     let mut out = Vec::new();
     for e in &whole {
         let mine: Vec<_> = units.iter().filter(|u| fits(e, &get(u, "Id"))).collect();
@@ -538,6 +557,7 @@ pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
             addresses: addr,
             helper: e.helper.as_ref().is_some_and(|h| units.iter().any(|u| get(u, "Id") == h.unit && runs(u))),
             by_hand: None,
+            started: mine.iter().filter(|u| runs(u)).find_map(|u| started(e, u)),
             ids: mine.iter().map(|u| get(u, "Id")).collect(),
         });
     }
@@ -596,6 +616,12 @@ pub struct Member {
     /// stopped, or being restarted, by a person: who, when, why
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_hand: Option<ByHand>,
+    /// the program that starts it there; "" = not known
+    pub started_by: String,
+    /// program | container | part of a program; "" = not known
+    pub what_it_is: String,
+    /// the whole way from the first that starts something, or why it is not known
+    pub started_way: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -644,6 +670,14 @@ pub struct Service {
     pub clustering: String,
     /// the reason; "" = it is one
     pub clustering_why: String,
+    /// the cluster its nodes are; "" = none
+    pub cluster: String,
+    /// who makes it, when that is not AO; "" = AO
+    pub vendor: String,
+    /// the program that starts it, by its name; "" = not known
+    pub started_by: String,
+    /// program | container | part of a program; "" = not known
+    pub what_it_is: String,
     /// free | not last | majority: what must hold before it is stopped by hand
     pub stop: Stop,
     /// said, and confirmed, before a stop or a restart; "" = nothing
@@ -654,8 +688,25 @@ pub struct Service {
 /// The word of a service whose nodes are a cluster now.
 pub const CLUSTERED: &str = "in a cluster";
 
+/// ONE ENTRY OF THE COMMON LIST, whether or not it is set up on a node: what is an
+/// engine and what is a service stands here, for every window and every command.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Known {
+    pub name: String,
+    /// engine | service | helper
+    pub kind: String,
+    pub vendor: String,
+    /// its units, and the other units of the same kind
+    pub units: Vec<String>,
+    /// separate copies only: planned | possible | not needed, with the reason
+    pub clustering: String,
+    pub clustering_why: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct List {
+    /// the common list itself
+    pub known: Vec<Known>,
     /// every service, in the catalogue's order; `groups` and `consensus` are those of several nodes
     pub services: Vec<Service>,
     pub groups: Vec<Row>,
@@ -846,7 +897,13 @@ fn member(e: &Entry, node: &str, h: &Here) -> Member {
         note.push("not started when the node boots".into());
     }
     let state = h.by_hand.as_ref().map_or_else(|| h.state.clone(), ByHand::words);
-    Member { node: node.into(), role: role.into(), state, since: h.since.clone(), answers: Some(h.running == h.units), note: note.join("; "), by_hand: h.by_hand.clone() }
+    let (started_by, what_it_is, started_way) = match &h.started {
+        Some(s) if !s.by.is_empty() => (s.by.clone(), s.what.clone(), s.way()),
+        Some(s) => (String::new(), s.what.clone(), "whoever started it has ended".into()),
+        None if !up => (String::new(), String::new(), "it does not run now".into()),
+        None => (String::new(), String::new(), "its node does not say it".into()),
+    };
+    Member { node: node.into(), role: role.into(), state, since: h.since.clone(), answers: Some(h.running == h.units), note: note.join("; "), by_hand: h.by_hand.clone(), started_by, what_it_is, started_way }
 }
 
 /// A service of one node, or one whose members vote: on which nodes it runs is all the agents know.
@@ -879,7 +936,13 @@ fn service(e: &Entry, t: Together, members: Vec<Member>, row: Option<&Row>) -> S
         None if alone && e.kind != Kind::Helper => "nobody stands in for it: it is gone until its node is back",
         None => e.at(t).1,
     };
+    // (the same word of several nodes once)
+    let said = |f: fn(&Member) -> &str| members.iter().map(f).filter(|w| !w.is_empty()).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
     Service {
+        cluster: if clustering == CLUSTERED { e.name.clone() } else { String::new() },
+        vendor: e.vendor.clone(),
+        started_by: said(|m| &m.started_by),
+        what_it_is: said(|m| &m.what_it_is),
         name: e.name.clone(),
         what: e.what.clone(),
         is: e.is.clone(),
@@ -902,7 +965,18 @@ fn service(e: &Entry, t: Together, members: Vec<Member>, row: Option<&Row>) -> S
 /// that did not answer may have each of them: it is a member that is not known.
 pub fn merge(cat: &[Entry], asked: &Asked) -> List {
     let silent: BTreeMap<String, String> = asked.iter().filter_map(|(n, a)| a.as_ref().err().map(|e| (n.clone(), e.clone()))).collect();
-    let mut out = List { services: vec![], groups: vec![], consensus: vec![], silent: silent.clone() };
+    let known = cat
+        .iter()
+        .map(|e| Known {
+            name: e.name.clone(),
+            kind: e.kind.word().into(),
+            vendor: e.vendor.clone(),
+            units: e.units.iter().chain(&e.also).cloned().collect(),
+            clustering: e.clustering.map(Clustering::word).unwrap_or_default().into(),
+            clustering_why: e.clustering_why.clone(),
+        })
+        .collect();
+    let mut out = List { known, services: vec![], groups: vec![], consensus: vec![], silent: silent.clone() };
     let whole = each(cat, |e| asked.values().flatten().flat_map(|a| &a.groups).filter(|h| h.of == e.name).map(|h| h.name.clone()).collect());
     for e in &whole {
         let has: Vec<(&String, &Here)> = asked.iter().filter_map(|(n, a)| Some((n, a.as_ref().ok()?.groups.iter().find(|g| g.name == e.name)?))).collect();
@@ -913,7 +987,7 @@ pub fn merge(cat: &[Entry], asked: &Asked) -> List {
         // (set up differently: what holds for all of them is only that each has its own)
         let t = if kinds.len() == 1 { has[0].1.together } else { Together::Copies };
         let mut members: Vec<Member> = has.iter().map(|(n, h)| member(e, n, h)).collect();
-        members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), since: String::new(), answers: None, note: why.clone(), by_hand: None }));
+        members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), since: String::new(), answers: None, note: why.clone(), by_hand: None, started_by: String::new(), what_it_is: String::new(), started_way: why.clone() }));
         members.sort_by(|a, b| a.node.cmp(&b.node));
         let several = members.len() > 1;
         if several && t == Together::Consensus {
@@ -990,7 +1064,7 @@ mod tests {
     use crate::Status;
 
     fn h(name: &str, t: Together, leads: Option<bool>) -> Here {
-        Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false, since: String::new(), of: String::new(), by_hand: None, ids: vec![] }
+        Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false, since: String::new(), of: String::new(), by_hand: None, started: None, ids: vec![] }
     }
     fn said(node: &str, groups: Vec<Here>) -> (String, Result<NodeAnswer, String>) {
         (node.into(), Ok(NodeAnswer { node: node.into(), time: String::new(), format: FORMAT, now: false, groups }))
@@ -1410,5 +1484,69 @@ mod tests {
         };
         assert_eq!(all(Some(hand)), ("warning, 0 of 2 members, 2 stopped by hand".into(), Status::Warn));
         assert_eq!(all(None), ("not healthy, 0 of 2 members".into(), Status::Fail));
+    }
+
+    /// A NODE SAYS WHO STARTS WHAT, from its own processes: a service of systemd, a database that pgha
+    /// starts in a container, a service without a main process.
+    // tests: list service-groups
+    #[test]
+    fn a_node_says_who_starts_a_service_and_what_it_is() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let w = |p: &str, text: &str| {
+            std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
+            std::fs::write(d.join(p), text).unwrap();
+        };
+        let process = |pid: u32, parent: u32, line: &str, group: &str| {
+            w(&format!("proc/{pid}/stat"), &format!("{pid} (x) S {parent} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {pid} 0 0"));
+            w(&format!("proc/{pid}/cmdline"), &line.replace(' ', "\0"));
+            let g = format!("cg/{group}/cgroup.procs");
+            let had = std::fs::read_to_string(d.join(&g)).unwrap_or_default();
+            w(&g, &format!("{had}{pid}\n"));
+        };
+        process(1, 0, "/usr/lib/systemd/systemd", "init.scope");
+        process(11, 1, "/app/bin/aoex-wfen serve", "wfen");
+        process(21, 1, "/usr/bin/conmon -n pgha-a", "pg/runtime");
+        process(22, 21, "/usr/local/bin/aoex-pgha run daemon", "pg/payload");
+        process(23, 22, "/usr/lib/postgresql/18/bin/postgres -D x", "pg/payload");
+        process(31, 1, "/app/bin/aoex-guip estate", "gui");
+        let unit = |id: &str, group: &str, main: u32, sub: &str| format!("Id={id}\nLoadState=loaded\nActiveState=active\nSubState={sub}\nUnitFileState=enabled\nMainPID={main}\nControlGroup=/{group}\n\n");
+        let show = unit("ao-wfen.service", "wfen", 11, "running") + &unit("pgha-a.service", "pg", 21, "running") + &unit("ao-guip-estate.service", "gui", 0, "exited") + "Id=ao-wlen.service\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\nMainPID=0\nControlGroup=\n\n";
+        w("show", &show);
+        w("systemctl", &format!("#!/bin/sh\ncat {}/show\n", d.display()));
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(d.join("systemctl"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let s = d.join("systemctl");
+        let look = Look { home: d, systemctl: s.to_str().unwrap(), cgroup: &d.join("cg"), proc: &d.join("proc"), stopped: vec![], limit: Duration::from_secs(5) };
+        let c = catalogue().unwrap();
+        let asked: Asked = [("n1".to_string(), Ok(NodeAnswer { node: "n1".into(), time: String::new(), format: FORMAT, now: true, groups: here(&c, &look).unwrap() }))].into();
+        let l = merge(&c, &asked);
+        let of = |n: &str| l.services.iter().find(|s| s.name == n).map(|s| (s.what_it_is.as_str(), s.started_by.as_str(), s.members[0].started_way.as_str())).unwrap();
+        assert_eq!(of("wfen"), ("program", "systemd", "systemd (ao-wfen.service) → wfen"));
+        assert_eq!(of("a"), ("container", "pgha", "systemd (pgha-a.service) → podman (container pgha-a) → pgha → postgres"));
+        assert_eq!(of("guip"), ("program", "systemd", "systemd (ao-guip-estate.service) → guip"));
+        assert_eq!(of("wlen"), ("", "", "it does not run now"));
+    }
+
+    /// ONE LIST DECIDES: an engine or a service, of AO or of another maker; and a service that is a
+    /// cluster names it, one that is none says whether it becomes one.
+    // tests: list service-groups
+    #[test]
+    fn the_common_list_says_what_is_an_engine_and_who_makes_it() {
+        let c = catalogue().unwrap();
+        let l = merge(&c, &[said("n1", vec![h("wfen", Together::Copies, None), h("keycloak", Together::Active, None)]), said("n2", vec![h("wfen", Together::Copies, None), h("keycloak", Together::Active, None)])].into());
+        assert_eq!(l.known.len(), c.len());
+        let k = |n: &str| l.known.iter().find(|k| k.name == n).unwrap();
+        assert_eq!(l.known.iter().filter(|k| k.kind == "engine").map(|k| k.name.as_str()).collect::<Vec<_>>(), ["wfen", "wlen", "wlen-sched"]);
+        assert!(k("wfen").units.contains(&"ao-wfen-family@*.service".to_string()), "an own engine for one family is an engine");
+        for n in ["pomerium", "keycloak", "ceph", "openbao", "rustfs", "wikijs", "pgha-*"] {
+            assert!(!k(n).vendor.is_empty(), "{n} is not made by AO");
+        }
+        for n in ["guip", "wfen", "wlen", "dmsp", "hlth", "arti"] {
+            assert!(k(n).vendor.is_empty(), "{n} is AO's own");
+        }
+        let s = |n: &str| l.services.iter().find(|s| s.name == n).unwrap();
+        assert_eq!((s("wfen").cluster.as_str(), s("wfen").clustering.as_str()), ("", "planned"));
+        assert_eq!((s("keycloak").cluster.as_str(), s("keycloak").vendor.as_str()), ("keycloak", "Keycloak"));
     }
 }

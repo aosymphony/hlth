@@ -39,11 +39,14 @@ tasks:
     a={x["name"]: x for x in v["services"]};
     assert (a["guip"]["kind"], a["guip"]["clustering"])==("service","planned") and a["guip"]["clustering_why"], a["guip"];
     assert (a["keycloak"]["clustering"], a["keycloak"]["clustering_why"])==("in a cluster",""), a["keycloak"];
+    assert (a["guip"]["cluster"], a["keycloak"]["cluster"], a["keycloak"]["vendor"], a["guip"]["vendor"])==("","keycloak","Keycloak",""), a["keycloak"];
+    assert (a["aopg2"]["started_by"], a["aopg2"]["what_it_is"], a["guip"]["started_by"])==("pg_autoctl","container",""), a["aopg2"];
+    assert sorted(k["name"] for k in v["known"] if k["kind"]=="engine")==["wfen","wlen","wlen-sched"], v["known"];
     assert set(g)|{"ceph"}==set(a) and all(x["is"] and x["loss"] and x["members"] for x in a.values()), sorted(a);
     assert "n3" in v["silent"] and "not healthy" not in json.dumps(g), v;
     assert "ceph" not in g and [c["cluster"] for c in v["consensus"]]==["ceph"], v' "${WORK}/out.json";
     aoex hlth list service-groups --timeout 3 > "${WORK}/out.txt";
-    grep -q '^guip  *service  .*planned  *separate copies' "${WORK}/out.txt"; grep -q 'n3 is not known' "${WORK}/out.txt"; grep -q 'aoex rftm show cluster --cluster ceph' "${WORK}/out.txt"
+    head -1 "${WORK}/out.txt" | grep -q '^SERVICE  *KIND  *WHAT IT IS  *STARTED BY  *MADE BY  .*CLUSTER CANDIDATE  '; grep -q '^aopg2  *service  *container  *pg_autoctl  *other vendor: PostgreSQL ' "${WORK}/out.txt"; grep -q '^guip  *service  .*planned  *separate copies' "${WORK}/out.txt"; grep -q 'n3 is not known' "${WORK}/out.txt"; grep -q 'aoex rftm show cluster --cluster ceph' "${WORK}/out.txt"
 - name: a-node-with-the-agent-of-the-release-before
   # a home and a scratch of its own: the steps run side by side, and both write the agent's settings
   command: >-

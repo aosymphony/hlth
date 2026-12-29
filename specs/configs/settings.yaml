@@ -593,6 +593,23 @@ settings:
       - { value: 5, gives: "the default" }
       - { value: 0, gives: "no event before the limit" }
     applies: [next-command, "restart:ao-hlth.service"]
+  - key: hlth.admission.warn-after-minutes
+    group: resources
+    scope: estate
+    store: env-file
+    file: config/hlth/hlth.env
+    env: AO_HLTH_ADMISSION_WARN_AFTER_MINUTES
+    label: admission warning after min
+    type: int
+    min: 0
+    max: 1440
+    default: 15
+    help: >-
+      Minutes a file system has to stay near its admission limit before hlth.admission.warn is raised. One that is clear again before that is not told. 0 raises it at once. hlth.admission.fail never waits.
+    examples:
+      - { value: 15, gives: "the default" }
+      - { value: 0, gives: "at once" }
+    applies: [next-command, "restart:ao-hlth.service"]
   - key: hlth.admission.remind-hours
     group: resources
     scope: estate

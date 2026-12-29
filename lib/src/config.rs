@@ -107,6 +107,8 @@ pub struct Thresholds {
     /// percentage points above the fail level of a file system's space or
     /// inodes at which the node is NEAR its admission limit
     pub admission_headroom: f64,
+    /// minutes a file system is near that limit before it is told (0 = at once)
+    pub admission_warn_after_min: f64,
     /// hours after which a node that still takes no new work is told again (0 = once)
     pub admission_remind_h: f64,
     /// the estate's CA bundle (PEM): trusted by every certificate check
@@ -163,6 +165,7 @@ impl Default for Thresholds {
             blk_wear_fail_pct: 100.0,
             ceph_mon_fs_warn_pct: 35.0,
             admission_headroom: 5.0,
+            admission_warn_after_min: 15.0,
             admission_remind_h: 4.0,
             failed_units_ignore: Vec::new(),
             net_ignore_ports: Vec::new(),
@@ -214,6 +217,7 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT", "hlth.disk-health.wear-fail-pct"),
     ("AO_HLTH_CEPH_MON_FS_WARN_PCT", "hlth.ceph-mon.fs-warn-pct"),
     ("AO_HLTH_ADMISSION_HEADROOM_POINTS", "hlth.admission.headroom-points"),
+    ("AO_HLTH_ADMISSION_WARN_AFTER_MINUTES", "hlth.admission.warn-after-minutes"),
     ("AO_HLTH_ADMISSION_REMIND_HOURS", "hlth.admission.remind-hours"),
     ("AO_HLTH_NODE_FAILED_UNITS_IGNORE", "hlth.node.failed-units.ignore"),
     ("AO_HLTH_NET_IGNORE_PORTS", "hlth.net.ignore-ports"),
@@ -335,6 +339,7 @@ impl Thresholds {
                 "AO_HLTH_DISK_HEALTH_WEAR_FAIL_PCT" => t.blk_wear_fail_pct = num,
                 "AO_HLTH_CEPH_MON_FS_WARN_PCT" => t.ceph_mon_fs_warn_pct = num,
                 "AO_HLTH_ADMISSION_HEADROOM_POINTS" => t.admission_headroom = num,
+                "AO_HLTH_ADMISSION_WARN_AFTER_MINUTES" => t.admission_warn_after_min = num,
                 "AO_HLTH_ADMISSION_REMIND_HOURS" => t.admission_remind_h = num,
                 _ => {}
             }

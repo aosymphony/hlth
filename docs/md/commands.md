@@ -113,9 +113,9 @@ aoex hlth report [--scope all|ao|provider] [--window 30d] [--url URL] [--output 
 aoex hlth list service-groups [--timeout SECONDS] [--config PATH] [--output text|json]
 ```
 
-- The services that run all the time, on one node or on several, one row each: name, kind, nodes, state, whether it is a cluster, and of a service of several nodes its type, how many nodes may fail and who leads.
+- The services that run all the time, on one node or on several, one row each: name, kind, what it is, who starts it, who makes it, nodes, state, its cluster or whether it becomes one, and of a service of several nodes its type, how many nodes may fail and who leads.
 - The window Services (Common ▸ Status ▸ Runtime) shows them without the engines, and starts and stops them ([below](#start-stop-and-restart-service)); the window Clusters beside it shows those that are a cluster, with the rows of `aoex rftm list clusters`.
-- `services` in the JSON holds every service: `name`, `what`, `is` (what it does, a sentence), `kind`, `units`, `nodes`, `state`, `status`, `loss` (when a node fails), `clustering` with `clustering_why`, and one of `members` per node with `state` and `since`. `groups` holds those of two nodes or more, with their type.
+- `services` in the JSON holds every service: `name`, `what`, `is` (what it does, a sentence), `kind`, `units`, `nodes`, `state`, `status`, `loss` (when a node fails), `cluster` (its name), `clustering` with `clustering_why`, `vendor` (empty: AO), `started_by`, `what_it_is`, and one of `members` per node with `state`, `since`, `started_by`, `what_it_is` and `started_way`. `known` is the common list itself: every entry with its kind and its units, set up on a node or not. `groups` holds those of two nodes or more, with their type.
 - The type says how the nodes belong together:
 
 | type | meaning | who leads | how many may fail |
@@ -129,13 +129,25 @@ aoex hlth list service-groups [--timeout SECONDS] [--config PATH] [--output text
 
 | kind | meaning |
 |---|---|
-| `engine` | it runs work: workflows, workloads, the queue |
-| `service` | people or programs use it |
+| `engine` | it carries out work and leaves runs: workflows, workloads |
+| `service` | it is there to be used by people or programs, and leaves no runs |
 | `helper` | it belongs to its node: every node needs its own |
 
-- The column CLUSTER says whether its nodes are one, else whether they become one; the reason is `clustering_why`:
+- This one list decides what is an engine and what is a service, for the windows and for `aoex guip list engines`; no program stands in both.
+- A cluster is no program: it is a group of engines or services on several nodes that belong together.
+- STARTED BY is the program that starts it, WHAT IT IS program, container or part of a program. Every node reads both from its own processes (the parents of the process, its unit); a service that does not run names nobody:
 
-| cluster | meaning |
+| started by | what it is | the whole way (`started_way`) |
+|---|---|---|
+| `systemd` | program | `systemd (ao-wfen.service) → wfen` |
+| `guip` | part of a program | a worker of the GUI |
+| `pgha` | container | `systemd (pgha-a.service) → podman (container pgha-a) → pgha → postgres` |
+| `podman` | container | `systemd (kc-node.service) → podman (container keycloak) → java` |
+
+- MADE BY says `AO`, or `other vendor` with its name for a product that AO does not make.
+- The column CLUSTER has the cluster's name; CLUSTER CANDIDATE says of the others whether they become one; the reason is `clustering_why`:
+
+| `clustering` | meaning |
 |---|---|
 | `in a cluster` | its nodes belong together: another one goes on when a node fails |
 | `planned` | it is to be one, or it is switched on per installation |

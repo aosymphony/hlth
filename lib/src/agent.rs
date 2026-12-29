@@ -53,6 +53,9 @@ pub struct PeerSeen {
     pub error: String,
     #[serde(default)]
     pub answer: Option<Answer>,
+    /// the services a person stopped there
+    #[serde(default)]
+    pub stopped: Vec<crate::service_act::Stopped>,
 }
 
 /// THE STATE NOW — persisted after every pass.
@@ -84,6 +87,9 @@ pub struct State {
     /// looked at in every cheap pass, not kept)
     #[serde(skip)]
     pub service_groups: Option<crate::service_groups::NodeAnswer>,
+    /// where that is looked at when it is asked for as it is now (not kept)
+    #[serde(skip)]
+    pub look: Option<(Config, Roots)>,
     /// the last loop tick (live)
     pub tick: Option<DateTime<Utc>>,
     /// the roll-up model (derived at the start; not kept)
@@ -293,8 +299,9 @@ pub fn probe_class(cost: Cost, cfg: &Config, t: &Thresholds, roots: &Roots, secr
 /// This node's part of the services over several nodes; none: it could not be looked at.
 pub fn service_groups_here(cfg: &Config, t: &Thresholds, roots: &Roots, now: DateTime<Utc>) -> Option<crate::service_groups::NodeAnswer> {
     use crate::service_groups as sg;
-    let groups = sg::catalogue().and_then(|c| sg::here(&c, &sg::Look::at(&roots.home, Duration::from_secs(t.probe_timeout_s)))).map_err(|e| eprintln!("hlth: {e}")).ok()?;
-    Some(sg::NodeAnswer { node: cfg.node_name(), time: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), format: sg::FORMAT, groups })
+    let mut groups = sg::catalogue().and_then(|c| sg::here(&c, &sg::Look::at(&roots.home, &roots.data, Duration::from_secs(t.probe_timeout_s)))).map_err(|e| eprintln!("hlth: {e}")).ok()?;
+    crate::service_act::note(&roots.data, &mut groups, now);
+    Some(sg::NodeAnswer { node: cfg.node_name(), time: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), format: sg::FORMAT, now: false, groups })
 }
 
 /// A plain probe of the configuration (port, unit, request, icmp, dns, grpc, plugin).
@@ -357,6 +364,13 @@ pub fn poll_peers(cfg: &Config, t: &Thresholds, peers: &mut BTreeMap<String, Pee
             }
             None => seen.error = h.error.unwrap_or_else(|| format!("HTTP {}", h.code.unwrap_or(0))),
         }
+        // (asked only where the node answers: what it said last stays with it)
+        if seen.error.is_empty() && seen.last_ok == Some(now) {
+            let h = exec::get(&format!("http://{addr}{}", crate::service_groups::PATH), Duration::from_secs(t.probe_timeout_s), None);
+            if let Some(a) = (h.code == Some(200)).then(|| serde_json::from_str::<crate::service_groups::NodeAnswer>(&h.body).ok()).flatten() {
+                seen.stopped = crate::service_act::stopped(&a);
+            }
+        }
         out.push(peer_check(&peer, seen, started, now, t));
     }
     out
@@ -383,6 +397,7 @@ impl Agent {
         st.registry = Some(crate::providers::registry(&cfg.providers, &roots.home));
         st.ledger = Some(roots.ledger_file());
         st.status_page = cfg.status_page.clone();
+        st.look = Some((cfg.clone(), roots.clone()));
         if let Err(e) = crate::report::compact(&roots.ledger_file(), crate::report::KEEP_DAYS, Utc::now()) {
             eprintln!("hlth: the ledger was not compacted — {e}");
         }
@@ -469,6 +484,8 @@ impl Agent {
         let mut notices = Vec::new();
         let mut keep: Vec<Check> = Vec::new();
         let windows = self.downtimes();
+        // STOPPED BY A PERSON, here or on another node: shown, not counted, no alert
+        let stopped: Vec<crate::service_act::Stopped> = st.service_groups.iter().flat_map(crate::service_act::stopped).chain(st.peers.values().flat_map(|p| p.stopped.clone())).collect();
         // THE PARENTS' STATUS after this pass: the held status of every check
         // known, this pass's own stepped forward through their hold
         let mut parent_status: BTreeMap<String, Status> = st.checks.iter().map(|(k, (_, c))| (k.clone(), c.status)).collect();
@@ -483,7 +500,7 @@ impl Agent {
             let k = c.key();
             let measured = c.status;
             // NOT COUNTED NOW: a scheduled downtime covers it, or a parent fails (judged on the held status)
-            c.downtime = windows.covering(&c, &node, now);
+            c.downtime = crate::service_act::covering(&stopped, &c, &node).or_else(|| windows.covering(&c, &node, now));
             c.unreachable = {
                 let mut probe = c.clone();
                 probe.status = parent_status.get(&k).copied().unwrap_or(measured);
@@ -832,6 +849,20 @@ fn extra(state: Arc<Mutex<State>>, registry: Arc<fndn_health::Registry>, t: Thre
                 } else {
                     Own { code: 200, content_type: "text/html; charset=utf-8".into(), body: crate::statuspage::html(&p) }
                 })
+            }
+            // WHAT RUNS HERE NOW: who takes a service down on another node asks this first
+            // (one look at a time: whoever asks often waits for himself)
+            crate::service_groups::PATH if query(path, "now").as_deref() == Some("true") => {
+                static ONE: Mutex<()> = Mutex::new(());
+                let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+                let at = state.lock().unwrap().look.clone();
+                match at.and_then(|(cfg, roots)| service_groups_here(&cfg, &t, &roots, Utc::now())) {
+                    Some(a) => {
+                        state.lock().unwrap().service_groups = Some(a.clone());
+                        own(200, &serde_json::json!(crate::service_groups::NodeAnswer { now: true, ..a }))
+                    }
+                    None => own(503, &serde_json::json!({"status": "fail", "output": "the services of this node cannot be looked at"})),
+                }
             }
             "/healthz" => {
                 let r = registry.render(fndn_health::Level::Live);

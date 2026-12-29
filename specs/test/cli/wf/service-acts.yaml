@@ -1,0 +1,46 @@
+# AO workflow — scenario: service-acts
+#
+# A SERVICE STARTED, STOPPED AND RESTARTED BY A PERSON (start | stop | restart
+# service). systemctl and sudo are stand-ins in the scratch folder, first in the
+# search path, and the scenario goes on only when a dry run was answered by them:
+# no service of the host is asked or touched. Two stand-in agents answer for n2
+# and n3 (fixtures/service-groups.py).
+name: service-acts
+description: |-
+  Scenario: hlth stop, start and restart service — a dry run and a stop without a reason change nothing; a stop is recorded with who and why, holds against another start, shows in the list and lasts until start service; a service that needs a majority is refused while one of the other two nodes is down and allowed when it is back; every node at once is refused for it; a restart of the workflow engine's service with --runs wait stops it, waits for the last run and starts it.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+  FIXTURES: ''  # the committed fixtures (service-acts.py, service-groups.py). Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single-fake
+audience: quick
+tasks:
+- name: stop-start-restart
+  command: >-
+    set -e; B="${WORK}/bin"; mkdir -p "$B" "${AO_HOME}/config/hlth" "${AO_DATA}";
+    cp "${FIXTURES}/service-acts.py" "$B/systemctl"; echo "${AO_DATA}" > "$B/data"; printf '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n' > "$B/sudo"; chmod 755 "$B/systemctl" "$B/sudo"; export PATH="$B:$PATH" HLTH_COMPILED=1;
+    a=$(aoex util acquire port); b=$(aoex util acquire port); c=$(aoex util acquire port);
+    python3 "${FIXTURES}/service-groups.py" n2 "$b" & s2=$!; python3 "${FIXTURES}/service-groups.py" n3 "$c" down & s3=$!;
+    trap 'kill $s2 $s3 2>/dev/null' EXIT; up() { for i in $(seq 100); do (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return; sleep 0.1; done; }; up "$b"; up "$c";
+    printf 'node: n1\nlisten: 127.0.0.1:%s\npeers: [n2=127.0.0.1:%s, n3=127.0.0.1:%s]\n' "$a" "$b" "$c" > "${AO_HOME}/config/hlth/hlth.yaml";
+    say() { python3 -c 'import json,sys; n=json.load(open(sys.argv[1]))["nodes"][0]; print(n["result"], n["detail"], n.get("means",""))' "${WORK}/out.json"; };
+    act() { rc=0; "$@" --timeout 10 --output json > "${WORK}/out.json" 2> "${WORK}/err.txt" || rc=$?; };
+    [ "$(command -v systemctl) $(command -v sudo)" = "$B/systemctl $B/sudo" ]; act aoex hlth stop service --service wikijs --dry-run true;
+    [ -s "$B/asked.log" ] || { echo 'the stand-in was not asked: nothing more is tried on this host'; exit 1; }; [ $rc = 0 ]; say | grep -q '^would would stop wikijs-node.service no other node runs it' || { cat "${WORK}/out.json"; exit 1; };
+    [ ! -e "$B/acts.log" ]; [ "$(systemctl cat x | head -1)" = '[Unit]' ];
+    act aoex hlth stop service --service wikijs; [ $rc = 2 ]; say | grep -q 'say why: --reason'; [ ! -e "$B/acts.log" ];
+    act aoex hlth stop service --service wikijs --reason 'a new disk'; [ $rc = 0 ]; say | grep -q 'stays stopped'; grep -q 'HLTH1013I.*stop wikijs on n1 by .*(a new disk)' "${WORK}/err.txt";
+    grep -q '"reason":"a new disk"' "${AO_DATA}/moni/stopped/wikijs-node.service+$(cat /proc/sys/kernel/hostname)";
+    systemctl start --no-block -- wikijs-node.service; grep -q '"wikijs-node.service": \["inactive"' "$B/state.json";
+    act aoex hlth start service --service wikijs; [ $rc = 0 ]; grep -q '"wikijs-node.service": \["active"' "$B/state.json"; [ -z "$(ls -A "${AO_DATA}/moni/stopped")" ];
+    act aoex hlth stop service --service keycloak --reason x; [ $rc = 2 ]; say | grep -q '^refused 1 of 3 nodes would be left';
+    act aoex hlth restart service --service keycloak --node all --reason x --confirm-service keycloak; [ $rc = 2 ]; grep -q 'node by node' "${WORK}/err.txt";
+    kill $s3; wait $s3 2>/dev/null || true; python3 "${FIXTURES}/service-groups.py" n3 "$c" & s3=$!; up "$c";
+    act aoex hlth restart service --service keycloak --reason 'new settings'; [ $rc = 0 ] || { cat "${WORK}/out.json" "${WORK}/err.txt"; exit 1; }; say | grep -q '^done runs after'; tail -1 "$B/acts.log" | grep -qx 'restart kc-node.service'; [ -z "$(ls -A "${AO_DATA}/hlth/acts")" ];
+    printf '#!/bin/sh\n[ "$1 $2 $3" = "wfen list history" ] || exec "%s" "$@"\necho x >> "%s/looks"\n[ $(wc -l < "%s/looks") -gt 2 ] && echo "[]" || echo "[{\\"run_id\\":\\"r1\\",\\"workflow\\":\\"nightly\\",\\"since\\":\\"10:00\\"}]"\n' "$(command -v aoex)" "$B" "$B" > "$B/aoex"; chmod 755 "$B/aoex";
+    act "$B/aoex" hlth restart service --service wfen --runs wait --reason maintenance; [ $rc = 0 ] || { cat "${WORK}/out.json" "${WORK}/err.txt"; exit 1; }; grep -q 'waiting: 1 workflow run(s) go on on node n1 and are not ended by this: r1 (nightly, since 10:00)' "${WORK}/err.txt"; grep "[pt] ao-wfen" "$B/acts.log" | paste -sd, | grep -qx 'stop ao-wfen.service,start ao-wfen.service'

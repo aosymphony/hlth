@@ -77,7 +77,7 @@ pub struct Window {
 pub struct Downtime {
     /// the window's id
     pub id: String,
-    /// `hlth` (hlth.yaml) or `moni` (moni's maintenance windows)
+    /// `hlth` (hlth.yaml), `moni` (moni's maintenance windows) or `by hand` (a service a person stopped: crate::service_act)
     pub source: String,
     /// the occurrence's end
     pub until: Option<DateTime<Utc>>,
@@ -224,6 +224,10 @@ pub fn mark(checks: &mut [Check], w: &Windows, node: &str, now: DateTime<Utc>) {
 
 /// The words a covered check shows.
 pub fn words(d: &Downtime) -> String {
+    // (a person stopped the service: the words are complete)
+    if d.source == crate::service_act::BY_HAND {
+        return d.comment.clone();
+    }
     let until = d.until.map(|u| format!(" until {}", u.format("%Y-%m-%d %H:%M UTC"))).unwrap_or_default();
     let why = if d.comment.is_empty() { String::new() } else { format!(": {}", d.comment) };
     format!("in downtime {} ({}){until}{why}", d.id, d.source)

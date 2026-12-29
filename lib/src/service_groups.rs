@@ -88,6 +88,17 @@ impl Clustering {
     }
 }
 
+/// WHAT MUST HOLD before it is stopped or restarted by hand on a node ([`crate::service_act`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stop {
+    #[serde(rename = "free")]
+    Free,
+    #[serde(rename = "not last")]
+    NotLast,
+    #[serde(rename = "majority")]
+    Majority,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct When {
@@ -142,6 +153,19 @@ pub struct Entry {
     #[serde(default)]
     pub helper: Option<Helper>,
     pub loss: String,
+    pub stop: Stop,
+    /// the component of hlth's checks that must be without a finding
+    #[serde(default)]
+    pub stop_healthy: String,
+    /// what is said, and confirmed, before a stop or a restart
+    #[serde(default)]
+    pub stop_warning: String,
+    /// it starts workflow runs that outlive it: a stop says which go on
+    #[serde(default)]
+    pub runs: bool,
+    /// the components of hlth's checks that are about it
+    #[serde(default)]
+    pub health: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -162,6 +186,9 @@ fn read_catalogue(text: &str) -> Result<Vec<Entry>, String> {
         if e.is.trim().is_empty() {
             return Err(format!("service-groups.yaml: {}: is: what it does, a sentence", e.name));
         }
+        if e.kind == Kind::Helper && e.stop_warning.trim().is_empty() {
+            return Err(format!("service-groups.yaml: {}: stop_warning: a helper's node depends on it, a stop says so first", e.name));
+        }
         let said = [e.clustering.is_some(), !e.clustering_why.trim().is_empty()];
         if e.together == Together::Copies && said != [true; 2] {
             return Err(format!("service-groups.yaml: {}: separate copies need clustering and clustering_why", e.name));
@@ -174,7 +201,7 @@ fn read_catalogue(text: &str) -> Result<Vec<Entry>, String> {
 }
 
 /// ONE ENTRY FOR SEVERAL SERVICES (`pgha-*`): one for each name its star stands for.
-fn each(cat: &[Entry], names: impl Fn(&Entry) -> BTreeSet<String>) -> Vec<Entry> {
+pub(crate) fn each(cat: &[Entry], names: impl Fn(&Entry) -> BTreeSet<String>) -> Vec<Entry> {
     cat.iter()
         .flat_map(|e| {
             if !e.name.contains('*') {
@@ -220,6 +247,39 @@ pub struct Here {
     /// the helper of the takeover runs on this node
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub helper: bool,
+    /// stopped by a person here, or being stopped or restarted now
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_hand: Option<ByHand>,
+    /// its services on this node, by their systemd names (this node's own knowledge)
+    #[serde(skip)]
+    pub ids: Vec<String>,
+}
+
+impl Here {
+    /// It serves, and nobody is taking it down.
+    pub fn serves(&self) -> bool {
+        self.running > 0 && self.running == self.units && self.by_hand.is_none()
+    }
+}
+
+/// WHAT A PERSON DID with it on a node, who, when and why.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ByHand {
+    /// stop | restart
+    pub act: String,
+    pub by: String,
+    /// RFC 3339, UTC
+    pub at: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+impl ByHand {
+    /// "stopped by anna: a new disk"
+    pub fn words(&self) -> String {
+        let act = if self.act == "restart" { "being restarted by" } else { "stopped by" };
+        format!("{act} {}{}", self.by, if self.reason.is_empty() { String::new() } else { format!(": {}", self.reason) })
+    }
 }
 
 /// The answer of one node.
@@ -230,6 +290,9 @@ pub struct NodeAnswer {
     /// [`FORMAT`]; 0: an agent from before it was said
     #[serde(default)]
     pub format: u32,
+    /// looked at when it was asked (`?now=true`), not in the last pass
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub now: bool,
     pub groups: Vec<Here>,
 }
 
@@ -244,12 +307,15 @@ pub struct Look<'a> {
     pub systemctl: &'a str,
     pub cgroup: &'a Path,
     pub proc: &'a Path,
+    /// the units a person stopped ([`crate::service_act`]): one that nothing starts
+    /// by itself is still a service of the node
+    pub stopped: Vec<String>,
     pub limit: Duration,
 }
 
 impl Entry {
     /// What holds when its nodes belong together this way: how many may fail, what a failed one means.
-    fn at(&self, t: Together) -> (&str, &str) {
+    pub(crate) fn at(&self, t: Together) -> (&str, &str) {
         match self.when.iter().find(|w| t != self.together && w.together == t) {
             Some(w) => (&w.survives, &w.loss),
             None => (&self.survives, &self.loss),
@@ -258,8 +324,8 @@ impl Entry {
 }
 
 impl<'a> Look<'a> {
-    pub fn at(home: &'a Path, limit: Duration) -> Look<'a> {
-        Look { home, systemctl: "systemctl", cgroup: Path::new("/sys/fs/cgroup"), proc: Path::new("/proc"), limit }
+    pub fn at(home: &'a Path, data: &Path, limit: Duration) -> Look<'a> {
+        Look { home, systemctl: "systemctl", cgroup: Path::new("/sys/fs/cgroup"), proc: Path::new("/proc"), stopped: crate::service_act::marked(data), limit }
     }
 }
 
@@ -442,7 +508,7 @@ pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
         let runs = |u: &BTreeMap<String, String>| get(u, "ActiveState") == "active" && (get(u, "SubState") != "exited" || !processes(look, &get(u, "ControlGroup")).is_empty());
         let enabled = mine.iter().any(|u| matches!(get(u, "UnitFileState").as_str(), "enabled" | "enabled-runtime" | "generated" | "static" | "alias"));
         // (set up and switched off on purpose, not running: no member)
-        if !enabled && !mine.iter().any(|u| runs(u)) {
+        if !enabled && !mine.iter().any(|u| runs(u) || look.stopped.contains(&get(u, "Id"))) {
             continue;
         }
         let shown = mine.iter().find(|u| !runs(u)).unwrap_or(&mine[0]);
@@ -471,6 +537,8 @@ pub fn here(cat: &[Entry], look: &Look) -> Result<Vec<Here>, String> {
             leads,
             addresses: addr,
             helper: e.helper.as_ref().is_some_and(|h| units.iter().any(|u| get(u, "Id") == h.unit && runs(u))),
+            by_hand: None,
+            ids: mine.iter().map(|u| get(u, "Id")).collect(),
         });
     }
     Ok(out)
@@ -525,6 +593,9 @@ pub struct Member {
     /// none: its node did not answer
     pub answers: Option<bool>,
     pub note: String,
+    /// stopped, or being restarted, by a person: who, when, why
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_hand: Option<ByHand>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -573,6 +644,10 @@ pub struct Service {
     pub clustering: String,
     /// the reason; "" = it is one
     pub clustering_why: String,
+    /// free | not last | majority: what must hold before it is stopped by hand
+    pub stop: Stop,
+    /// said, and confirmed, before a stop or a restart; "" = nothing
+    pub stop_warning: String,
     pub members: Vec<Member>,
 }
 
@@ -589,7 +664,7 @@ pub struct List {
     pub silent: BTreeMap<String, String>,
 }
 
-const NO_ACT: &str = "view only: each node's service is started and stopped in the window Engines, or by its own product";
+const NO_ACT: &str = "view only: each node's service is started and stopped in the window Services";
 const NO_MOVE: &str = "nothing to hand over here: its own product decides who leads";
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -675,7 +750,11 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held,
         });
     }
     let lost_leader = unknown == 0 && if held.is_empty() { t.leads() && leaders.is_empty() && e.leader_unknown.is_empty() } else { held.values().flatten().any(|w| w.is_empty()) };
-    let status = if up == 0 && unknown == 0 || lost_leader || (t != Together::Copies && ft.survives.is_some_and(|s| down > s)) {
+    // (down because somebody wanted it so is no failure)
+    let meant = up == 0 && unknown == 0 && members.iter().all(|m| m.by_hand.is_some());
+    let status = if meant {
+        Status::Warn
+    } else if up == 0 && unknown == 0 || lost_leader || (t != Together::Copies && ft.survives.is_some_and(|s| down > s)) {
         Status::Fail
     } else if down > 0 || unknown > 0 || too_many || differs || stuck {
         Status::Warn
@@ -690,7 +769,7 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held,
     // (separate copies have no health of a cluster: only where they run is said)
     let mut state = if t == Together::Copies { format!("runs on {up} of {of} nodes") } else { format!("{word}, {up} of {of} members") };
     // (one more word, the weightiest)
-    if lost_leader {
+    if lost_leader && !meant {
         state.push_str(", none leads");
     } else if too_many {
         state.push_str(", more than one leads");
@@ -700,6 +779,8 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held,
         state.push_str(", nobody can take over");
     } else if differs {
         state.push_str(", not set up alike on every node");
+    } else if let Some(w) = by_hand(&members) {
+        state.push_str(&w);
     }
     Row {
         cluster: e.name.clone(),
@@ -734,6 +815,12 @@ fn row(e: &Entry, t: Together, members: Vec<Member>, differs: bool, held: &Held,
     }
 }
 
+/// ", 1 stopped by hand"; none: whoever is down is down by itself.
+fn by_hand(members: &[Member]) -> Option<String> {
+    let n = members.iter().filter(|m| m.answers == Some(false) && m.by_hand.is_some()).count();
+    (n > 0).then(|| format!(", {n} stopped by hand"))
+}
+
 fn member(e: &Entry, node: &str, h: &Here) -> Member {
     let up = h.running > 0;
     let role = match (h.together, h.leads) {
@@ -758,7 +845,8 @@ fn member(e: &Entry, node: &str, h: &Here) -> Member {
     if !h.enabled {
         note.push("not started when the node boots".into());
     }
-    Member { node: node.into(), role: role.into(), state: h.state.clone(), since: h.since.clone(), answers: Some(h.running == h.units), note: note.join("; ") }
+    let state = h.by_hand.as_ref().map_or_else(|| h.state.clone(), ByHand::words);
+    Member { node: node.into(), role: role.into(), state, since: h.since.clone(), answers: Some(h.running == h.units), note: note.join("; "), by_hand: h.by_hand.clone() }
 }
 
 /// A service of one node, or one whose members vote: on which nodes it runs is all the agents know.
@@ -770,7 +858,12 @@ fn runs(members: &[Member]) -> (String, crate::Status) {
     if unknown > 0 {
         state.push_str(&format!(", {} not known", plural(unknown, "node", "nodes")));
     }
-    (state, if up == 0 && unknown == 0 { Status::Fail } else if up < members.len() { Status::Warn } else { Status::Pass })
+    // (down because somebody wanted it so is no failure)
+    let meant = members.iter().filter(|m| m.answers == Some(false)).all(|m| m.by_hand.is_some());
+    if let Some(w) = by_hand(members) {
+        state.push_str(&w);
+    }
+    (state, if up == 0 && unknown == 0 && !meant { Status::Fail } else if up < members.len() { Status::Warn } else { Status::Pass })
 }
 
 fn service(e: &Entry, t: Together, members: Vec<Member>, row: Option<&Row>) -> Service {
@@ -798,6 +891,8 @@ fn service(e: &Entry, t: Together, members: Vec<Member>, row: Option<&Row>) -> S
         loss: loss.into(),
         clustering: clustering.into(),
         clustering_why: why.into(),
+        stop: e.stop,
+        stop_warning: e.stop_warning.clone(),
         members,
     }
 }
@@ -818,7 +913,7 @@ pub fn merge(cat: &[Entry], asked: &Asked) -> List {
         // (set up differently: what holds for all of them is only that each has its own)
         let t = if kinds.len() == 1 { has[0].1.together } else { Together::Copies };
         let mut members: Vec<Member> = has.iter().map(|(n, h)| member(e, n, h)).collect();
-        members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), since: String::new(), answers: None, note: why.clone() }));
+        members.extend(silent.iter().map(|(n, why)| Member { node: n.clone(), role: String::new(), state: "not known".into(), since: String::new(), answers: None, note: why.clone(), by_hand: None }));
         members.sort_by(|a, b| a.node.cmp(&b.node));
         let several = members.len() > 1;
         if several && t == Together::Consensus {
@@ -847,10 +942,19 @@ fn read_answer(body: &str) -> Result<NodeAnswer, String> {
 
 /// Ask every node's agent, side by side, each at most `limit`.
 pub fn ask(nodes: &BTreeMap<String, String>, limit: Duration) -> Asked {
+    ask_at(nodes, limit, PATH)
+}
+
+/// The same, each looking at itself now and not at its last pass.
+pub fn ask_now(nodes: &BTreeMap<String, String>, limit: Duration) -> Asked {
+    ask_at(nodes, limit, &format!("{PATH}?now=true"))
+}
+
+fn ask_at(nodes: &BTreeMap<String, String>, limit: Duration, path: &str) -> Asked {
     let jobs: Vec<_> = nodes
         .iter()
         .map(|(n, a)| {
-            let (n, url) = (n.clone(), format!("http://{a}{PATH}"));
+            let (n, url) = (n.clone(), format!("http://{a}{path}"));
             std::thread::spawn(move || {
                 let h = exec::get(&url, limit, None);
                 let said = match (h.code, &h.error) {
@@ -886,10 +990,10 @@ mod tests {
     use crate::Status;
 
     fn h(name: &str, t: Together, leads: Option<bool>) -> Here {
-        Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false, since: String::new(), of: String::new() }
+        Here { name: name.into(), together: t, units: 1, running: 1, state: "active (running)".into(), enabled: true, leads, addresses: BTreeMap::new(), helper: false, since: String::new(), of: String::new(), by_hand: None, ids: vec![] }
     }
     fn said(node: &str, groups: Vec<Here>) -> (String, Result<NodeAnswer, String>) {
-        (node.into(), Ok(NodeAnswer { node: node.into(), time: String::new(), format: FORMAT, groups }))
+        (node.into(), Ok(NodeAnswer { node: node.into(), time: String::new(), format: FORMAT, now: false, groups }))
     }
     fn of<'a>(l: &'a List, n: &str) -> &'a Row {
         l.groups.iter().find(|g| g.cluster == n).unwrap_or_else(|| panic!("no row {n}: {l:?}"))
@@ -926,12 +1030,15 @@ mod tests {
             // a general reason: no release and no node of an estate
             assert!(!e.clustering_why.chars().any(|x| x.is_ascii_digit()), "{}: {}", e.name, e.clustering_why);
         }
-        let one = |more: &str, t: &str| read_catalogue(&format!("groups:\n  - {{name: a, what: b, is: Does b., units: [a.service], together: {t}, loss: c{more}}}\n"));
+        let one = |more: &str, t: &str| read_catalogue(&format!("groups:\n  - {{name: a, what: b, is: Does b., units: [a.service], together: {t}, loss: c, stop: free{more}}}\n"));
         assert!(one(", kind: service", "active").is_ok() && one(", kind: service, clustering: not needed, clustering_why: d", "copies").is_ok());
         for bad in ["", ", kind: service", ", kind: service, clustering: planned", ", kind: service, clustering: planned, clustering_why: ' '", ", clustering: planned, clustering_why: d", ", kind: other, clustering: planned, clustering_why: d"] {
             assert!(one(bad, "copies").is_err(), "{bad}");
         }
         assert!(one("", "active").is_err(), "every service says its kind");
+        // whoever depends on a helper is told before it stops
+        let helper = ", kind: helper, clustering: not needed, clustering_why: d";
+        assert!(one(helper, "copies").is_err() && one(&format!("{helper}, stop_warning: E."), "copies").is_ok());
         assert!(one(", kind: service, clustering: planned, clustering_why: d", "active").unwrap_err().contains("only for separate copies"));
     }
 
@@ -1144,7 +1251,7 @@ mod tests {
     }
     fn look<'a>(d: &'a Path, s: &'a str, home: &'a Path, cg: &'a Path, proc: &'a Path) -> Vec<Here> {
         let _ = d;
-        here(&catalogue().unwrap(), &Look { home, systemctl: s, cgroup: cg, proc, limit: Duration::from_secs(5) }).unwrap()
+        here(&catalogue().unwrap(), &Look { home, systemctl: s, cgroup: cg, proc, stopped: vec![], limit: Duration::from_secs(5) }).unwrap()
     }
 
     // tests: list service-groups
@@ -1200,7 +1307,7 @@ mod tests {
             std::fs::write(run.join(f), w).unwrap();
         }
         let home = d.join("home");
-        let look = Look { home: &home, systemctl: s.to_str().unwrap(), cgroup: d, proc: &d.join("proc"), limit: Duration::from_secs(5) };
+        let look = Look { home: &home, systemctl: s.to_str().unwrap(), cgroup: d, proc: &d.join("proc"), stopped: vec![], limit: Duration::from_secs(5) };
         let a = addresses(&look, &format!("{}/front_door_", run.display()));
         // (an old word of an address the node no longer has: not known)
         assert_eq!(a.iter().map(|(k, v)| (k.as_str(), *v)).collect::<Vec<_>>(), [("226", Some(true)), ("227", Some(false)), ("228", None)]);
@@ -1240,7 +1347,7 @@ mod tests {
         let d = t.path();
         let s = node(d, "");
         let (home, proc, list) = (d.join("home"), d.join("proc"), d.join("gui-nodes"));
-        let look = Look { home: &home, systemctl: s.to_str().unwrap(), cgroup: d, proc: &proc, limit: Duration::from_secs(5) };
+        let look = Look { home: &home, systemctl: s.to_str().unwrap(), cgroup: d, proc: &proc, stopped: vec![], limit: Duration::from_secs(5) };
         let mut e = catalogue().unwrap().into_iter().find(|e| e.name == "guip").unwrap();
         assert!(!e.when[0].published.is_empty());
         e.when[0].published = list.display().to_string();
@@ -1256,7 +1363,7 @@ mod tests {
     fn a_pattern_and_a_failing_systemctl() {
         assert!(matches("ceph-*@mon.*.service", "ceph-ab@mon.n1.service") && !matches("ceph-*@mon.*.service", "ceph-ab@mgr.n1.service"));
         assert!(matches("a.service", "a.service") && !matches("a.service", "ab.service"));
-        let e = here(&catalogue().unwrap(), &Look { systemctl: "/nonexistent/systemctl", ..Look::at(Path::new("/nonexistent"), Duration::from_secs(1)) }).unwrap_err();
+        let e = here(&catalogue().unwrap(), &Look { systemctl: "/nonexistent/systemctl", ..Look::at(Path::new("/nonexistent"), Path::new("/nonexistent"), Duration::from_secs(1)) }).unwrap_err();
         assert!(e.starts_with("systemctl show:"), "{e}");
     }
 
@@ -1283,5 +1390,25 @@ mod tests {
         }
         assert_eq!(estate_nodes(d.path()), ["n1", "n2"]);
         assert!(estate_nodes(Path::new("/nonexistent")).is_empty());
+    }
+
+    #[test]
+    fn a_service_down_by_hand_says_so_and_is_no_failure() {
+        let hand = ByHand { act: "stop".into(), by: "anna".into(), at: "x".into(), reason: "a new disk".into() };
+        let down = |by: Option<ByHand>| Here { running: 0, state: "inactive (dead)".into(), by_hand: by, ..h("mail", Together::Copies, None) };
+        let l = |a: Here, b: Here| merge(&catalogue().unwrap(), &[said("ao01", vec![a]), said("ao02", vec![b])].into()).services.remove(0);
+        let s = l(down(Some(hand.clone())), h("mail", Together::Copies, None));
+        assert_eq!((s.state.as_str(), s.members[0].state.as_str()), ("runs on 1 of 2 nodes, 1 stopped by hand", "stopped by anna: a new disk"));
+        // one of separate copies alone, as the row of one node
+        let one = |by| merge(&catalogue().unwrap(), &[said("ao01", vec![down(by)])].into()).services.remove(0).status;
+        assert_eq!((one(Some(hand.clone())), one(None)), (Status::Warn, Status::Fail));
+        // a whole cluster stopped by hand
+        let all = |by: Option<ByHand>| {
+            let d = || Here { running: 0, state: "inactive (dead)".into(), by_hand: by.clone(), ..h("wikijs", Together::Active, None) };
+            let s = l(d(), d());
+            (s.state, s.status)
+        };
+        assert_eq!(all(Some(hand)), ("warning, 0 of 2 members, 2 stopped by hand".into(), Status::Warn));
+        assert_eq!(all(None), ("not healthy, 0 of 2 members".into(), Status::Fail));
     }
 }

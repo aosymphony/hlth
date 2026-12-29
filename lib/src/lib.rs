@@ -68,6 +68,8 @@ pub mod report;
 pub mod standing;
 /// The services that run on several nodes, and how their nodes belong together.
 pub mod service_groups;
+/// A service started, stopped or restarted by a person, on this node or on another one.
+pub mod service_act;
 /// The read-only status page: offers by title, no internal names, off by default.
 pub mod statuspage;
 pub mod status;

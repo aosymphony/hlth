@@ -9,6 +9,11 @@ with the bearer token or Veeam's user and password. Credentials are never logged
 import base64, http.server, os, sys
 snow, vault, graf, veeam = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 class H(http.server.BaseHTTPRequestHandler):
+    def end_headers(self):
+        # HTTP/1.0 without it: the caller may use the connection again before it sees the close
+        self.send_header("Connection", "close")
+        super().end_headers()
+
     def answer(self, code):
         b = b'{"ok": true}' if code == 200 else b'{"error": "unauthorized"}'
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)

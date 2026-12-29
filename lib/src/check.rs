@@ -158,7 +158,10 @@ impl Check {
             n.push(format!("accepted by the allow-list, not counted: {} (owner {}, review {})", a.reason, a.owner, a.review));
         }
         if let Some(d) = &self.downtime {
-            n.push(format!("in the scheduled downtime {} ({}): not counted, no alert", d.id, d.source));
+            n.push(match d.source.as_str() {
+                crate::service_act::BY_HAND => format!("{}: not counted, no alert", d.comment),
+                s => format!("in the scheduled downtime {} ({s}): not counted, no alert", d.id),
+            });
         }
         if let Some(p) = &self.unreachable {
             n.push(format!("unreachable through {p}: not counted, its alert held"));

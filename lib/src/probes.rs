@@ -186,7 +186,9 @@ pub fn system_bundle() -> Option<PathBuf> {
 impl Trust {
     /// The trust of the CA files named (empty names left out, each once).
     pub fn new(named: &[&str]) -> Trust {
+        // the system's bundle an estate names and nobody can use: no other in its place
         let mut t = Trust::default();
+        t.problem = fndn_tls::trust::named().err();
         for n in named.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
             if !t.named.iter().any(|x| x == n) {
                 t.named.push(n.to_string());

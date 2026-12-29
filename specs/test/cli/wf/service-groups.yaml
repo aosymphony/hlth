@@ -36,10 +36,14 @@ tasks:
     assert (s("aopg2")["type"], s("aopg2")["leader"])==("primary and standby","n2"), s("aopg2");
     assert s("keycloak")["type"]=="all active" and s("keycloak")["state"].startswith("warning, 2 of 3 members"), s("keycloak");
     assert s("guip")["type"]=="separate copies" and s("guip")["state"].startswith("runs on 2 of 3 nodes") and "healthy" not in s("guip")["state"], s("guip");
+    a={x["name"]: x for x in v["services"]};
+    assert (a["guip"]["kind"], a["guip"]["clustering"])==("service","planned") and a["guip"]["clustering_why"], a["guip"];
+    assert (a["keycloak"]["clustering"], a["keycloak"]["clustering_why"])==("in a cluster",""), a["keycloak"];
+    assert set(g)|{"ceph"}==set(a) and all(x["is"] and x["loss"] and x["members"] for x in a.values()), sorted(a);
     assert "n3" in v["silent"] and "not healthy" not in json.dumps(g), v;
     assert "ceph" not in g and [c["cluster"] for c in v["consensus"]]==["ceph"], v' "${WORK}/out.json";
     aoex hlth list service-groups --timeout 3 > "${WORK}/out.txt";
-    grep -q 'separate copies' "${WORK}/out.txt"; grep -q 'n3 is not known' "${WORK}/out.txt"; grep -q 'aoex rftm show cluster --cluster ceph' "${WORK}/out.txt"
+    grep -q '^guip  *service  .*planned  *separate copies' "${WORK}/out.txt"; grep -q 'n3 is not known' "${WORK}/out.txt"; grep -q 'aoex rftm show cluster --cluster ceph' "${WORK}/out.txt"
 - name: a-node-with-the-agent-of-the-release-before
   # a home and a scratch of its own: the steps run side by side, and both write the agent's settings
   command: >-

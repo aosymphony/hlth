@@ -163,7 +163,7 @@ pub fn parse_usage(text: &str) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for s in v.get("substrates").and_then(|s| s.as_sequence()).cloned().unwrap_or_default() {
         let Some(sub) = s.get("family").and_then(|f| f.as_str()) else { continue };
-        for k in ["suites", "products", "substrates", "utilities"] {
+        for k in ["suites", "products", "substrates", "commons", "utilities"] {
             for u in s.get(k).and_then(|x| x.as_sequence()).cloned().unwrap_or_default() {
                 if let Some(f) = u.get("family").and_then(|f| f.as_str()) {
                     out.entry(f.to_string()).or_default().push(sub.to_string());

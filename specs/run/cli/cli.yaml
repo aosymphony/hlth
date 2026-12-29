@@ -211,28 +211,34 @@ commands:
             - json
   list:
     about: |-
-      List: service-groups — the services that run on several nodes,
-      and how their nodes belong together
+      List: service-groups — the services that run all the time, and
+      how their nodes belong together
     compiled: true
     commands:
       service-groups:
         about: |-
-          The services that run on two nodes or more: how the nodes belong
-          together, who leads, how many may fail, how it stands
+          The services that run all the time, on one node or on several:
+          what each is, where it runs, whether it is a cluster, how it
+          stands
         about_long: |-
-          The services that run on two nodes or more: how the nodes belong
-          together, who leads, how many may fail, how it stands.
+          The services that run all the time, on one node or on several:
+          what each is, where it runs, whether it is a cluster, how it
+          stands.
 
-          The types: primary and standby (one leads, the others take
-          over), all active (every node serves the same), one active,
-          address moves, and separate copies (every node has its own, and
-          they know nothing of each other). Clusters whose members vote
-          are `aoex rftm list clusters`. The health agent of every node
-          says what runs on it; the nodes are those of the estate's node
-          list, the peers of hlth.yaml and this one, so every node gives
-          the same list. A node that does not answer is "not known", never
-          down. Nothing needs a right, no key is read. Exit 0; 3 no node
-          could be asked and this one could not be looked at.
+          The kinds: engine (it runs work), service (people or programs
+          use it) and helper (it belongs to its node). The cluster: in a
+          cluster, planned, possible or not needed. The types say how the
+          nodes of a service belong together: primary and standby (one
+          leads, the others take over), all active (every node serves the
+          same), one active, address moves, and separate copies (every
+          node has its own, and they know nothing of each other). Clusters
+          whose members vote are `aoex rftm list clusters`. The health
+          agent of every node says what runs on it; the nodes are those of
+          the estate's node list, the peers of hlth.yaml and this one, so
+          every node gives the same list. A node that does not answer is
+          "not known", never down. Nothing needs a right, no key is read.
+          Exit 0; 3 no node could be asked and this one could not be
+          looked at.
         permission: read
         parameters:
           timeout:
@@ -306,6 +312,108 @@ commands:
         possible_values:
         - text
         - json
+  restart:
+    about: 'Restart: service — a service on a node, or node by node'
+    compiled: true
+    commands:
+      service:
+        about: Restart a service on one node, or node by node on every one
+        about_long: |-
+          Restart a service on one node, or node by node on every one.
+
+          The same must hold as for a stop: for a moment it is one. With
+          --node all the next node is touched when the last one runs
+          again; the first that does not come back ends it. A service that
+          needs a majority is restarted one node at a time only. Needs the
+          `operate-services` permission: administrators have it. Exit 0 it
+          runs again; 1 not on every node, or not in time; 2 refused.
+        permission: operate-services
+        parameters:
+          service:
+            help: |-
+              The service, as `aoex hlth list service-groups` names it
+              (keycloak, wikijs, aopg1)
+            type: string
+            value: SERVICE
+            required: true
+          node:
+            help: |-
+              The node to do it on; empty = this one, all = every node
+              that has the service
+            type: string
+            value: NODE
+            default: ''
+          reason:
+            help: |-
+              Why, in a few words: it is kept with the record, and
+              shown wherever the service is missed. A stop and a
+              restart need one
+            type: string
+            value: REASON
+            default: ''
+          confirm-service:
+            help: |-
+              With --node all: the service's name once more. Every
+              node is meant
+            type: string
+            value: CONFIRM_SERVICE
+            default: ''
+          confirm-warning:
+            help: |-
+              true = the warning the service has was read (a dry run
+              shows it)
+            type: enum
+            value: CONFIRM_WARNING
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          timeout:
+            help: |-
+              How long a node waits until the service runs, or is
+              stopped, in seconds (5–3600)
+            type: uint
+            value: TIMEOUT
+            default: '120'
+          dry-run:
+            help: |-
+              true = every check is made and what would stop is said;
+              nothing changes
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          config:
+            help: |-
+              The estate's configuration file; empty =
+              `$AO_HOME/config/hlth/hlth.yaml`
+            type: path
+            value: CONFIG
+            default: ''
+          output:
+            help: |-
+              What is written on stdout: text | json
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+          runs:
+            help: |-
+              The workflow engine only (wfen): its runs go on (keep),
+              are waited for without a time limit (wait), or are ended
+              too (end). With a restart, wait and end keep the service
+              stopped until then
+            type: enum
+            value: RUNS
+            default: keep
+            possible_values:
+            - keep
+            - wait
+            - end
   serve:
     about: 'The health agent: the probe loop and the health+json answers'
     about_long: |-
@@ -382,6 +490,9 @@ commands:
             - serve
             - list service-groups
             - show hsm
+            - start service
+            - stop service
+            - restart service
           name:
             help: |-
               The policy's name (the next version is written; a set
@@ -430,8 +541,9 @@ commands:
             - output
           list service-groups:
             about: |-
-              The services that run on two nodes or more: how the nodes belong
-              together, who leads, how many may fail, how it stands
+              The services that run all the time, on one node or on several:
+              what each is, where it runs, whether it is a cluster, how it
+              stands
             parameters:
             - timeout
             - config
@@ -444,6 +556,18 @@ commands:
             - window
             - url
             - output
+          restart service:
+            about: Restart a service on one node, or node by node on every one
+            parameters:
+            - service
+            - node
+            - reason
+            - confirm-service
+            - confirm-warning
+            - timeout
+            - config
+            - output
+            - runs
           serve:
             about: |-
               The health agent: the probe loop and the health+json answers
@@ -461,6 +585,19 @@ commands:
             - token-label
             - key-label
             - output
+          start service:
+            about: |-
+              Start a service again that was stopped by hand, on one node or
+              on every one
+            parameters:
+            - service
+            - node
+            - reason
+            - confirm-service
+            - confirm-warning
+            - timeout
+            - config
+            - output
           status:
             about: |-
               The health per scope: AO health (estate → offer → service
@@ -470,6 +607,20 @@ commands:
             - url
             - node
             - output
+          stop service:
+            about: |-
+              Stop a service on one node, or on every one. It stays stopped,
+              also after an update and a reboot, until somebody starts it
+            parameters:
+            - service
+            - node
+            - reason
+            - confirm-service
+            - confirm-warning
+            - timeout
+            - config
+            - output
+            - runs
   show:
     about: |-
       Show a reading of this node, read only: `show hsm` — the
@@ -520,6 +671,98 @@ commands:
             type: string
             value: KEY_LABEL
             repeatable: true
+          output:
+            help: |-
+              What is written on stdout: text | json
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+  start:
+    about: 'Start: service — a service again that was stopped by hand'
+    compiled: true
+    commands:
+      service:
+        about: |-
+          Start a service again that was stopped by hand, on one node or
+          on every one
+        about_long: |-
+          Start a service again that was stopped by hand, on one node or
+          on every one.
+
+          The record of its stop is taken away, so the boot and an update
+          start it again from now on. What systemd stopped with it starts
+          too. Another node does it itself: its GUI daemon runs this
+          command there. Needs the `operate-services` permission:
+          administrators have it. Exit 0 it runs; 1 not on every node, or
+          not in time; 2 refused.
+        permission: operate-services
+        parameters:
+          service:
+            help: |-
+              The service, as `aoex hlth list service-groups` names it
+              (keycloak, wikijs, aopg1)
+            type: string
+            value: SERVICE
+            required: true
+          node:
+            help: |-
+              The node to do it on; empty = this one, all = every node
+              that has the service
+            type: string
+            value: NODE
+            default: ''
+          reason:
+            help: |-
+              Why, in a few words: it is kept with the record, and
+              shown wherever the service is missed. A stop and a
+              restart need one
+            type: string
+            value: REASON
+            default: ''
+          confirm-service:
+            help: |-
+              With --node all: the service's name once more. Every
+              node is meant
+            type: string
+            value: CONFIRM_SERVICE
+            default: ''
+          confirm-warning:
+            help: |-
+              true = the warning the service has was read (a dry run
+              shows it)
+            type: enum
+            value: CONFIRM_WARNING
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          timeout:
+            help: |-
+              How long a node waits until the service runs, or is
+              stopped, in seconds (5–3600)
+            type: uint
+            value: TIMEOUT
+            default: '120'
+          dry-run:
+            help: |-
+              true = every check is made and what would stop is said;
+              nothing changes
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          config:
+            help: |-
+              The estate's configuration file; empty =
+              `$AO_HOME/config/hlth/hlth.yaml`
+            type: path
+            value: CONFIG
+            default: ''
           output:
             help: |-
               What is written on stdout: text | json
@@ -593,3 +836,112 @@ commands:
         possible_values:
         - text
         - json
+  stop:
+    about: 'Stop: service — a service on a node, until somebody starts it'
+    compiled: true
+    commands:
+      service:
+        about: |-
+          Stop a service on one node, or on every one. It stays stopped,
+          also after an update and a reboot, until somebody starts it
+        about_long: |-
+          Stop a service on one node, or on every one. It stays stopped,
+          also after an update and a reboot, until somebody starts it.
+
+          The node decides with its own look and the other nodes' answers
+          of this moment. Refused with the reason: the last node of a
+          service that must go on, a member whose cluster would lose its
+          majority, Ceph while it is not healthy, a primary nobody could
+          take over from. What is not known counts as no. Which service
+          needs what stands in hlth's catalogue (service-groups.yaml). The
+          checks of the service say from then on who stopped it and why,
+          and alert nobody. Needs the `operate-services` permission:
+          administrators have it. Exit 0 stopped; 1 not on every node, or
+          not in time; 2 refused.
+        permission: operate-services
+        parameters:
+          service:
+            help: |-
+              The service, as `aoex hlth list service-groups` names it
+              (keycloak, wikijs, aopg1)
+            type: string
+            value: SERVICE
+            required: true
+          node:
+            help: |-
+              The node to do it on; empty = this one, all = every node
+              that has the service
+            type: string
+            value: NODE
+            default: ''
+          reason:
+            help: |-
+              Why, in a few words: it is kept with the record, and
+              shown wherever the service is missed. A stop and a
+              restart need one
+            type: string
+            value: REASON
+            default: ''
+          confirm-service:
+            help: |-
+              With --node all: the service's name once more. Every
+              node is meant
+            type: string
+            value: CONFIRM_SERVICE
+            default: ''
+          confirm-warning:
+            help: |-
+              true = the warning the service has was read (a dry run
+              shows it)
+            type: enum
+            value: CONFIRM_WARNING
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          timeout:
+            help: |-
+              How long a node waits until the service runs, or is
+              stopped, in seconds (5–3600)
+            type: uint
+            value: TIMEOUT
+            default: '120'
+          dry-run:
+            help: |-
+              true = every check is made and what would stop is said;
+              nothing changes
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          config:
+            help: |-
+              The estate's configuration file; empty =
+              `$AO_HOME/config/hlth/hlth.yaml`
+            type: path
+            value: CONFIG
+            default: ''
+          output:
+            help: |-
+              What is written on stdout: text | json
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+          runs:
+            help: |-
+              The workflow engine only (wfen): its runs go on (keep),
+              are waited for without a time limit (wait), or are ended
+              too (end). With a restart, wait and end keep the service
+              stopped until then
+            type: enum
+            value: RUNS
+            default: keep
+            possible_values:
+            - keep
+            - wait
+            - end

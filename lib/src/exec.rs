@@ -38,22 +38,32 @@ impl Output {
 
 /// Run `argv` with stdin from `input` (when given), at most `limit`.
 pub fn run(argv: &[String], input: Option<&[u8]>, limit: Duration) -> Output {
-    run_in(argv, input, limit, None)
+    run_in(argv, input, limit, None, false)
 }
 
 /// Run `argv` in a clean environment: only the variables of `env` (a
 /// plugin: PATH and LANG), never the agent's own.
 pub fn run_clean(argv: &[String], env: &[(&str, &str)], limit: Duration) -> Output {
-    run_in(argv, None, limit, Some(env))
+    run_in(argv, None, limit, Some(env), false)
 }
 
-fn run_in(argv: &[String], input: Option<&[u8]>, limit: Duration, env: Option<&[(&str, &str)]>) -> Output {
+/// Run `aoex FAMILY ARGS…` for a call another node handed over: its right was asked
+/// there, and this node's account is not asked for it again (exactly these
+/// arguments, once). What a command asks of the person itself it still asks.
+pub fn run_vouched(argv: &[String], limit: Duration) -> Output {
+    run_in(argv, None, limit, None, true)
+}
+
+fn run_in(argv: &[String], input: Option<&[u8]>, limit: Duration, env: Option<&[(&str, &str)]>, vouched: bool) -> Output {
     let Some((bin, args)) = argv.split_first() else {
         return Output { error: Some("no command".into()), ..Default::default() };
     };
     let mut cmd = Command::new(bin);
     if let Some(env) = env {
         cmd.env_clear().envs(env.iter().copied()).current_dir("/");
+    }
+    if vouched {
+        command_spec::access::pass_checked(&mut cmd, args.get(1..).unwrap_or_default());
     }
     let child = cmd
         .args(args)

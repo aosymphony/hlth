@@ -4,6 +4,11 @@ argv[1], answer every GET with 200 and argv[2] (default 'ok')."""
 import http.server, sys
 body = (sys.argv[2] if len(sys.argv) > 2 else "ok").encode()
 class H(http.server.BaseHTTPRequestHandler):
+    def end_headers(self):
+        # HTTP/1.0 without it: the caller may use the connection again before it sees the close
+        self.send_header("Connection", "close")
+        super().end_headers()
+
     def do_GET(self):
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass

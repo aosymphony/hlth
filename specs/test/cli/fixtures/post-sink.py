@@ -3,6 +3,11 @@
 argv[1], append every POST's body as one line to argv[2], answer 200."""
 import http.server, os, sys
 class H(http.server.BaseHTTPRequestHandler):
+    def end_headers(self):
+        # HTTP/1.0 without it: the caller may use the connection again before it sees the close
+        self.send_header("Connection", "close")
+        super().end_headers()
+
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         with open(sys.argv[2], "ab") as f:

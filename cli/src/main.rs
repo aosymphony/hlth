@@ -16,10 +16,14 @@
 //! - `aoex hlth show hsm [--pkcs11-module M] [--token-label L] [--key-label K]… [--output text|json]`
 //!   — the node's PKCS#11 tokens (HSMs) read without a PIN, judged when an
 //!   expectation is given (the helper ao-hsm-read publishes it for the agent).
+//! - `aoex hlth start|stop|restart service --service S [--node N|all] [--reason R]`
+//!   — a service by hand, on this node or on another one; a stop lasts.
 //! - `aoex hlth serve [--listen ADDR] [--once true]` — the agent itself (unit
 //!   ao-hlth): the probe loop and the health+json answers.
 //!
 //! Exit (status, check): 0 pass · 1 warn · 2 fail · 3 no answer.
+
+mod act;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -123,9 +127,12 @@ enum ShowWhat {
 /// What `list` lists.
 #[derive(Subcommand)]
 enum ListWhat {
-    /// The services that run on two nodes or more: how the nodes belong together, who leads, how many may fail, how it stands.
+    /// The services that run all the time, on one node or on several: what each is, where it runs, whether it is a cluster, how it stands.
     ///
-    /// The types: primary and standby (one leads, the others take over), all
+    /// The kinds: engine (it runs work), service (people or programs use it)
+    /// and helper (it belongs to its node). The cluster: in a cluster,
+    /// planned, possible or not needed. The types say how the nodes of a
+    /// service belong together: primary and standby (one leads, the others take over), all
     /// active (every node serves the same), one active, address moves, and
     /// separate copies (every node has its own, and they know nothing of each
     /// other). Clusters whose members vote are `aoex rftm list clusters`.
@@ -146,6 +153,112 @@ enum ListWhat {
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
         output: Output,
     },
+}
+
+/// What every act on a service is told.
+#[derive(clap::Args)]
+struct ActArgs {
+    /// The service, as `aoex hlth list service-groups` names it (keycloak, wikijs, aopg1).
+    #[arg(long, value_name = "SERVICE", required = true)]
+    service: String,
+    /// The node to do it on; empty = this one, all = every node that has the service.
+    #[arg(long, value_name = "NODE", default_value = "")]
+    node: String,
+    /// Why, in a few words: it is kept with the record, and shown wherever the service is missed. A stop and a restart need one.
+    #[arg(long, value_name = "REASON", default_value = "")]
+    reason: String,
+    /// With --node all: the service's name once more. Every node is meant.
+    #[arg(long = "confirm-service", value_name = "CONFIRM_SERVICE", default_value = "")]
+    confirm_service: String,
+    /// true = the warning the service has was read (a dry run shows it).
+    #[arg(long = "confirm-warning", value_name = "CONFIRM_WARNING", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false)]
+    confirm_warning: bool,
+    /// How long a node waits until the service runs, or is stopped, in seconds (5–3600).
+    #[arg(long, value_name = "TIMEOUT", default_value_t = 120, value_parser = clap::value_parser!(u64).range(5..=3600))]
+    timeout: u64,
+    /// true = every check is made and what would stop is said; nothing changes.
+    #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false)]
+    dry_run: bool,
+    /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
+    #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
+    config: String,
+    /// What is written on stdout: text | json.
+    #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+    output: Output,
+}
+
+/// What becomes of the workflow runs of the workflow engine's service.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum RunsArg {
+    /// they go on to their end, nothing new starts
+    Keep,
+    /// they go on, and the command waits until the last one has ended
+    Wait,
+    /// they are ended too, in order
+    End,
+}
+
+impl From<RunsArg> for hlth_lib::service_act::Runs {
+    fn from(r: RunsArg) -> Self {
+        match r {
+            RunsArg::Keep => Self::Keep,
+            RunsArg::Wait => Self::Wait,
+            RunsArg::End => Self::End,
+        }
+    }
+}
+
+#[derive(clap::Args)]
+struct DownArgs {
+    #[command(flatten)]
+    act: ActArgs,
+    /// The workflow engine only (wfen): its runs go on (keep), are waited for without a time limit (wait), or are ended too (end). With a restart, wait and end keep the service stopped until then.
+    #[arg(long, value_enum, value_name = "RUNS", default_value = "keep")]
+    runs: RunsArg,
+}
+
+#[derive(Subcommand)]
+enum StartWhat {
+    /// Start a service again that was stopped by hand, on one node or on every one.
+    ///
+    /// The record of its stop is taken away, so the boot and an update start
+    /// it again from now on. What systemd stopped with it starts too. Another
+    /// node does it itself: its GUI daemon runs this command there. Needs the
+    /// `operate-services` permission: administrators have it. Exit 0 it runs;
+    /// 1 not on every node, or not in time; 2 refused.
+    #[command(after_long_help = "Examples:\n  aoex hlth start service --service wikijs --node ao02\n  aoex hlth start service --service wikijs --node all")]
+    Service(ActArgs),
+}
+
+#[derive(Subcommand)]
+enum StopWhat {
+    /// Stop a service on one node, or on every one. It stays stopped, also after an update and a reboot, until somebody starts it.
+    ///
+    /// The node decides with its own look and the other nodes' answers of this
+    /// moment. Refused with the reason: the last node of a service that must
+    /// go on, a member whose cluster would lose its majority, Ceph while it is
+    /// not healthy, a primary nobody could take over from. What is not known
+    /// counts as no. Which service needs what stands in hlth's catalogue
+    /// (service-groups.yaml). The checks of the service say from then on who
+    /// stopped it and why, and alert nobody. Needs the `operate-services`
+    /// permission: administrators have it. Exit 0 stopped; 1 not on every
+    /// node, or not in time; 2 refused.
+    #[command(after_long_help = "Examples:\n  aoex hlth stop service --service wikijs --node ao02 --dry-run true\n  aoex hlth stop service --service wikijs --node ao02 --reason 'a new disk'\n  aoex hlth stop service --service wikijs --node all --confirm-service wikijs --reason 'the wiki moves'\n  aoex hlth stop service --service wfen --runs wait --reason 'maintenance'")]
+    Service(DownArgs),
+}
+
+#[derive(Subcommand)]
+enum RestartWhat {
+    /// Restart a service on one node, or node by node on every one.
+    ///
+    /// The same must hold as for a stop: for a moment it is one. With --node
+    /// all the next node is touched when the last one runs again; the first
+    /// that does not come back ends it. A service that needs a majority is
+    /// restarted one node at a time only. Needs the `operate-services`
+    /// permission: administrators have it. Exit 0 it runs again; 1 not on
+    /// every node, or not in time; 2 refused.
+    #[command(after_long_help = "Examples:\n  aoex hlth restart service --service arti --node ao03 --reason 'new settings'\n  aoex hlth restart service --service wikijs --node all --confirm-service wikijs --reason 'new settings'")]
+    Service(DownArgs),
 }
 
 #[derive(Subcommand)]
@@ -285,7 +398,7 @@ enum Top {
         #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
-    /// List: service-groups — the services that run on several nodes, and how their nodes belong together.
+    /// List: service-groups — the services that run all the time, and how their nodes belong together.
     List {
         #[command(subcommand)]
         what: ListWhat,
@@ -294,6 +407,21 @@ enum Top {
     Show {
         #[command(subcommand)]
         what: ShowWhat,
+    },
+    /// Start: service — a service again that was stopped by hand.
+    Start {
+        #[command(subcommand)]
+        what: StartWhat,
+    },
+    /// Stop: service — a service on a node, until somebody starts it.
+    Stop {
+        #[command(subcommand)]
+        what: StopWhat,
+    },
+    /// Restart: service — a service on a node, or node by node.
+    Restart {
+        #[command(subcommand)]
+        what: RestartWhat,
     },
     /// Write the man pages (`aoex-hlth.1`, `aoex-hlth-<verb>.1`).
     #[command(hide = true)]
@@ -332,6 +460,10 @@ fn release() -> String {
 
 fn main() -> ExitCode {
     command_spec::release_main!();
+    {
+        use clap::CommandFactory;
+        command_spec::access::gate_shaped("hlth", &card_for, &command_spec::command_path::ClapShape(&Cli::command()));
+    }
     let cli = command_spec::clap_bridge::parse_with_policy::<Cli>();
     match run(cli) {
         Ok(code) => code,
@@ -339,6 +471,19 @@ fn main() -> ExitCode {
             eprintln!("{m}");
             ExitCode::from(code)
         }
+    }
+}
+
+/// WHO MAY act on a service: one definition for the CLI surface spec and for the
+/// access check. Every other command keeps the check's own default.
+const ON_A_SERVICE: &str = "operate-services";
+
+/// The card text of a call for the access check, in either word order.
+fn card_for(verbs: &[String], _: &[String]) -> Option<String> {
+    let act = |w: &str| hlth_lib::service_act::Act::ALL.iter().any(|a| a.word() == w);
+    match verbs {
+        [a, b, ..] if (act(a) && b == "service") || (a == "service" && act(b)) => Some(format!("permission: {ON_A_SERVICE}\n")),
+        _ => None,
     }
 }
 
@@ -412,6 +557,10 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
                 c.node = node.clone();
             }
             hlth_lib::downtime::mark(&mut checks, &hlth_lib::downtime::in_force(&cfg, &roots.home), &node, chrono::Utc::now());
+            let by_hand = act::stopped_here(&roots, &cfg, &t);
+            for c in checks.iter_mut().filter(|c| c.downtime.is_none()) {
+                c.downtime = hlth_lib::service_act::covering(&by_hand, c, &node);
+            }
             hlth_lib::deps::mark(&mut checks, &node, &cfg.dependencies);
             for c in checks.iter_mut().filter(|c| c.downtime.is_none()) {
                 if let Some(p) = &c.unreachable {
@@ -509,9 +658,25 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
                 fndn_pkcs11::Level::Fail => 2,
             }))
         }
+        Top::Start { what: StartWhat::Service(a) } => act::run(hlth_lib::service_act::Act::Start, a, RunsArg::Keep),
+        Top::Stop { what: StopWhat::Service(a) } => act::run(hlth_lib::service_act::Act::Stop, a.act, a.runs),
+        Top::Restart { what: RestartWhat::Service(a) } => act::run(hlth_lib::service_act::Act::Restart, a.act, a.runs),
         Top::GenMan { out } => gen_man(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
         Top::GenSpecsCli { out } => gen_specs_cli(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
     }
+}
+
+/// The folder the nodes of the estate share: their list, their key.
+fn plane(cfg: &Config, roots: &Roots) -> PathBuf {
+    if cfg.estate.plane.trim().is_empty() { [roots.data.join("estate"), roots.data.join("cephfs/estate")].into_iter().find(|d| d.is_dir()).unwrap_or_else(|| roots.data.join("estate")) } else { PathBuf::from(cfg.estate.plane.trim()) }
+}
+
+/// Every node's health agent, this one's too.
+fn agents(cfg: &Config, roots: &Roots) -> std::collections::BTreeMap<String, String> {
+    let mut nodes: std::collections::BTreeMap<String, String> = hlth_lib::service_groups::estate_nodes(&plane(cfg, roots)).into_iter().map(|n| (n.clone(), format!("{n}:{DEFAULT_PORT}"))).collect();
+    nodes.extend(cfg.peer_list());
+    nodes.insert(cfg.node_name(), format!("127.0.0.1:{}", cfg.listen_addr().rsplit(':').next().unwrap_or("7899")));
+    nodes
 }
 
 /// THE SERVICES OVER SEVERAL NODES: every node of the estate asked. This node is
@@ -521,11 +686,7 @@ fn service_groups(config: &str, limit: Duration) -> Result<hlth_lib::service_gro
     let (roots, cfg, t, _) = load(config)?;
     let cat = sg::catalogue().map_err(|e| Fail(3, msg(1012, &[("reason", &e)])))?;
     let me = cfg.node_name();
-    let plane = if cfg.estate.plane.trim().is_empty() { [roots.data.join("estate"), roots.data.join("cephfs/estate")].into_iter().find(|d| d.is_dir()).unwrap_or_else(|| roots.data.join("estate")) } else { PathBuf::from(cfg.estate.plane.trim()) };
-    let mut nodes: std::collections::BTreeMap<String, String> = sg::estate_nodes(&plane).into_iter().map(|n| (n.clone(), format!("{n}:{DEFAULT_PORT}"))).collect();
-    nodes.extend(cfg.peer_list());
-    let listen = cfg.listen_addr();
-    nodes.insert(me.clone(), format!("127.0.0.1:{}", listen.rsplit(':').next().unwrap_or("7899")));
+    let nodes = agents(&cfg, &roots);
     let mut asked = sg::ask(&nodes, limit);
     if asked.get(&me).is_none_or(|a| a.is_err()) {
         if let Some(a) = agent::service_groups_here(&cfg, &t, &roots, chrono::Utc::now()) {
@@ -539,15 +700,17 @@ fn service_groups(config: &str, limit: Duration) -> Result<hlth_lib::service_gro
 }
 
 fn service_groups_text(l: &hlth_lib::service_groups::List) -> String {
-    let head = ["CLUSTER", "TYPE", "FAULT TOLERANCE", "NODES", "LEADER", "STATE"].map(String::from);
-    let rows: Vec<[String; 6]> = std::iter::once(head)
-        .chain(l.groups.iter().map(|g| {
-            let s = &g.summary;
-            [g.cluster.clone(), s.kind.clone(), s.fault_tolerance.text.clone(), s.nodes.join(", "), s.leader.clone(), s.state.clone()]
+    let head = ["SERVICE", "KIND", "NODES", "STATE", "CLUSTER", "TYPE", "FAULT TOLERANCE", "LEADER"].map(String::from);
+    // (how its nodes belong together is said of a service of several nodes; of one that votes, by rftm)
+    let more = |n: &str| l.groups.iter().find(|g| g.cluster == n).map_or(["–", "–", "–"].map(String::from), |g| [g.summary.kind.clone(), g.summary.fault_tolerance.text.clone(), g.summary.leader.clone()]);
+    let rows: Vec<[String; 8]> = std::iter::once(head)
+        .chain(l.services.iter().map(|s| {
+            let [t, ft, lead] = more(&s.name);
+            [s.name.clone(), s.kind.clone(), s.nodes.join(", "), s.state.clone(), s.clustering.clone(), t, ft, lead]
         }))
         .collect();
-    let wide: Vec<usize> = (0..6).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
-    let mut o: Vec<String> = rows.iter().map(|r| (0..6).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
+    let wide: Vec<usize> = (0..8).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
+    let mut o: Vec<String> = rows.iter().map(|r| (0..8).map(|i| format!("{:<w$}", r[i], w = wide[i])).collect::<Vec<_>>().join("  ").trim_end().to_string()).collect();
     for v in &l.consensus {
         o.push(format!("{} votes: aoex rftm show cluster --cluster {}", v.cluster, v.cluster));
     }
@@ -837,7 +1000,7 @@ fn model_tree(r: &model::Rollup, a: &Answer) -> String {
     }
     let down: Vec<&Check> = a.checks.iter().filter(|c| c.downtime.is_some() && c.status != Status::Pass).collect();
     if !down.is_empty() {
-        out.push_str("\n  in downtime (planned, not counted, not alerted)");
+        out.push_str("\n  in downtime or stopped by hand (meant, not counted, not alerted)");
         for c in down {
             out.push_str(&format!("\n    {} {}  {}", c.status.as_str(), c.key(), hlth_lib::downtime::words(c.downtime.as_ref().unwrap())));
         }
@@ -850,7 +1013,7 @@ fn mark(c: &Check) -> &'static str {
     if c.accepted.is_some() {
         " (accepted)"
     } else if c.downtime.is_some() {
-        " (in downtime)"
+        if c.downtime.as_ref().is_some_and(|d| d.source == hlth_lib::service_act::BY_HAND) { " (stopped by hand)" } else { " (in downtime)" }
     } else if c.unreachable.is_some() {
         " (unreachable)"
     } else {
@@ -979,6 +1142,12 @@ fn gen_specs_cli(out: &Path) -> Result<(), String> {
     if let Some(c) = spec.commands.subcommands.get_mut("list").and_then(|n| n.subcommands.get_mut("service-groups")) {
         c.permission = Some("read".into());
     }
+    // the acts on a service have a right of their own, asked before they begin
+    for a in hlth_lib::service_act::Act::ALL {
+        if let Some(c) = spec.commands.subcommands.get_mut(a.word()).and_then(|n| n.subcommands.get_mut("service")) {
+            c.permission = Some(ON_A_SERVICE.into());
+        }
+    }
     let head = "\
 # `hlth` — CLI surface spec: the valid commands at every level (a
 # level's children live under its `commands:` wrapper) and every
@@ -1047,7 +1216,7 @@ mod tests {
         assert!(t.contains("offer platform (AO platform) warn"), "{t}");
         assert!(t.contains("service ceph [worst] warn\n      node ao01 warn\n        warn ceph:quorum"), "{t}");
         assert!(t.contains("accepted (known, not counted)"), "{t}");
-        assert!(!t.contains("in downtime (planned"), "no downtime, no such list: {t}");
+        assert!(!t.contains("in downtime or"), "no downtime, no such list: {t}");
     }
 
     #[test]
@@ -1056,7 +1225,7 @@ mod tests {
         c.downtime = Some(serde_json::from_value(json!({"id": "patch", "source": "hlth", "comment": "kernel"})).unwrap());
         let a = Answer::of("hlth@estate", chrono::Utc::now(), vec![c]);
         let t = model_tree(&model::rollup(&m(), &a.checks), &a);
-        assert!(t.contains("\n  in downtime (planned, not counted, not alerted)\n    fail "), "{t}");
+        assert!(t.contains("\n  in downtime or stopped by hand (meant, not counted, not alerted)\n    fail "), "{t}");
         assert!(t.contains("in downtime patch (hlth)"), "{t}");
     }
 

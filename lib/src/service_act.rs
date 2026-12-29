@@ -242,6 +242,8 @@ pub struct Place {
     /// what a right is taken with: `sudo -n`; empty = there already
     pub sudo: Vec<String>,
     pub aoex: String,
+    /// where the kernel lists a unit's processes (`/sys/fs/cgroup`)
+    pub groups: PathBuf,
     /// another node handed the call over, and asked for the right to it
     pub vouched: bool,
     pub pause: Duration,
@@ -251,7 +253,7 @@ impl Place {
     pub fn new(data: &Path) -> Place {
         // SAFETY: geteuid has no arguments and cannot fail
         let root = unsafe { libc::geteuid() } == 0;
-        Place { data: data.into(), etc: "/etc/systemd/system".into(), systemctl: "systemctl".into(), sudo: if root { vec![] } else { exec::argv(&["sudo", "-n"]) }, aoex: "aoex".into(), vouched: false, pause: Duration::from_millis(500) }
+        Place { data: data.into(), etc: "/etc/systemd/system".into(), systemctl: "systemctl".into(), sudo: if root { vec![] } else { exec::argv(&["sudo", "-n"]) }, aoex: "aoex".into(), groups: "/sys/fs/cgroup".into(), vouched: false, pause: Duration::from_millis(500) }
     }
     fn with_right(&self, words: &[&str]) -> Result<(), String> {
         let v: Vec<String> = self.sudo.iter().cloned().chain(words.iter().map(|w| w.to_string())).collect();
@@ -462,7 +464,65 @@ impl Place {
                 .collect(),
         }
     }
+    /// The runs that are still there after `end` ([`RUNS_END`]): a step that ignores its signal is
+    /// ended by its engine only after a while.
+    fn runs_over(&self) -> Vec<String> {
+        let end = Instant::now() + RUNS_END;
+        loop {
+            match self.runs() {
+                Ok(l) if l.is_empty() => return vec![],
+                Ok(l) if Instant::now() >= end => return l.iter().map(|r| format!("{} goes on", r.run_id)).collect(),
+                Err(why) if Instant::now() >= end => return vec![format!("the runs cannot be read ({why})")],
+                _ => std::thread::sleep(self.pause),
+            }
+        }
+    }
+    /// The processes in the units' own groups, also of those that are stopped; none where the kernel
+    /// lists none.
+    fn left(&self, units: &[String]) -> Vec<u32> {
+        fn under(d: &Path, out: &mut Vec<u32>) {
+            out.extend(std::fs::read_to_string(d.join("cgroup.procs")).unwrap_or_default().lines().filter_map(|l| l.trim().parse::<u32>().ok()));
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+                under(&e.path(), out);
+            }
+        }
+        let mut l = vec![];
+        for u in units {
+            let said = self.ask(&["show", "-p", "ControlGroup", "--value"], std::slice::from_ref(u)).stdout.trim().trim_start_matches('/').to_string();
+            // (never the root of all groups)
+            let at = if said.is_empty() { format!("system.slice/{u}") } else { said };
+            under(&self.groups.join(at), &mut l);
+        }
+        l
+    }
+    /// NOTHING IS LEFT BEHIND: what a stopped unit that leaves its processes alone still has is ended,
+    /// also what left its run. → what could not be.
+    fn sweep(&self, units: &[String]) -> Vec<String> {
+        if self.left(units).contains(&std::process::id()) {
+            return vec!["its last processes: this command runs under the service itself".into()];
+        }
+        let mut why = String::new();
+        for sig in ["TERM", "KILL"] {
+            if self.left(units).is_empty() {
+                return vec![];
+            }
+            if let Err(e) = self.ctl(&["kill", "--kill-whom=all", "-s", sig], units) {
+                why = format!(" ({e})");
+            }
+            let end = Instant::now() + self.pause * 10; // (5 s)
+            while !self.left(units).is_empty() && Instant::now() < end {
+                std::thread::sleep(self.pause);
+            }
+        }
+        match self.left(units).len() {
+            0 => vec![],
+            n => vec![format!("{n} process(es) of {}{why}", units.join(", "))],
+        }
+    }
 }
+
+/// how long the runs that were told to end may take
+const RUNS_END: Duration = Duration::from_secs(40);
 
 /// What is asked for.
 #[derive(Debug, Clone)]
@@ -606,7 +666,13 @@ pub fn run(cat: &[Entry], p: &Place, w: &World, a: &Ask) -> Done {
     let mut r = (r.0, r.1);
     // (after the stop: nothing new starts in between)
     if r.0 == "done" && a.act == Act::Stop && a.runs == Runs::End {
-        let left = p.end_runs(&how.reason);
+        let mut left = p.end_runs(&how.reason);
+        if left.is_empty() {
+            left = p.runs_over();
+        }
+        if left.is_empty() && p.outlived(&units) {
+            left = p.sweep(&units);
+        }
         if !left.is_empty() {
             r = ("late", format!("{}; not ended: {}", r.1, left.join("; ")));
         }
@@ -738,7 +804,7 @@ pub fn hand_over(estate: &Path, me: &str, node: &str, a: &Ask) -> Done {
             .map_err(|e| e.to_string())?
             .json_text(body)
             // (it asks the other nodes twice, and waits for the service)
-            .timeout(a.wait + Duration::from_secs(120))
+            .timeout(a.wait + Duration::from_secs(120) + if a.runs == Runs::End { RUNS_END } else { Duration::ZERO })
             .schemes(fndn_http::Schemes::Any)
             .auth(fndn_http::Auth::node_api(node_key(estate)?, me));
         let r = fndn_http::Http::blocking().send(req).map_err(|e| format!("{node} does not answer ({e})"))?;

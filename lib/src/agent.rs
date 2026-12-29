@@ -633,6 +633,10 @@ impl Agent {
                     std::thread::spawn(move || n.iter().for_each(events::raise));
                 }
             }
+            // what the notifier gathered of the admission's news
+            if cheap && self.notify && self.state.lock().unwrap().admission.rest_due(now) {
+                std::thread::spawn(events::deliver_rest);
+            }
             // THE OTLP PUSH after every cheap pass, on a thread of its own
             if cheap && target.is_on() {
                 let (a, t, r, p) = (self.state.lock().unwrap().answer(), target.clone(), self.release.clone(), pushing.clone());

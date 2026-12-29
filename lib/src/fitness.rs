@@ -346,6 +346,9 @@ pub struct Limit {
     /// within `hlth.admission.headroom-points` of it
     pub near: bool,
     pub reading: String,
+    /// the checks of other paths on the same file system: one reading, one news
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub same: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

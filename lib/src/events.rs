@@ -11,7 +11,8 @@
 //!
 //! The admission events (`hlth.admission.*`, [`crate::admission`]) say that the
 //! node takes no new work; ntfr's shipped route `hlth-admission` sends them
-//! to every channel of every kind.
+//! to every channel of every kind, by mail only what is critical and one mail
+//! per cause and hour; what waits for that hour is sent by [`deliver_rest`].
 //!
 //! Two sets of events, one per scope (`hlth.ao.check.*`, `hlth.provider.check.*`),
 //! labelled `scope`; a provider's carry `provider`, `class`, `subclass`.
@@ -45,7 +46,7 @@ pub const EVENTS: &[(&str, &str, &str)] = &[
     ("hlth.ao.check.warn", "warning", "a check of AO's platform turned warn: degraded but serving, or one failure from a fail"),
     ("hlth.ao.check.pass", "info", "a check of AO's platform recovered to pass; resolves its hlth.ao.check.warn / hlth.ao.check.fail"),
     ("hlth.admission.fail", "critical", "the node takes no new work: the workload engine holds every new step on it; raised again every hlth.admission.remind-hours while it lasts"),
-    ("hlth.admission.warn", "warning", "the free space or the inodes of a judged file system are near the level at which the node takes no new work"),
+    ("hlth.admission.warn", "warning", "the free space or the inodes of a judged file system are near the level at which the node takes no new work, for hlth.admission.warn-after-minutes"),
     ("hlth.admission.pass", "info", "the node takes new work again, or the file system is clear of the limit; resolves its hlth.admission.fail / hlth.admission.warn"),
     ("hlth.provider.check.fail", "critical", "a provider's check turned fail: unreachable, the login refused, its own health or its assets failing"),
     ("hlth.provider.check.warn", "warning", "a provider's check turned warn"),
@@ -168,6 +169,23 @@ pub fn send(n: &Notice) -> Vec<String> {
         out.push(format!("hlth notify {}: went to no channel — `aoex ntfr routes --family hlth` says why", n.event));
     }
     out
+}
+
+/// SEND WHAT WAITS: the notifier gathers the further mails of a cause for an
+/// hour and sends them when it is asked to (`aoex ntfr deliver digests`).
+pub fn deliver_rest() {
+    use fndn_prim::call::Outcome;
+    if off() {
+        return;
+    }
+    let env = |k: &str| std::env::var(k).ok();
+    let Ok(call) = ntfr::notifier_with(&env, &fndn_prim::place::Roots::now()) else { return };
+    match call.args(["deliver", "digests"]).timeout(Duration::from_secs(60)).run() {
+        Outcome::Exited(e) if e.success() => {}
+        Outcome::Exited(e) => eprintln!("hlth notify: the waiting messages were not all sent — {}", String::from_utf8_lossy(&e.stderr_tail).trim().lines().last().unwrap_or("no reason given")),
+        Outcome::Absent(why) | Outcome::Failed(why) => eprintln!("hlth notify: the waiting messages were not sent — {why}"),
+        Outcome::TimedOut { after, .. } => eprintln!("hlth notify: the waiting messages were not sent within {} s", after.as_secs()),
+    }
 }
 
 /// THE ALERT PATH, checked before it is needed: the notifier is asked — a

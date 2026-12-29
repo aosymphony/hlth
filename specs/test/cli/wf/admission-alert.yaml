@@ -6,7 +6,8 @@
 # webhook to a stand-in (fixtures/post-sink.py), no alertmanager:
 #   1. no channel at all — the check hlth:alert-path warns that nobody would be
 #      told, and an event that goes nowhere is a line on stderr;
-#   2. the free space near the limit — hlth.admission.warn arrives, once;
+#   2. the free space near the limit — nothing while it has not lasted
+#      hlth.admission.warn-after-minutes; then hlth.admission.warn arrives, once;
 #   3. below the limit — the admission document says fail, hlth.admission.fail
 #      arrives; a second run is quiet, after the reminder's time it comes again;
 #   4. space is free again — the resolutions arrive.
@@ -53,6 +54,8 @@ tasks:
     printf '[channel.chat]\nkind = "webhook"\nurl = "http://127.0.0.1:%s/"\n' "$(cat "${WORK}/port")" > "${AO_NOTIFY_CONFIG}";
     seen() { grep -c "$1" "${WORK}/got" || true; };
     AO_HLTH_DISK_FAIL_PCT=$((free - 3)) aoex hlth serve --once true > /dev/null 2>&1 || true;
+    test "$(seen admission.warn)" = 0;
+    AO_HLTH_ADMISSION_WARN_AFTER_MINUTES=0 AO_HLTH_DISK_FAIL_PCT=$((free - 3)) aoex hlth serve --once true > /dev/null 2>&1 || true;
     test "$(seen admission.warn)" = 1; test "$(seen admission.fail)" = 0;
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checks"]["hlth:alert-path"][1]; assert c["status"]=="pass" and "chat" in c["output"], c' "${AO_DATA}/hlth/state.json";
     AO_HLTH_DISK_FAIL_PCT=$((free - 3)) aoex hlth serve --once true > /dev/null 2>&1 || true;

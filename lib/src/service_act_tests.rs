@@ -106,7 +106,7 @@ esac; exit 0"#
     }
     fn place(&self) -> Place {
         let at = |x: &str| self.0.path().join(x);
-        Place { data: at("data"), etc: at("etc"), systemctl: at("bin/systemctl").display().to_string(), sudo: vec![], aoex: at("bin/aoex").display().to_string(), pause: Duration::from_millis(5) }
+        Place { data: at("data"), etc: at("etc"), systemctl: at("bin/systemctl").display().to_string(), sudo: vec![], aoex: at("bin/aoex").display().to_string(), vouched: false, pause: Duration::from_millis(5) }
     }
     fn state(&self, unit: &str) -> String {
         std::fs::read_to_string(self.0.path().join("state").join(unit)).unwrap().split(' ').next().unwrap().trim().into()
@@ -125,7 +125,7 @@ esac; exit 0"#
         g
     }
     fn go(&self, act: Act, service: &str, units: &[&str], others: &dyn Fn() -> Asked, more: impl Fn(&mut Ask)) -> Done {
-        let mut a = Ask { act, service: service.into(), by: "anna".into(), reason: "a new disk".into(), warned: false, dry: false, runs: Runs::Keep, wait: Duration::from_millis(200) };
+        let mut a = Ask { act, service: service.into(), by: "anna".into(), person: None, reason: "a new disk".into(), warned: false, dry: false, runs: Runs::Keep, wait: Duration::from_millis(200) };
         more(&mut a);
         run(&catalogue().unwrap(), &self.place(), &World { me: "n1", here: &|| Ok(self.here(service, units)), others, health: &|_| None }, &a)
     }
@@ -283,7 +283,7 @@ fn its_checks_say_who_stopped_it_and_alert_nobody() {
 
 #[test]
 fn another_node_is_handed_the_same_command_for_itself_alone() {
-    let a = Ask { act: Act::Stop, service: "wikijs".into(), by: "anna".into(), reason: "a new disk".into(), warned: true, dry: false, runs: Runs::Keep, wait: Duration::from_secs(60) };
+    let a = Ask { act: Act::Stop, service: "wikijs".into(), by: "anna".into(), person: None, reason: "a new disk".into(), warned: true, dry: false, runs: Runs::Keep, wait: Duration::from_secs(60) };
     assert_eq!(argv(&a, "n2")[..8], exec::argv(&["stop", "service", "--service", "wikijs", "--node", "n2", "--reason", "a new disk"]));
     let d = tempfile::tempdir().unwrap();
     let said = |more: &str| {

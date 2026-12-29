@@ -242,6 +242,8 @@ pub struct Place {
     /// what a right is taken with: `sudo -n`; empty = there already
     pub sudo: Vec<String>,
     pub aoex: String,
+    /// another node handed the call over, and asked for the right to it
+    pub vouched: bool,
     pub pause: Duration,
 }
 
@@ -249,7 +251,7 @@ impl Place {
     pub fn new(data: &Path) -> Place {
         // SAFETY: geteuid has no arguments and cannot fail
         let root = unsafe { libc::geteuid() } == 0;
-        Place { data: data.into(), etc: "/etc/systemd/system".into(), systemctl: "systemctl".into(), sudo: if root { vec![] } else { exec::argv(&["sudo", "-n"]) }, aoex: "aoex".into(), pause: Duration::from_millis(500) }
+        Place { data: data.into(), etc: "/etc/systemd/system".into(), systemctl: "systemctl".into(), sudo: if root { vec![] } else { exec::argv(&["sudo", "-n"]) }, aoex: "aoex".into(), vouched: false, pause: Duration::from_millis(500) }
     }
     fn with_right(&self, words: &[&str]) -> Result<(), String> {
         let v: Vec<String> = self.sudo.iter().cloned().chain(words.iter().map(|w| w.to_string())).collect();
@@ -427,9 +429,14 @@ pub fn runs_text(node: &str, l: &[Run], ended: bool) -> String {
 }
 
 impl Place {
+    fn wfen(&self, words: &[&str], secs: u64) -> exec::Output {
+        let v: Vec<String> = [self.aoex.as_str(), "wfen"].iter().chain(words).map(|w| w.to_string()).collect();
+        let limit = Duration::from_secs(secs);
+        if self.vouched { exec::run_vouched(&v, limit) } else { exec::run(&v, None, limit) }
+    }
     /// The runs that go on this node, as the engine says them.
     fn runs(&self) -> Result<Vec<Run>, String> {
-        let o = exec::run(&exec::argv(&[&self.aoex, "wfen", "list", "history", "--on-node", "true", "--format", "json"]), None, Duration::from_secs(40));
+        let o = self.wfen(&["list", "history", "--on-node", "true", "--format", "json"], 40);
         if !o.ok() {
             return Err(o.why());
         }
@@ -447,7 +454,9 @@ impl Place {
             Ok(l) => l
                 .iter()
                 .filter_map(|r| {
-                    let o = exec::run(&exec::argv(&[&self.aoex, "wfen", "stop", "run", "--run-id", &r.run_id, "--reason", why]), None, Duration::from_secs(120));
+                    // (wfen asks for the right to stop runs itself: of the session, or of the
+                    // person another node named)
+                    let o = self.wfen(&["stop", "run", "--run-id", &r.run_id, "--reason", why], 120);
                     (!o.ok()).then(|| format!("{}: {}", r.run_id, o.why()))
                 })
                 .collect(),
@@ -461,6 +470,8 @@ pub struct Ask {
     pub act: Act,
     pub service: String,
     pub by: String,
+    /// the account a session proved: the node that ends runs for it asks for its right there
+    pub person: Option<String>,
     pub reason: String,
     /// the warning was read
     pub warned: bool,
@@ -491,6 +502,9 @@ pub struct Done {
     /// how many go on; none: it starts none, or nobody knows
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs_on: Option<usize>,
+    /// the service that starts them runs now
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starting: bool,
 }
 
 impl Done {
@@ -545,6 +559,7 @@ pub fn run(cat: &[Entry], p: &Place, w: &World, a: &Ask) -> Done {
             return no(format!("--runs is for a service that starts workflow runs; {} starts none", a.service));
         }
         if e.runs {
+            out.starting = mine.running > 0;
             match p.runs() {
                 Ok(l) => {
                     out.runs = runs_text(w.me, &l, a.runs == Runs::End || (mine.running > 0 && !p.outlived(&units)));
@@ -714,7 +729,11 @@ pub fn hand_over(estate: &Path, me: &str, node: &str, a: &Ask) -> Done {
         let text = std::fs::read_to_string(estate.join("nodes").join(format!("{node}.yaml"))).map_err(|_| format!("the estate's node list has no {node}"))?;
         let v: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("the estate's entry of {node}: {e}"))?;
         let api = v["api"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| format!("{node} names no address the other nodes reach it at"))?;
-        let body = json!({ "argv": argv(a, node), "by": a.by }).to_string();
+        let mut body = json!({ "argv": argv(a, node), "by": a.by });
+        if let Some(p) = a.person.as_ref().filter(|_| a.runs == Runs::End) {
+            body["person"] = json!(p);
+        }
+        let body = body.to_string();
         let req = fndn_http::Request::post(&format!("{}{RUN_PATH}", api.trim_end_matches('/')))
             .map_err(|e| e.to_string())?
             .json_text(body)

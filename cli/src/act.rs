@@ -41,7 +41,7 @@ pub fn run(act: Act, a: ActArgs, runs: RunsArg) -> Result<ExitCode, Fail> {
     let me = cfg.node_name();
     let service = a.service.trim().to_string();
     let dry = a.dry_run || command_spec::dry_run::latched();
-    let ask = Ask { act, service: service.clone(), by: caller(), reason: a.reason.trim().to_string(), warned: a.confirm_warning, dry, runs: runs.into(), wait: Duration::from_secs(a.timeout) };
+    let ask = Ask { act, service: service.clone(), by: caller(), person: command_spec::access::checked_caller().filter(|(_, via)| via == "session").map(|c| c.0), reason: a.reason.trim().to_string(), warned: a.confirm_warning, dry, runs: runs.into(), wait: Duration::from_secs(a.timeout) };
     let nodes = agents(&cfg, &roots);
     let handed_over = std::env::var(sa::FORWARDED_ENV).is_ok_and(|v| !v.trim().is_empty());
     let node = a.node.trim();
@@ -82,10 +82,11 @@ pub fn run(act: Act, a: ActArgs, runs: RunsArg) -> Result<ExitCode, Fail> {
             on(&ask)
         } else {
             let mut d = on(&Ask { act: Act::Stop, runs: if ask.runs == Runs::Wait { Runs::Keep } else { ask.runs }, ..ask.clone() });
-            if d.well() && ask.runs == Runs::Wait {
-                quiet(&on, &ask, &mut d);
+            let alone = !(d.well() && ask.runs == Runs::Wait) || quiet(&on, &ask, &mut d);
+            if !alone {
+                d.detail = "somebody started it again: its runs are no longer waited for".into();
             }
-            if d.well() && act == Act::Restart {
+            if d.well() && alone && act == Act::Restart {
                 let up = on(&Ask { act: Act::Start, runs: Runs::Keep, ..ask.clone() });
                 (d.result, d.detail) = (up.result, up.detail);
             }
@@ -126,8 +127,8 @@ pub fn run(act: Act, a: ActArgs, runs: RunsArg) -> Result<ExitCode, Fail> {
 }
 
 /// WAIT UNTIL THE LAST WORKFLOW RUN of the stopped service has ended; no time limit,
-/// what is waited for is said every minute.
-fn quiet(on: &dyn Fn(&Ask) -> Done, ask: &Ask, d: &mut Done) {
+/// what is waited for is said every minute. false: somebody started the service meanwhile.
+fn quiet(on: &dyn Fn(&Ask) -> Done, ask: &Ask, d: &mut Done) -> bool {
     let look = Ask { act: Act::Stop, dry: true, runs: Runs::Keep, ..ask.clone() };
     let mut said: Option<std::time::Instant> = None;
     while d.runs_on != Some(0) {
@@ -137,10 +138,14 @@ fn quiet(on: &dyn Fn(&Ask) -> Done, ask: &Ask, d: &mut Done) {
         }
         std::thread::sleep(Duration::from_secs(5));
         let now = on(&look);
+        if now.starting {
+            return false;
+        }
         // (an answer that is missing once is asked for again)
         d.runs = if now.runs.is_empty() { format!("node {}: {}", d.node, now.detail) } else { now.runs };
         d.runs_on = now.runs_on;
     }
+    true
 }
 
 /// The services of this node that a person took down (none where nobody can say).
@@ -172,5 +177,6 @@ fn here(cat: &[sg::Entry], roots: &hlth_lib::config::Roots, cfg: &hlth_lib::conf
             sa::health_of(&a.checks, c)
         },
     };
-    sa::run(cat, &sa::Place::new(&roots.data), &world, ask)
+    let handed = std::env::var(sa::FORWARDED_ENV).is_ok_and(|v| !v.trim().is_empty());
+    sa::run(cat, &sa::Place { vouched: handed, ..sa::Place::new(&roots.data) }, &world, ask)
 }

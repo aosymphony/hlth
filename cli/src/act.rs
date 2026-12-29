@@ -19,7 +19,13 @@ fn caller() -> String {
     // (a proven account before all: the variables are what the caller says)
     let proven = command_spec::access::checked_caller().filter(|(_, via)| via == "session" || via == "service").map(|c| c.0);
     let handed = env(sa::FORWARDED_ENV).map(|n| format!("{} ({n})", env(sa::BY_ENV).unwrap_or_else(|| "?".into())));
-    proven.or(handed).or_else(|| env("AO_BY")).or_else(|| command_spec::access::checked_caller().map(|c| c.0)).or_else(|| env("USER")).unwrap_or_else(|| "?".into())
+    proven.or(handed).or_else(|| env("AO_BY")).or_else(|| command_spec::access::checked_caller().map(|c| c.0)).or_else(|| env("USER")).or_else(system_user).unwrap_or_else(|| "?".into())
+}
+
+/// The operating system's name of the account, where no variable says it (a unit, a container).
+fn system_user() -> Option<String> {
+    let o = hlth_lib::exec::run(&hlth_lib::exec::argv(&["id", "-un"]), None, LOOK);
+    Some(o.stdout.trim().to_string()).filter(|n| o.ok() && !n.is_empty())
 }
 
 /// The message on stderr and in the journal: the journal is the audit trail.

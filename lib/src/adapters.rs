@@ -903,6 +903,7 @@ pub fn gui(g: &config::Gui, data: &std::path::Path, t: &Thresholds) -> Vec<Check
     }
     // the logins the GUI takes: the account store's records
     out.extend(accounts_check(data));
+    out.extend(accounts_store_check());
     out
 }
 
@@ -928,6 +929,27 @@ pub fn accounts_check(data: &std::path::Path) -> Option<Check> {
                 .output(format!("{} finding(s) of {} account record(s): {} — `aoex usrm check accounts` names each way out (`aoex usrm bind local-account --user <name> --provider <p>` for a record without a password and without a provider link)", c.findings.len(), c.accounts, named.join(" ")))
         }
     })
+}
+
+/// THE STORE THE NODES HOLD THE ACCOUNTS IN (`user.store.kind` = cluster):
+/// a majority answers → PASS; none does → FAIL with the time of the last
+/// answer (nobody signs in anew and nothing is changed until then); this
+/// node stands apart, or its setting contradicts the store → FAIL; accounts
+/// in files → no check.
+pub fn accounts_store_check() -> Option<Check> {
+    use fndn_prim::shared::{self, Side};
+    let c = |s: Status| Check::new("gui", "accounts-store", s, "store", "accounts");
+    match shared::side() {
+        Ok(Side::Files) => None,
+        Ok(Side::Store) if shared::ACCOUNTS.has_majority() => Some(c(Status::Pass).output("a majority of the nodes answers")),
+        Ok(Side::Store) => {
+            let since = shared::confirmed_at().map_or("never".to_string(), |t| fndn_prim::time::rfc3339(t as i64));
+            Some(c(Status::Fail).output(format!("no majority of the nodes answers for the accounts, last at {since}: nobody signs in anew and nothing is changed here until a second node is back (`aoex usrm show accounts-store`)")))
+        }
+        Ok(Side::Alone) => Some(c(Status::Warn).output("this node goes on alone: what is changed here counts here only (`aoex usrm show accounts-store`)")),
+        Ok(Side::Apart) => Some(c(Status::Fail).output("this node went on alone and the others run together: nobody signs in here until it is joined again (`aoex usrm join accounts --finish true`)")),
+        Err(e) => Some(c(Status::Fail).output(e.to_string())),
+    }
 }
 
 /// THE GLOBAL ACCOUNTS IN STEP ON EVERY NODE (USER 12-22, after a global

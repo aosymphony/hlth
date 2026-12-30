@@ -386,6 +386,29 @@ pub fn poll_peers(cfg: &Config, t: &Thresholds, peers: &mut BTreeMap<String, Pee
 
 /// Between what is said of a check that could not be looked at and what it said last.
 const NOT_LOOKED_AT: &str = " — last: ";
+/// The checks of the software RAID arrays, and what is said of one that is
+/// not there any more (taken apart on purpose: accept it in allow.yaml).
+const ARRAY: &str = "node:md:";
+const ARRAY_GONE: &str = "the array is gone since";
+
+/// The loop is looked at this often …
+const LOOK: Duration = Duration::from_secs(30);
+/// … and has stopped for good after so many looks without a step (15 minutes;
+/// looks are counted, not the clock: a node that slept is no loop that hangs).
+const STOPPED: u32 = 30;
+
+/// One of the new names is this one's: yes once per new name.
+fn renamed(new: &mut usize) -> bool {
+    let is = *new > 0;
+    *new = new.saturating_sub(1);
+    is
+}
+
+/// Has the counter stood still for `most` looks in a row?
+fn stands_still(seen: &mut (u64, u32), steps: u64, most: u32) -> bool {
+    *seen = if seen.0 == steps { (steps, seen.1 + 1) } else { (steps, 0) };
+    seen.1 >= most
+}
 
 /// THE AGENT.
 pub struct Agent {
@@ -482,6 +505,8 @@ impl Agent {
         // unless its place could not be looked at: then it stays as it is
         let keys: Vec<String> = fresh.iter().map(Check::key).collect();
         let unseen: Vec<(String, String)> = fresh.iter().flat_map(|c| c.unseen.iter().map(|g| (g.clone(), c.key()))).collect();
+        // an array under a new name (the kernel numbers them anew at a start) is not one lost
+        let mut new_arrays = keys.iter().filter(|k| k.starts_with(ARRAY) && !st.checks.contains_key(*k)).count();
         let gone: Vec<Check> = st
             .checks
             .iter()
@@ -494,6 +519,14 @@ impl Agent {
                         // (its time stays: that is when it was seen last)
                         let was = c.output.split_once(NOT_LOOKED_AT).map_or(c.output.as_str(), |(_, w)| w).to_string();
                         c.output = format!("as of {}, not looked at since: {by}{NOT_LOOKED_AT}{was}", c.time.format("%Y-%m-%d %H:%M"));
+                    }
+                    None if k.starts_with(ARRAY) && self.cfg.node_adapter.enabled && self.cfg.node_adapter.md && !renamed(&mut new_arrays) => {
+                        // an array of disks does not go by itself: what was well is a warning, what was not stays it
+                        c.status = c.measured.take().unwrap_or(c.status).max(Status::Warn);
+                        if !c.output.starts_with(ARRAY_GONE) {
+                            c.output = format!("{ARRAY_GONE} {}{NOT_LOOKED_AT}{}", now.format("%Y-%m-%d %H:%M"), c.output);
+                        }
+                        c.time = now;
                     }
                     None => {
                         c.status = Status::Pass;
@@ -658,10 +691,24 @@ impl Agent {
         let target = self.otlp_target();
         // one push at a time: a receiver slower than the interval skips a push, it never piles them up
         let pushing = Arc::new(Mutex::new(crate::otlp::Said::default()));
+        // THE WATCHDOG: a call that never comes back would end all looking
+        // while the answers go on; the agent ends and its unit starts it again
+        let steps = Arc::new(std::sync::atomic::AtomicU64::new(1));
+        let watched = steps.clone();
+        std::thread::spawn(move || {
+            let mut seen = (0, 0);
+            while !stands_still(&mut seen, watched.load(std::sync::atomic::Ordering::Relaxed), STOPPED) {
+                std::thread::sleep(LOOK);
+            }
+            eprintln!("hlth: the probe loop has not moved for {} minutes: this agent ends, its unit starts it again", LOOK.as_secs() * u64::from(STOPPED) / 60);
+            std::process::exit(1);
+        });
+        let step = || steps.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         loop {
             let now = Utc::now();
             let mut cheap = false;
             for c in self.due(now) {
+                step();
                 cheap |= c == Cost::Cheap;
                 let n = self.pass(c);
                 let actions = crate::actions::Actions::at(&self.roots.state_dir(), &self.cfg.actions);
@@ -691,6 +738,7 @@ impl Agent {
                 });
             }
             self.state.lock().unwrap().tick = Some(Utc::now());
+            step();
             std::thread::sleep(Duration::from_secs(1));
         }
     }
@@ -999,6 +1047,48 @@ mod tests {
         let of: Vec<(&str, bool)> = raised.iter().map(|n| (n.event.as_str(), n.resolve)).collect();
         assert_eq!(of, [("hlth.admission.fail", false), ("hlth.ao.check.pass", true), ("hlth.admission.pass", true)], "the recovery after three runs");
         assert!(!a.state.lock().unwrap().checks.contains_key("node:failed-unit:x.service"));
+    }
+
+    #[test]
+    fn an_array_that_is_gone_is_a_warning_and_a_renamed_one_is_not() {
+        let d = tempfile::tempdir().unwrap();
+        let md = d.path().join("mdstat");
+        let one = |name: &str| format!("Personalities : [raid1]\n{name} : active raid1 sda1[0] sdb1[1]\n      1000 blocks [2/2] [UU]\n\nunused devices: <none>\n");
+        let mut a = agent(d.path(), "");
+        a.cfg.node_adapter.enabled = true;
+        a.cfg.node_adapter.md = true;
+        a.cfg.node_adapter.fitness = false;
+        a.cfg.node_adapter.mdstat = md.display().to_string();
+        std::fs::write(&md, one("md127")).unwrap();
+        a.pass(Cost::Cheap);
+        let of = |a: &Agent, k: &str| a.state.lock().unwrap().checks.get(k).map(|(_, c)| (c.status, c.output.clone()));
+        assert_eq!(of(&a, "node:md:md127").unwrap().0, Status::Pass);
+        // another number after a start: the same disks
+        std::fs::write(&md, one("md126")).unwrap();
+        a.pass(Cost::Cheap);
+        assert_eq!((of(&a, "node:md:md127"), of(&a, "node:md:md126").unwrap().0), (None, Status::Pass));
+        // gone, the file well readable
+        std::fs::write(&md, "Personalities : [raid1]\nunused devices: <none>\n").unwrap();
+        for _ in 0..3 {
+            a.pass(Cost::Cheap);
+        }
+        let (s, o) = of(&a, "node:md:md126").expect("it does not go with the array");
+        assert_eq!(s, Status::Warn, "{o}");
+        assert_eq!(o.matches(ARRAY_GONE).count(), 1, "{o}");
+        // back again
+        std::fs::write(&md, one("md126")).unwrap();
+        for _ in 0..4 {
+            a.pass(Cost::Cheap);
+        }
+        assert_eq!(of(&a, "node:md:md126").unwrap().0, Status::Pass);
+    }
+
+    #[test]
+    fn a_loop_that_stands_still_is_seen_and_a_slow_one_is_not() {
+        let mut seen = (0, 0);
+        assert!((0..100u64).all(|n| !stands_still(&mut seen, n / 2 + 1, 3)), "every second look a step");
+        let looks = (0..10).position(|_| stands_still(&mut seen, 50, 3));
+        assert_eq!(looks, Some(1), "it stood at 50 for one look already");
     }
 
     #[test]

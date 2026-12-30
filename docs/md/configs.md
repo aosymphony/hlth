@@ -41,6 +41,8 @@ topic: configs
 | `downtimes` | scheduled downtimes: `id`, `checks` (glob over `<component>:<check>`, default `*`), `node`, `from`, `to`, `every` (once · daily · weekly), `until`, `comment` — [checks](checks.md#scheduled-downtimes) |
 | `dependencies` | declared parents: `child` (a glob over the check's key), `parent` (a check's key) — a child of a failing parent is unreachable, not counted, its alert held ([checks](checks.md#dependencies-that-suppress)) |
 | `status_page` | the read-only status page (off by default): `enabled`, `title` (default `Status`) — `/status`, `/status.json` of the agent ([checks](checks.md#the-status-page)) |
+| `estates` | other estates shown in one view by `aoex hlth list estates`: `name`, `url` (the address in front of the estate's status page; `/status.json` is added), `ca_file`, and for a front door that wants a token `env_file` with `token_var` as under `tokens` — [checks](checks.md#several-estates) |
+| `actions` | programs run when a check changes, none by default: `name`, `check` (glob over `<component>:<check>`), `on` (`fail`, the default, `warn` or `pass`), `run` (the program and its parameters, one word each, no shell), `limit` (seconds, default 60), `most` (runs in 24 hours for one check, default 3) — [checks](checks.md#an-action-when-a-check-fails) |
 | `maintenance` | `moni` (default on: moni's maintenance windows with a prefix `hlth:<glob>` or `node:<name>` are downtimes too), `file` (default moni's `$AO_HOME/config/moni/maintenance.yaml`) |
 
 ### `providers:` — provider health

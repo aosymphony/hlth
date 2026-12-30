@@ -473,6 +473,12 @@ pub struct Config {
     /// the read-only status page (crate::statuspage): off by default
     #[serde(default)]
     pub status_page: crate::statuspage::StatusPageCfg,
+    /// other estates whose status pages are shown in one view (crate::estates)
+    #[serde(default)]
+    pub estates: Vec<crate::estates::EstateCfg>,
+    /// programs run when a check changes (crate::actions): none by default
+    #[serde(default)]
+    pub actions: Vec<crate::actions::ActionCfg>,
 }
 
 /// moni's maintenance windows as downtimes of hlth (crate::downtime).
@@ -952,7 +958,7 @@ impl Config {
     /// `$AO_HOME/config/hlth/hlth.yaml`, or the default (node + secrets).
     pub fn load(path: &Path) -> Result<Config, String> {
         match std::fs::read_to_string(path) {
-            Ok(t) => Config::parse(&t).map_err(|e| format!("{}: {e}", path.display())),
+            Ok(t) => Config::parse(&t).and_then(|c| crate::actions::wrong(&c.actions).map_or(Ok(c), Err)).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }

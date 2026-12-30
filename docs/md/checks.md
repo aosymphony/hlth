@@ -238,6 +238,28 @@ topic: checks
 - No internal names: no node, no check key, no probe target, no output text. Provider health (it names the estate's customers' and suppliers' systems) is never on the page.
 - The agent's port is on the node network; showing the page beyond it, without sign-in, is the estate's own decision (the public entry's route).
 
+## Several estates
+
+`aoex hlth list estates` shows the estates `hlth.yaml` names under `estates` in one view: the state of each and the offers that do not run.
+
+- It reads each estate's own status page (`/status.json`), which that estate switches on; nothing else of the other estate is read, and nothing is changed.
+- All are asked at once. One that does not answer, or answers something else, is "not known" with the reason, never up and never down.
+- Exit 0 every estate is operational, 1 one is degraded or not known, 2 one has an outage, 3 no estate is named.
+
+## An action when a check fails
+
+`actions` of `hlth.yaml` names programs of the estate that run when a check changes; there are none by default.
+
+    actions:
+    - {name: restart-search, check: "svc:search", run: [aoex, hlth, restart, service, --service, search]}
+
+- The program runs when the change is published: after the hold against flapping, and never for a check that a downtime covers, that a person stopped or whose parent fails.
+- It runs under the agent's account on the node whose agent made the check; a check every node makes acts on every node.
+- `AO_HLTH_CHECK`, `AO_HLTH_STATUS`, `AO_HLTH_TITLE` and `AO_HLTH_OUTPUT` tell it what happened.
+- It runs at most `most` times in 24 hours for one check, then it is held back and a person has to look; the count outlives the agent.
+- At `limit` it is ended with everything it started. The actions of a node run one after the other.
+- Every run is a line of `actions.jsonl` in the agent's state directory and of its journal; the alert is sent as without an action.
+
 ## Alerts
 
 - A published change is an event through ntfr, one set per scope: `hlth.ao.check.fail` (critical), `hlth.ao.check.warn` (warning), `hlth.ao.check.pass` (the recovery, a resolution), and the same for `hlth.provider.check.*`.

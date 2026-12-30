@@ -13,6 +13,8 @@
 //!   prvd, class › subclass › provider), each its own tree and verdict.
 //! - `aoex hlth report [--scope S] [--window 30d] [--output json]` — availability,
 //!   failures and MTTR per scope and per service / class (the ledger).
+//! - `aoex hlth list estates [--output json]` — the estates `hlth.yaml`
+//!   names, each as its own status page says it stands, in one view.
 //! - `aoex hlth show hsm [--pkcs11-module M] [--token-label L] [--key-label K]… [--output text|json]`
 //!   — the node's PKCS#11 tokens (HSMs) read without a PIN, judged when an
 //!   expectation is given (the helper ao-hsm-read publishes it for the agent).
@@ -127,6 +129,26 @@ enum ShowWhat {
 /// What `list` lists.
 #[derive(Subcommand)]
 enum ListWhat {
+    /// Several estates in one view: each one's state and the offers that do not run, as its own status page says.
+    ///
+    /// The estates are those hlth.yaml names under `estates` (name, url and,
+    /// where needed, ca_file and a token). All are asked at once, read only.
+    /// One that does not answer, or answers something else, is "not known"
+    /// with the reason, never up and never down. Exit 0 every estate is
+    /// operational; 1 one is degraded or not known; 2 one has an outage; 3
+    /// hlth.yaml names no estate or cannot be read.
+    #[command(after_long_help = "Examples:\n  aoex hlth list estates\n  aoex hlth list estates --output json")]
+    Estates {
+        /// How long an estate may take, in seconds (1–60).
+        #[arg(long, value_name = "TIMEOUT", default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..=60))]
+        timeout: u64,
+        /// The estate's configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`.
+        #[arg(value_hint = clap::ValueHint::AnyPath, long, value_name = "CONFIG", default_value = "")]
+        config: String,
+        /// What is written on stdout: text | json.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
     /// The services that run all the time, on one node or on several: what each is, where it runs, whether it is a cluster, how it stands.
     ///
     /// The kinds: engine (it runs work), service (people or programs use it)
@@ -398,7 +420,7 @@ enum Top {
         #[arg(long = "output", value_name = "OUTPUT", default_value = "text", action = clap::ArgAction::Set, value_parser = crate::output_json())]
         json: bool,
     },
-    /// List: service-groups — the services that run all the time, and how their nodes belong together.
+    /// List: the services that run all the time and how their nodes belong together (service-groups), several estates in one view (estates).
     List {
         #[command(subcommand)]
         what: ListWhat,
@@ -642,6 +664,18 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
                 Output::Text => println!("{}", service_groups_text(&l)),
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Top::List { what: ListWhat::Estates { timeout, config, output } } => {
+            let (roots, cfg, _, _) = load(&config)?;
+            if cfg.estates.is_empty() {
+                return Err(Fail(3, msg(1001, &[("reason", "it names no estate (estates: [{name, url}])")])));
+            }
+            let rows = hlth_lib::estates::ask(&cfg.estates, &roots.home, Duration::from_secs(timeout));
+            match output {
+                Output::Json => println!("{}", serde_json::to_string_pretty(&json!({"kind": "estates", "status": hlth_lib::estates::worst(&rows).as_str(), "estates": rows})).unwrap_or_default()),
+                Output::Text => println!("{}", hlth_lib::estates::text(&rows)),
+            }
+            Ok(exit_of(hlth_lib::estates::worst(&rows)))
         }
         Top::Show { what: ShowWhat::Hsm { pkcs11_module, token_label, key_label, output } } => {
             let module = fndn_pkcs11::module_for(pkcs11_module.trim());

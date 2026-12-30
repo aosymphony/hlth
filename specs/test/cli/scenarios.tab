@@ -38,4 +38,5 @@ serve-concurrent    single        wf/serve-concurrent.yaml
 service-acts        single-fake   wf/service-acts.yaml
 service-groups      single-fake   wf/service-groups.yaml
 status-page         single        wf/status-page.yaml
+status-pages-in-one-view single   wf/status-pages-in-one-view.yaml
 tls-trust           single        wf/tls-trust.yaml

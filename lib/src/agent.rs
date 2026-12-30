@@ -664,6 +664,11 @@ impl Agent {
             for c in self.due(now) {
                 cheap |= c == Cost::Cheap;
                 let n = self.pass(c);
+                let actions = crate::actions::Actions::at(&self.roots.state_dir(), &self.cfg.actions);
+                if actions.any() && !n.is_empty() {
+                    let n = n.clone();
+                    std::thread::spawn(move || actions.act(&n));
+                }
                 // (also with no news: what could not be sent is tried again)
                 if self.notify && (!n.is_empty() || (c == Cost::Cheap && self.outbox().waits())) {
                     let to = self.outbox();

@@ -336,6 +336,7 @@ pub fn service_level(s: &Service, checks: &[&Check]) -> Level {
     };
     let output = match s.rule {
         Rule::Worst => output,
+        _ if checks.is_empty() => output,
         _ if status == Status::Pass => String::new(),
         r => format!("{ready} of {total} {} ({}) — {output}", if r == Rule::Members { "ready" } else { "voting" }, r.word()),
     };
@@ -463,6 +464,10 @@ mod tests {
         let w = Service { rule: Rule::Worst, ..kc };
         assert_eq!(service_level(&w, &[&a, &b, &cc]).status, Status::Fail);
         assert_eq!(service_level(&w, &[]).status, Status::Pass, "nothing deployed, nothing broken");
+        for r in [Rule::Worst, Rule::Members, Rule::Quorum] {
+            let s = Service { rule: r, ..w.clone() };
+            assert!(service_level(&s, &[]).output.starts_with("not measured"), "{} says that nobody looked", r.word());
+        }
     }
 
     #[test]

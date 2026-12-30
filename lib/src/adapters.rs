@@ -1565,6 +1565,8 @@ mod tests {
         assert_eq!(parse_haproxy_csv("# pxname,svname,status\nstats,FRONTEND,OPEN\nstats,BACKEND,UP\n"), Some((0, vec![])));
         assert_eq!(haproxy_stats_check("u", Some((n, down)), "").status, Status::Warn);
         assert_eq!(haproxy_stats_check("u", None, "refused").status, Status::Fail);
+        let none = haproxy_stats_check("u", parse_haproxy_csv("# pxname,svname,status\nstats,FRONTEND,OPEN\n"), "");
+        assert_eq!(none.status, Status::Warn, "a proxy with nothing behind it serves nothing: {}", none.output);
         assert!(parse_haproxy_csv("no header").is_none());
         assert_eq!(certsync_check("/x", Some(10.0), &t()).status, Status::Pass);
         assert_eq!(certsync_check("/x", Some(45.0), &t()).status, Status::Warn);

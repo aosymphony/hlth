@@ -5,6 +5,7 @@
 name: show hsm
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The node's PKCS#11 tokens (HSMs, smart cards), read without a PIN, and the findings against an expectation
 runner: shell

@@ -5,6 +5,7 @@
 name: check
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   Run the probes now, here, once — no hold, no events, nothing written
 runner: shell

@@ -5,6 +5,7 @@
 name: status
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The health per scope: AO health (estate → offer → service → node → check) and provider health (class › subclass › provider › check)
 runner: shell

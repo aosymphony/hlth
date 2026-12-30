@@ -5,6 +5,7 @@
 name: list service-groups
 kind: atomic
 group: execute
+after_loss: repeatable
 permission: read
 description: |-
   The services that run all the time, on one node or on several: what each is, where it runs, whether it is a cluster, how it stands

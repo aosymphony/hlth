@@ -5,6 +5,7 @@
 name: explain
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   Walk a fail down to the probe and its output, per scope
 runner: shell

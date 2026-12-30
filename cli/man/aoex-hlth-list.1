@@ -2,16 +2,19 @@
 .el .ds Aq '
 .TH aoex-hlth-list 1  "aoex-hlth-list " 
 .SH NAME
-aoex\-hlth\-list \- List: service\-groups — the services that run all the time, and how their nodes belong together
+aoex\-hlth\-list \- List: the services that run all the time and how their nodes belong together (service\-groups), several estates in one view (estates)
 .SH SYNOPSIS
 \fBaoex\-hlth\-list\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
 .SH DESCRIPTION
-List: service\-groups — the services that run all the time, and how their nodes belong together
+List: the services that run all the time and how their nodes belong together (service\-groups), several estates in one view (estates)
 .SH OPTIONS
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .SH SUBCOMMANDS
+.TP
+aoex\-hlth\-list\-estates(1)
+Several estates in one view: each one\*(Aqs state and the offers that do not run, as its own status page says
 .TP
 aoex\-hlth\-list\-service\-groups(1)
 The services that run all the time, on one node or on several: what each is, where it runs, whether it is a cluster, how it stands

@@ -728,7 +728,7 @@ mod tests {
         let home = d.path().join("home");
         let data = d.path().join("data");
         std::fs::create_dir_all(home.join("config/ai")).unwrap();
-        std::fs::create_dir_all(home.join("config/docs")).unwrap();
+        std::fs::create_dir_all(home.join("config/docu")).unwrap();
         std::fs::write(home.join("config/ai/keys.env"), "ANTHROPIC_API_KEY=sk-secret-value\n").unwrap();
         std::fs::set_permissions(home.join("config/ai/keys.env"), std::fs::Permissions::from_mode(0o644)).unwrap();
         std::fs::create_dir_all(home.join("config/disc")).unwrap();
@@ -737,16 +737,16 @@ mod tests {
         let inv = parse_inventory(
             "entries:\n- {id: ao-env, family: ao, path: config/ao.env, kind: config, mode: '0644', required: true, breaks: 'all'}\n\
              - {id: ai-host-keys, family: guip, path: config/ai/keys.env, kind: secret, mode: '0600', required: false, breaks: 'AI'}\n\
-             - {id: docs-confluence, family: docs, path: config/docs/confluence.env, kind: secret, mode: '0600', required: false, breaks: 'wiki'}\n\
+             - {id: docu-confluence, family: docu, path: config/docu/confluence.env, kind: secret, mode: '0600', required: false, breaks: 'wiki'}\n\
              - {id: disc-pass, family: disc, path: config/disc/<name>.pass, kind: secret, mode: '0600', required: false, breaks: 'disc'}\n\
              - {id: never, family: x, path: config/x.env, kind: secret, mode: '0600', required: false, breaks: 'x'}\n",
         )
         .unwrap();
-        let c = secrets(&inv, &home, &data, &["docs-confluence".to_string()]);
+        let c = secrets(&inv, &home, &data, &["docu-confluence".to_string()]);
         let by = |id: &str| c.iter().find(|x| x.check == format!("secret:{id}")).unwrap();
         assert_eq!(by("ao-env").status, Status::Fail, "required and absent");
         assert_eq!(by("ai-host-keys").status, Status::Warn, "loose");
-        assert_eq!(by("docs-confluence").status, Status::Warn, "gone since the last run");
+        assert_eq!(by("docu-confluence").status, Status::Warn, "gone since the last run");
         assert_eq!(by("disc-pass").status, Status::Pass);
         assert_eq!(by("never").status, Status::Pass);
         // a directory a pattern matches (config/secrets/<name> → config/secrets/keycloak/): 0700 is right, 0755 LOOSE
@@ -791,7 +791,7 @@ mod tests {
         assert!(!format!("{:?}", token_auth("basic", "s3cr\"et", "bot@x")).contains("s3cr"));
         assert_eq!(sent(token_auth("bearer", "abc", "")), vec![("Authorization".to_string(), "Bearer abc".to_string())]);
         assert_eq!(sent(token_auth("header:X-Api-Key", "abc", "")), vec![("X-Api-Key".to_string(), "abc".to_string())]);
-        let tk = config::Token { name: "confluence".into(), url: "https://x/wiki/rest/api/space".into(), auth: "basic".into(), env_file: "config/docs/confluence.env".into(), token_var: "CONFLUENCE_TOKEN".into(), user_var: "CONFLUENCE_USER".into(), expires: String::new() };
+        let tk = config::Token { name: "confluence".into(), url: "https://x/wiki/rest/api/space".into(), auth: "basic".into(), env_file: "config/docu/confluence.env".into(), token_var: "CONFLUENCE_TOKEN".into(), user_var: "CONFLUENCE_USER".into(), expires: String::new() };
         let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 25).unwrap();
         assert_eq!(token_check(&tk, Some(200), None, &t(), today).status, Status::Pass);
         let refused = token_check(&tk, Some(401), None, &t(), today);
@@ -810,13 +810,13 @@ mod tests {
 
     #[test]
     fn a_token_by_reference_is_read_through_the_resolver() {
-        let store = |r: &str| if r == "safe://bao/kv/ao/docs/confluence#CONFLUENCE_TOKEN" { Ok("tok-from-store".to_string()) } else { Err(format!("{r}: not found")) };
+        let store = |r: &str| if r == "safe://bao/kv/ao/docu/confluence#CONFLUENCE_TOKEN" { Ok("tok-from-store".to_string()) } else { Err(format!("{r}: not found")) };
         let env = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::BTreeMap<_, _>>();
-        let e = env(&[("CONFLUENCE_USER", "bot@x"), ("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/docs/confluence#CONFLUENCE_TOKEN")]);
+        let e = env(&[("CONFLUENCE_USER", "bot@x"), ("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/docu/confluence#CONFLUENCE_TOKEN")]);
         assert_eq!(token_secret(&e, "CONFLUENCE_TOKEN", &store).unwrap(), "tok-from-store");
         assert_eq!(token_secret(&env(&[("CONFLUENCE_TOKEN", "plain")]), "CONFLUENCE_TOKEN", &store).unwrap(), "plain");
         // negative: both, a reference of another form, one the store cannot answer, none
-        let both = env(&[("CONFLUENCE_TOKEN", "plain"), ("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/docs/confluence#CONFLUENCE_TOKEN")]);
+        let both = env(&[("CONFLUENCE_TOKEN", "plain"), ("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/docu/confluence#CONFLUENCE_TOKEN")]);
         assert!(token_secret(&both, "CONFLUENCE_TOKEN", &store).unwrap_err().contains("by value and by reference"));
         assert!(token_secret(&env(&[("CONFLUENCE_TOKEN_ref", "file:/x")]), "CONFLUENCE_TOKEN", &store).unwrap_err().contains("no safe:// reference"));
         assert!(token_secret(&env(&[("CONFLUENCE_TOKEN_ref", "safe://bao/kv/ao/gone#x")]), "CONFLUENCE_TOKEN", &store).unwrap_err().contains("not found"));

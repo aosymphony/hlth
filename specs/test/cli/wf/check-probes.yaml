@@ -42,7 +42,7 @@ tasks:
     assert c["node:disk:/"][0]["observedUnit"]=="% free";
     assert c["secrets:secret:ao-env"][0]["status"]=="pass";
     assert c["secrets:secret:ai-host-keys"][0]["status"]=="warn" and "LOOSE" in c["secrets:secret:ai-host-keys"][0]["output"];
-    assert c["secrets:secret:docs-confluence"][0]["status"]=="pass";
+    assert c["secrets:secret:docu-confluence"][0]["status"]=="pass";
     assert "sk-never-shown" not in open(sys.argv[1]).read()' "${WORK}/check.json";
     rc=0; aoex hlth check --class cheap --component secrets > "${WORK}/secrets.txt" || rc=$?; test "$rc" -eq 1;
     grep -q '^hlth@n1 warn — secrets:secret:ai-host-keys' "${WORK}/secrets.txt";

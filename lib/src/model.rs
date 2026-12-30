@@ -401,14 +401,14 @@ mod tests {
     const USAGE: &str = "substrates:\n- family: ntfr\n  products:\n  - {family: moni, plane: rust}\n";
 
     fn model() -> Model {
-        derive(&cfg(), &["moni".into(), "ntfr".into(), "docs".into()], Some(OFFERS), Some(USAGE), &[("docs-confluence".into(), "docs".into())])
+        derive(&cfg(), &["moni".into(), "ntfr".into(), "docu".into()], Some(OFFERS), Some(USAGE), &[("docu-confluence".into(), "docu".into())])
     }
 
     #[test]
     fn the_model_is_derived() {
         let m = model();
         let names: Vec<&str> = m.services.iter().map(|s| s.name.as_str()).collect();
-        for s in ["nodes", "ceph", "pg-default", "keycloak", "family:moni", "family:ntfr", "family:docs", "other"] {
+        for s in ["nodes", "ceph", "pg-default", "keycloak", "family:moni", "family:ntfr", "family:docu", "other"] {
             assert!(names.contains(&s), "{s} in {names:?}");
         }
         let obs = m.offers.iter().find(|o| o.id == "observability").unwrap();
@@ -416,9 +416,9 @@ mod tests {
         assert!(!m.offers.iter().any(|o| o.id == "nothing-here"), "an offer with no installed family is left out");
         let platform = &m.offers[0];
         assert_eq!(platform.id, "platform");
-        assert!(platform.services.contains(&"family:docs".to_string()), "a family no offer names is the platform's");
-        let docs = m.services.iter().find(|s| s.name == "family:docs").unwrap();
-        assert!(docs.checks.contains(&"secrets:secret:docs-confluence".to_string()), "the family's node secrets are its own");
+        assert!(platform.services.contains(&"family:docu".to_string()), "a family no offer names is the platform's");
+        let docs = m.services.iter().find(|s| s.name == "family:docu").unwrap();
+        assert!(docs.checks.contains(&"secrets:secret:docu-confluence".to_string()), "the family's node secrets are its own");
         assert_eq!(parse_usage(USAGE)["moni"], vec!["ntfr"]);
     }
 
@@ -426,8 +426,8 @@ mod tests {
     // a substrate of another in one offer: each once (the GUI's keyed rows)
     #[test]
     fn an_offer_and_its_services_once() {
-        let offers = format!("{OFFERS}- id: platform\n  name: AO Platform\n  families: [ntfr, docs]\n");
-        let m = derive(&cfg(), &["moni".into(), "ntfr".into(), "docs".into()], Some(&offers), Some(USAGE), &[]);
+        let offers = format!("{OFFERS}- id: platform\n  name: AO Platform\n  families: [ntfr, docu]\n");
+        let m = derive(&cfg(), &["moni".into(), "ntfr".into(), "docu".into()], Some(&offers), Some(USAGE), &[]);
         let ids: Vec<&str> = m.offers.iter().map(|o| o.id.as_str()).collect();
         assert_eq!(ids.iter().filter(|i| **i == "platform").count(), 1, "{ids:?}");
         for o in &m.offers {
@@ -437,7 +437,7 @@ mod tests {
             }
         }
         let platform = &m.offers[0];
-        assert!(platform.services.contains(&"family:ntfr".to_string()) && platform.services.contains(&"family:docs".to_string()));
+        assert!(platform.services.contains(&"family:ntfr".to_string()) && platform.services.contains(&"family:docu".to_string()));
         assert_eq!(platform.services.last().map(String::as_str), Some("other"));
     }
 

@@ -1098,7 +1098,7 @@ mod tests {
         assert_eq!(of_kind(Kind::Engine), ["wfen", "wlen", "wlen-sched"]);
         assert_eq!(of_kind(Kind::Helper), ["hlth", "kc-pooler", "apps-pooler", "ceph-crash"]);
         let at = |x: Clustering| c.iter().filter(|e| e.clustering == Some(x)).map(|e| e.name.as_str()).collect::<Vec<_>>();
-        assert_eq!(at(Clustering::Planned), ["guip", "wfen", "wlen", "wlen-sched", "dmsp"]);
+        assert_eq!(at(Clustering::Planned), ["guip", "wfen", "wlen", "wlen-sched", "docp"]);
         assert_eq!(at(Clustering::NotNeeded), of_kind(Kind::Helper), "every node needs its own");
         for e in &c {
             // a general reason: no release and no node of an estate
@@ -1344,7 +1344,7 @@ mod tests {
             unit("ceph-f@osd.2.service", "failed", "enabled", "/x"),
             unit("pgha-orders.service", "active", "generated", "/x").replace("\n\n", "\nActiveEnterTimestampMonotonic=60000000\n\n"),
             unit("pgha-orders-let-go.service", "active", "enabled", "/x"),
-            "Id=ao-dmsp.service\nLoadState=not-found\nActiveState=inactive\n".into(),
+            "Id=ao-docp.service\nLoadState=not-found\nActiveState=inactive\n".into(),
         ]
         .concat();
         let s = node(d, &show);
@@ -1542,7 +1542,7 @@ mod tests {
         for n in ["pomerium", "keycloak", "ceph", "openbao", "rustfs", "wikijs", "pgha-*"] {
             assert!(!k(n).vendor.is_empty(), "{n} is not made by AO");
         }
-        for n in ["guip", "wfen", "wlen", "dmsp", "hlth", "arti"] {
+        for n in ["guip", "wfen", "wlen", "docp", "hlth", "arti"] {
             assert!(k(n).vendor.is_empty(), "{n} is AO's own");
         }
         let s = |n: &str| l.services.iter().find(|s| s.name == n).unwrap();

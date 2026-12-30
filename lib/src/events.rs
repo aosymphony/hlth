@@ -241,6 +241,7 @@ impl Outbox {
         let now = chrono::Utc::now();
         let w = Waiting { at: now, event: n.event.clone(), severity: n.severity.into(), title: n.title.clone(), text: n.text.clone(), labels: n.labels.clone(), fields: n.fields.clone(), resolve: n.resolve, dedup: n.dedup.clone(), tries: 0, next: now, reached: false };
         let name = format!("{}-{:06}-{}.json", now.format("%Y%m%dT%H%M%S%6f"), N.fetch_add(1, Ordering::Relaxed), std::process::id());
+        std::fs::create_dir_all(&self.dir)?;
         fndn_prim::durable::atomic_write(&self.dir.join(name), &serde_json::to_vec(&w)?, 0o640)
     }
 
@@ -471,7 +472,7 @@ mod tests {
         let b = Outbox::at(d.path());
         let of = |event: &str, dedup: &str| Notice { event: event.into(), severity: severity_of(event), title: "t".into(), dedup: dedup.into(), ..Default::default() };
         let first = b.tell(&[of("hlth.ao.check.fail", "a"), of("hlth.ao.check.pass", "a"), of("hlth.ao.check.warn", "b")]);
-        assert!(first.iter().any(|l| l.contains("not sent to am")), "{first:?}");
+        assert!(first.iter().any(|l| l.contains("not sent to am")) && !first.iter().any(|l| l.contains("cannot be kept")), "{first:?}");
         let calls = || std::fs::read_to_string(&log).unwrap().lines().map(String::from).collect::<Vec<_>>();
         assert_eq!(calls().len(), 2, "the recovery waits behind its alert, another check's news does not: {:?}", calls());
         assert_eq!(b.files().len(), 3);

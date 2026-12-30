@@ -1019,7 +1019,6 @@ mod tests {
 
     #[test]
     fn a_peer_whose_checks_hang_is_silent_although_it_answers() {
-        let d = tempfile::tempdir().unwrap();
         let ps = Arc::new(Mutex::new(State { node: "ao02".into(), tick: Some(Utc::now()), last_run: [(Cost::Cheap, Utc::now())].into_iter().collect(), ..Default::default() }));
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
@@ -1294,7 +1293,10 @@ mod tests {
         assert!(pr.get("rollup").is_none());
         let (_, all) = respond("/health/model", &st, &t, "r", Utc::now());
         assert_eq!((all["scope"].as_str(), all["scopes"]["provider"].as_str(), all["scopes"]["ao"].as_str()), (Some("all"), Some("fail"), Some("fail")));
-        // the report per scope
+        // the report per scope; it counts the hour as down only when an agent looked in it
+        let unseen = respond("/health/report?scope=provider&period=1d", &st, &t, "r", Utc::now() + chrono::Duration::hours(1)).1;
+        assert!(unseen["provider"]["total"]["down_s"].as_i64().unwrap() < 60, "{unseen}");
+        crate::report::watch(&a.roots.ledger_file(), Utc::now() + chrono::Duration::hours(1), chrono::Duration::hours(2)).unwrap();
         let (rc, rep) = respond("/health/report?scope=provider&period=1d", &st, &t, "r", Utc::now() + chrono::Duration::hours(1));
         assert_eq!(rc, 200);
         assert_eq!(rep["provider"]["total"]["failures"], 1, "a first observation that fails is a failure");

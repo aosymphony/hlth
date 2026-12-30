@@ -318,7 +318,11 @@ pub fn service_level(s: &Service, checks: &[&Check]) -> Level {
         by_member.entry(member(c)).or_default().push(c);
     }
     let parts: Vec<(String, Status)> = by_member.iter().map(|(m, cs)| (m.clone(), worst_of(cs.iter().copied()).0)).collect();
-    let (worst, reason, output) = worst_of(checks.iter().copied());
+    let (worst, reason, mut output) = worst_of(checks.iter().copied());
+    if checks.is_empty() {
+        // nothing failed because nothing was looked at: said, not passed over
+        output = "not measured: no check of it ran".into();
+    }
     let total = parts.len();
     let ready = parts.iter().filter(|(_, s)| *s == Status::Pass).count();
     let status = if checks.is_empty() {
@@ -332,6 +336,7 @@ pub fn service_level(s: &Service, checks: &[&Check]) -> Level {
     };
     let output = match s.rule {
         Rule::Worst => output,
+        _ if checks.is_empty() => output,
         _ if status == Status::Pass => String::new(),
         r => format!("{ready} of {total} {} ({}) — {output}", if r == Rule::Members { "ready" } else { "voting" }, r.word()),
     };
@@ -459,6 +464,10 @@ mod tests {
         let w = Service { rule: Rule::Worst, ..kc };
         assert_eq!(service_level(&w, &[&a, &b, &cc]).status, Status::Fail);
         assert_eq!(service_level(&w, &[]).status, Status::Pass, "nothing deployed, nothing broken");
+        for r in [Rule::Worst, Rule::Members, Rule::Quorum] {
+            let s = Service { rule: r, ..w.clone() };
+            assert!(service_level(&s, &[]).output.starts_with("not measured"), "{} says that nobody looked", r.word());
+        }
     }
 
     #[test]

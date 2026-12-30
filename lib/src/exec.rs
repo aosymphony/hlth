@@ -4,6 +4,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -70,47 +71,77 @@ fn run_in(argv: &[String], input: Option<&[u8]>, limit: Duration, env: Option<&[
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // a group of its own: the limit ends the command with all it started
+        .process_group(0)
         .spawn();
     let mut child = match child {
         Ok(c) => c,
         Err(e) => return Output { error: Some(format!("{bin}: {e}")), ..Default::default() },
     };
-    if let (Some(data), Some(mut si)) = (input, child.stdin.take()) {
-        let _ = si.write_all(data);
+    if let (Some(data), Some(mut si)) = (input.map(<[u8]>::to_vec), child.stdin.take()) {
+        // on a thread: a command that does not read never holds the caller
+        std::thread::spawn(move || si.write_all(&data));
     }
     // read both pipes on threads: a chatty command never blocks on a full pipe
-    let mut so = child.stdout.take();
-    let mut se = child.stderr.take();
-    let t_out = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(o) = so.as_mut() {
-            let _ = o.read_to_end(&mut b);
-        }
-        b
-    });
-    let t_err = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(e) = se.as_mut() {
-            let _ = e.read_to_end(&mut b);
-        }
-        b
-    });
+    let so = child.stdout.take().map(gather);
+    let se = child.stderr.take().map(gather);
     let start = Instant::now();
     let (code, error) = loop {
         match child.try_wait() {
             Ok(Some(s)) => break (s.code(), None),
             Ok(None) if start.elapsed() >= limit => {
+                // SAFETY: the group this child leads; it is not reaped yet, so the id is its own
+                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
                 let _ = child.kill();
-                let _ = child.wait();
+                // a process in an uninterruptible wait does not end: it is left, not waited for
+                let killed = Instant::now();
+                while matches!(child.try_wait(), Ok(None)) && killed.elapsed() < AFTER {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 break (None, Some(format!("{bin}: no answer within {} s", limit.as_secs())));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => break (None, Some(format!("{bin}: {e}"))),
         }
     };
-    let stdout = String::from_utf8_lossy(&t_out.join().unwrap_or_default()).into_owned();
-    let stderr = String::from_utf8_lossy(&t_err.join().unwrap_or_default()).into_owned();
+    let text = |g: Option<Gathered>| g.map(|g| String::from_utf8_lossy(&g.within(AFTER)).into_owned()).unwrap_or_default();
+    let (stdout, stderr) = (text(so), text(se));
     Output { code, stdout, stderr, error }
+}
+
+/// How long the pipes are still read after the command ended: what it left
+/// running may hold them for ever.
+const AFTER: Duration = Duration::from_secs(1);
+
+/// A pipe read on a thread of its own.
+struct Gathered {
+    bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    end: std::sync::mpsc::Receiver<()>,
+}
+
+fn gather(mut from: impl Read + Send + 'static) -> Gathered {
+    let bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (to, end) = std::sync::mpsc::channel();
+    let b = bytes.clone();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16 * 1024];
+        while let Ok(n) = from.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            b.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&buf[..n]);
+        }
+        let _ = to.send(());
+    });
+    Gathered { bytes, end }
+}
+
+impl Gathered {
+    /// All of it; what is there after `limit` when the pipe stays open.
+    fn within(self, limit: Duration) -> Vec<u8> {
+        let _ = self.end.recv_timeout(limit);
+        std::mem::take(&mut *self.bytes.lock().unwrap_or_else(|e| e.into_inner()))
+    }
 }
 
 pub fn argv(words: &[&str]) -> Vec<String> {
@@ -189,6 +220,26 @@ fn get_leg(url: &str, limit: Duration, call: Option<&Call>) -> Http {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_command_left_running_holds_nobody() {
+        let start = Instant::now();
+        // the command ends, a process it started keeps its output open
+        let o = run(&argv(&["sh", "-c", "echo here; sleep 30 &"]), None, Duration::from_secs(10));
+        assert_eq!((o.code, o.stdout.trim()), (Some(0), "here"));
+        // at the limit the processes it started end with it
+        let d = tempfile::tempdir().unwrap();
+        let pid = d.path().join("pid");
+        let o = run(&argv(&["sh", "-c", &format!("sleep 30 & echo $! > {}; wait", pid.display())]), None, Duration::from_secs(1));
+        assert!(o.error.unwrap().contains("no answer within 1 s"));
+        let p = std::fs::read_to_string(&pid).unwrap();
+        let gone = || std::fs::read_to_string(format!("/proc/{}/stat", p.trim())).map_or(true, |s| s.contains(") Z"));
+        while !gone() && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(gone(), "the sleep outlived its command");
+        assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    }
 
     #[test]
     fn run_captures_and_limits() {

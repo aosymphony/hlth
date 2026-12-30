@@ -77,6 +77,10 @@ pub struct Check {
     /// better part of a minute): published at once, not held for a second run
     #[serde(skip)]
     pub stands: bool,
+    /// the checks this one says nothing could be learned of (globs over their
+    /// keys): missing in this pass, they are not over, they stay as they are
+    #[serde(skip)]
+    pub unseen: Vec<String>,
 }
 
 impl Check {
@@ -99,7 +103,13 @@ impl Check {
             downtime: None,
             unreachable: None,
             stands: false,
+            unseen: Vec::new(),
         }
+    }
+    /// The place could not be looked at: no word about the checks `globs`.
+    pub fn unseen(mut self, globs: &[&str]) -> Self {
+        self.unseen = globs.iter().map(|g| g.to_string()).collect();
+        self
     }
     pub fn value(mut self, v: impl Into<Value>, unit: &str) -> Self {
         self.value = Some(v.into());

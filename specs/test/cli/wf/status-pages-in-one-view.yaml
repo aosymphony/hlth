@@ -1,0 +1,37 @@
+# AO workflow — scenario: status-pages-in-one-view
+#
+# SEVERAL ESTATES AND AN ACTION: an agent with a failing check, its status page on and an action
+# for the check (a line in a file) stands for one estate; a port nobody listens on for a second.
+# `list estates` says outage for the first and "not known" for the second; the action ran.
+name: status-pages-in-one-view
+description: |-
+  Scenario: hlth list estates — an estate with a failing check is an outage with the offer's name, one that does not answer is not known with the reason, exit 2; without an estate in hlth.yaml exit 3; the action hlth.yaml names for the failing check ran once and is in actions.jsonl.
+runner: shell
+variables:
+  WORK: ''      # the scratch. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    AO_HLTH_NOTIFY: 'off'
+tier: single
+kinds: [cli, integration, failure]
+tasks:
+- name: two-estates
+  # tests: list estates, serve
+  command: >-
+    set -e; mkdir -p "${WORK}" "${AO_HOME}/config/hlth";
+    dead=$(aoex util acquire port); port=$(aoex util acquire port);
+    printf 'node: nodeq1\nnode_adapter: {enabled: false}\nsecrets: {enabled: false}\nestate: {enabled: false}\nprobes:\n- {kind: port, component: svc, target: "127.0.0.1:%s", check: down}\nstatus_page: {enabled: true}\nactions:\n- {name: note, check: "svc:*", run: [sh, -c, "echo $AO_HLTH_CHECK $AO_HLTH_STATUS >> %s/acted"]}\n' "$dead" "${WORK}" > "${AO_HOME}/config/hlth/hlth.yaml";
+    rc=0; aoex hlth list estates > /dev/null 2> "${WORK}/none.err" || rc=$?; test "$rc" = 3; grep -q 'names no estate' "${WORK}/none.err";
+    aoex hlth serve --listen "127.0.0.1:$port" 2> "${WORK}/serve.err" & a=$!; trap 'kill $a 2>/dev/null' EXIT;
+    aoex util wait --url "http://127.0.0.1:$port/health/ready" --timeout 20s;
+    printf 'estates:\n- {name: north, url: "http://127.0.0.1:%s"}\n- {name: south, url: "http://127.0.0.1:%s"}\n' "$port" "$dead" > "${WORK}/view.yaml";
+    aoex util wait --file "${WORK}/acted" --timeout 120s;
+    rc=0; aoex hlth list estates --config "${WORK}/view.yaml" > "${WORK}/list.txt" || rc=$?; test "$rc" = 2;
+    grep -Eq '^north +outage +AO platform outage' "${WORK}/list.txt"; grep -Eq '^south +not known +no answer' "${WORK}/list.txt";
+    aoex hlth list estates --config "${WORK}/view.yaml" --output json > "${WORK}/list.json" || true;
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="fail" and [e["state"] for e in d["estates"]]==["outage","not known"] and "nodeq1" not in json.dumps(d), d' "${WORK}/list.json";
+    grep -qx 'svc:down fail' "${WORK}/acted"; test "$(wc -l < "${WORK}/acted")" = 1;
+    aoex util wait --file "${AO_DATA}/hlth/actions.jsonl" --timeout 20s; grep -q '"action":"note"' "${AO_DATA}/hlth/actions.jsonl"

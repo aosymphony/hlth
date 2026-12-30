@@ -727,7 +727,7 @@ pub fn read_grid(src: &MoniSource, limit: Duration) -> (Option<Vec<GridAsset>>, 
             let c = Check::new(SOURCES, "moni", Status::Pass, "command", &target).value(g.len() as u64, "assets").output(format!("moni's status grid read: {} assets", g.len()));
             (Some(g), Some(c))
         }
-        Err(e) => (None, Some(Check::new(SOURCES, "moni", Status::Warn, "command", &target).output(format!("moni's status grid does not read — the providers' assets go unreported: {e}")))),
+        Err(e) => (None, Some(Check::new(SOURCES, "moni", Status::Warn, "command", &target).output(format!("moni's status grid does not read — the providers' assets go unreported: {e}")).unseen(&[&format!("*/{COMPONENT}:signal"), &format!("*/{COMPONENT}:assets")]))),
     }
 }
 
@@ -775,7 +775,8 @@ pub fn reach_check(i: &Instance, r: Option<Result<Duration, String>>) -> Check {
     };
     match r {
         Some(Ok(d)) => ck(i, "reach", Status::Pass, "port", &hp).value(d.as_millis() as u64, "ms").output(format!("{hp} answers")),
-        Some(Err(e)) => ck(i, "reach", Status::Fail, "port", &hp).output(format!("{} cannot be reached: {e}", i.id)),
+        // (what was asked over that connection was not asked now)
+        Some(Err(e)) => ck(i, "reach", Status::Fail, "port", &hp).output(format!("{} cannot be reached: {e}", i.id)).unseen(&[&format!("{}/{COMPONENT}:*", i.id)]),
         None => ck(i, "reach", Status::Warn, "port", &hp).output("not probed"),
     }
 }
@@ -891,6 +892,10 @@ pub fn probe(i: &Instance, grid: Option<&[GridAsset]>, t: &Thresholds, now: Date
             let bad: Vec<String> = i.secrets.iter().filter_map(|s| secret_value(&s.reference).err().map(|e| format!("{}: {e}", s.field))).collect();
             out.push(secrets_check(i, &bad));
         }
+    }
+    // a login that fails says nothing of what is asked after it
+    for c in out.iter_mut().filter(|c| c.check == "login" && c.status == Status::Fail) {
+        c.unseen = vec![format!("{}/{COMPONENT}:*", i.id)];
     }
     // a product adapter: its own read-only API checks, once AO can log in
     if foreman::applies(i) && out.iter().all(|c| c.check != "login" || c.status != Status::Fail) && reached {

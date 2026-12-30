@@ -22,7 +22,8 @@
 //!
 //! A process call, not a linked crate: raising NEVER fails or slows the
 //! agent — the call is given [`DEFAULT_TIMEOUT_SECS`]
-//! (`AO_HLTH_NOTIFY_TIMEOUT_SECS`); what went wrong is one line on stderr.
+//! (`AO_HLTH_NOTIFY_TIMEOUT_SECS`); what went wrong is one line on stderr, and
+//! the notice waits in the [`Outbox`] for another try.
 //! `AO_HLTH_NOTIFY=off` switches hlth's events off.
 
 use std::time::Duration;
@@ -148,27 +149,169 @@ fn timeout() -> Duration {
     Duration::from_secs(std::env::var(TIMEOUT_ENV).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_TIMEOUT_SECS))
 }
 
-/// THE RAISE: send `n`, say on stderr what went wrong — never an error.
-pub fn raise(n: &Notice) {
-    for line in send(n) {
-        eprintln!("{line}");
-    }
-}
-
 /// How hlth words what went wrong: the failures only, `hlth notify …`.
 pub const STYLE: ntfr::Style<'static> = ntfr::Style { prefix: "hlth notify", sent: false, last_line: Some("the notifier failed") };
 
-pub fn send(n: &Notice) -> Vec<String> {
+/// Send `n` under the id `id` (the same for every try: the notifier sends it
+/// only where it has not arrived yet). What to say of it, and how far it came.
+fn send(n: &Notice, id: &str) -> (Vec<String>, Came) {
     if off() {
-        return Vec::new();
+        return (Vec::new(), Came::Done);
     }
-    let nn = n.to_ntfr();
+    let nn = n.to_ntfr().id(id);
     let sent = ntfr::send_within(&nn, timeout());
     let mut out = sent.lines(&nn, STYLE);
     if !n.resolve && matches!(&sent, ntfr::Sent::Answered(r) if r.success && r.delivered.is_empty()) {
         out.push(format!("hlth notify {}: went to no channel — `aoex ntfr routes --family hlth` says why", n.event));
     }
-    out
+    let came = match &sent {
+        s if s.ok() => Came::Done,
+        ntfr::Sent::Skipped(_) => Came::Done,
+        ntfr::Sent::Answered(r) if r.delivered.iter().any(|d| d.ok) => Came::Partly,
+        ntfr::Sent::Answered(r) if !r.delivered.is_empty() => Came::Nowhere,
+        _ => Came::NoNotifier,
+    };
+    (out, came)
+}
+
+/// How far a notice came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Came {
+    /// everywhere it goes, or hlth's events are off
+    Done,
+    /// to some of its channels
+    Partly,
+    /// its channels took none of it
+    Nowhere,
+    /// the notifier itself did not answer
+    NoNotifier,
+}
+
+/// A notice that waits, as its file holds it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct Waiting {
+    at: chrono::DateTime<chrono::Utc>,
+    event: String,
+    severity: String,
+    title: String,
+    text: String,
+    labels: Vec<(String, String)>,
+    fields: Vec<(String, String)>,
+    resolve: bool,
+    dedup: String,
+    tries: u32,
+    /// not before (a channel that is gone for a day is not asked every minute)
+    next: chrono::DateTime<chrono::Utc>,
+    /// somebody was told: the news that follows it may go
+    reached: bool,
+}
+
+/// How long a notice is tried: what is older is said to be lost, once.
+pub const TRY_FOR_HOURS: i64 = 24;
+
+/// THE NOTICES ON THEIR WAY: each is a file of `$AO_DATA/hlth/notices` until
+/// the notifier took it. One that cannot be sent (no notifier, a channel that
+/// does not answer) is tried again after a cheap pass, a minute later, then
+/// after longer and longer, up to an hour. A recovery never overtakes its
+/// alert; the news of other checks waits for neither. An agent that ends
+/// loses none.
+#[derive(Debug, Clone)]
+pub struct Outbox {
+    dir: std::path::PathBuf,
+}
+
+impl Outbox {
+    pub fn at(state_dir: &std::path::Path) -> Outbox {
+        Outbox { dir: state_dir.join("notices") }
+    }
+
+    fn files(&self) -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+        v.sort();
+        v
+    }
+
+    pub fn waits(&self) -> bool {
+        !self.files().is_empty()
+    }
+
+    fn put(&self, n: &Notice) -> std::io::Result<()> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let now = chrono::Utc::now();
+        let w = Waiting { at: now, event: n.event.clone(), severity: n.severity.into(), title: n.title.clone(), text: n.text.clone(), labels: n.labels.clone(), fields: n.fields.clone(), resolve: n.resolve, dedup: n.dedup.clone(), tries: 0, next: now, reached: false };
+        let name = format!("{}-{:06}-{}.json", now.format("%Y%m%dT%H%M%S%6f"), N.fetch_add(1, Ordering::Relaxed), std::process::id());
+        std::fs::create_dir_all(&self.dir)?;
+        fndn_prim::durable::atomic_write(&self.dir.join(name), &serde_json::to_vec(&w)?, 0o640)
+    }
+
+    /// RAISE `news` after what waits: never an error, what went wrong is one
+    /// line on stderr.
+    pub fn raise(&self, news: &[Notice]) {
+        for line in self.tell(news) {
+            eprintln!("{line}");
+        }
+    }
+
+    fn tell(&self, news: &[Notice]) -> Vec<String> {
+        // one at a time: the order is the news'
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = Vec::new();
+        for n in news {
+            if let Err(e) = self.put(n) {
+                // it cannot be kept (a full disk is what it may be about): sent now or never
+                out.push(format!("hlth notify {}: it cannot be kept for another try — {e}", n.event));
+                out.extend(send(n, &format!("hlth-{}-{}", std::process::id(), chrono::Utc::now().format("%s%9f"))).0);
+            }
+        }
+        let mut behind: Vec<String> = Vec::new();
+        for f in self.files() {
+            let Some(mut w) = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<Waiting>(&b).ok()) else {
+                let _ = std::fs::remove_file(&f);
+                continue;
+            };
+            let sev = ["info", "warning", "error", "critical"].into_iter().find(|s| *s == w.severity).unwrap_or("info");
+            let n = Notice { event: w.event.clone(), severity: sev, title: w.title.clone(), text: w.text.clone(), labels: w.labels.clone(), fields: w.fields.clone(), resolve: w.resolve, dedup: w.dedup.clone() };
+            if chrono::Utc::now() - w.at > chrono::Duration::hours(TRY_FOR_HOURS) {
+                out.push(format!("hlth notify {}: LOST after {} tries in {TRY_FOR_HOURS} h — {} ({})", w.event, w.tries, w.title, w.at.to_rfc3339()));
+                let _ = std::fs::remove_file(&f);
+                continue;
+            }
+            let now = chrono::Utc::now();
+            if behind.contains(&w.dedup) {
+                continue;
+            }
+            // (a clock set back does not hold it for long)
+            if w.next > now && w.next - now <= chrono::Duration::hours(1) {
+                if !w.reached {
+                    behind.push(w.dedup.clone());
+                }
+                continue;
+            }
+            let id = format!("hlth-{}-{}", std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim(), f.file_stem().unwrap_or_default().to_string_lossy());
+            let (said, came) = send(&n, &id);
+            out.extend(said);
+            if came == Came::Done {
+                let _ = std::fs::remove_file(&f);
+                continue;
+            }
+            w.tries += 1;
+            w.next = now + chrono::Duration::minutes(i64::from(w.tries * w.tries).min(60));
+            w.reached |= came == Came::Partly;
+            if let Ok(b) = serde_json::to_vec(&w) {
+                let _ = fndn_prim::durable::atomic_write(&f, &b, 0o640);
+            }
+            if came == Came::NoNotifier {
+                // nobody would take the rest either
+                break;
+            }
+            if !w.reached {
+                behind.push(w.dedup.clone());
+            }
+        }
+        out
+    }
 }
 
 /// SEND WHAT WAITS: the notifier gathers the further mails of a cause for an
@@ -314,6 +457,42 @@ mod tests {
         assert_eq!(r("hlth.check.fail", false, bad, b""), vec!["hlth notify hlth.check.fail: not sent to am — connection refused".to_string()]);
         assert!(r("e", true, br#"{"delivered":[],"ok":true}"#, b"").is_empty());
         assert_eq!(r("e", false, b"", b"boom\n"), vec!["hlth notify e: not sent — boom".to_string()]);
+    }
+
+    #[test]
+    fn a_notice_that_could_not_be_sent_waits_for_the_next_try() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let (bin, log, up) = (d.path().join("ntfr"), d.path().join("log"), d.path().join("up"));
+        // a notifier whose channel takes nothing until `up` is there
+        let said = |ok: bool| format!(r#"{{"delivered":[{{"channel":"am","kind":"alertmanager","ok":{ok},"detail":"x"}}]}}"#);
+        std::fs::write(&bin, format!("#!/bin/sh\necho \"$*\" >> {}\nif [ -e {} ]; then echo '{}'; exit 0; fi\necho '{}'; exit 1\n", log.display(), up.display(), said(true), said(false))).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("AO_NOTIFY_BIN", &bin);
+        let b = Outbox::at(d.path());
+        let of = |event: &str, dedup: &str| Notice { event: event.into(), severity: severity_of(event), title: "t".into(), dedup: dedup.into(), ..Default::default() };
+        let first = b.tell(&[of("hlth.ao.check.fail", "a"), of("hlth.ao.check.pass", "a"), of("hlth.ao.check.warn", "b")]);
+        assert!(first.iter().any(|l| l.contains("not sent to am")) && !first.iter().any(|l| l.contains("cannot be kept")), "{first:?}");
+        let calls = || std::fs::read_to_string(&log).unwrap().lines().map(String::from).collect::<Vec<_>>();
+        assert_eq!(calls().len(), 2, "the recovery waits behind its alert, another check's news does not: {:?}", calls());
+        assert_eq!(b.files().len(), 3);
+        // a minute later the channel takes them
+        std::fs::write(&up, "").unwrap();
+        assert!(b.tell(&[]).is_empty() && calls().len() == 2, "not yet due");
+        for f in b.files() {
+            let mut w: Waiting = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+            w.next = chrono::Utc::now();
+            std::fs::write(&f, serde_json::to_vec(&w).unwrap()).unwrap();
+        }
+        b.tell(&[]);
+        std::env::remove_var("AO_NOTIFY_BIN");
+        assert!(!b.waits());
+        let c = calls();
+        assert_eq!(c.len(), 5, "{c:?}");
+        assert!(c[2].contains("check.fail") && c[3].contains("check.pass") && c[4].contains("check.warn"), "in their order: {c:?}");
+        let id = |l: &str| l.split("--message-id ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+        assert_eq!(id(&c[0]), id(&c[2]), "every try has the same id");
+        assert_ne!(id(&c[2]), id(&c[3]));
     }
 
     #[test]

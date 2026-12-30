@@ -358,8 +358,16 @@ pub fn poll_peers(cfg: &Config, t: &Thresholds, peers: &mut BTreeMap<String, Pee
         let parsed = if h.error.is_none() && matches!(h.code, Some(200) | Some(503)) { serde_json::from_str(&h.body).ok().and_then(|v| Answer::from_health_json(&v)) } else { None };
         match parsed {
             Some(a) => {
-                seen.last_ok = Some(now);
-                seen.error.clear();
+                // THE ANSWER ALONE IS NO LIFE: an agent whose checks hang goes on
+                // answering what it knew. Its own time must have moved since the
+                // last answer (compared with itself: the clocks may differ).
+                let moved = a.time.is_none() || seen.answer.as_ref().is_none_or(|b| b.time != a.time);
+                if moved {
+                    seen.last_ok = Some(now);
+                    seen.error.clear();
+                } else {
+                    seen.error = format!("it answers, but its checks have not run since {}", a.time.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default());
+                }
                 seen.answer = Some(a);
             }
             None => seen.error = h.error.unwrap_or_else(|| format!("HTTP {}", h.code.unwrap_or(0))),
@@ -374,6 +382,32 @@ pub fn poll_peers(cfg: &Config, t: &Thresholds, peers: &mut BTreeMap<String, Pee
         out.push(peer_check(&peer, seen, started, now, t));
     }
     out
+}
+
+/// Between what is said of a check that could not be looked at and what it said last.
+const NOT_LOOKED_AT: &str = " — last: ";
+/// The checks of the software RAID arrays, and what is said of one that is
+/// not there any more (taken apart on purpose: accept it in allow.yaml).
+const ARRAY: &str = "node:md:";
+const ARRAY_GONE: &str = "the array is gone since";
+
+/// The loop is looked at this often …
+const LOOK: Duration = Duration::from_secs(30);
+/// … and has stopped for good after so many looks without a step (15 minutes;
+/// looks are counted, not the clock: a node that slept is no loop that hangs).
+const STOPPED: u32 = 30;
+
+/// One of the new names is this one's: yes once per new name.
+fn renamed(new: &mut usize) -> bool {
+    let is = *new > 0;
+    *new = new.saturating_sub(1);
+    is
+}
+
+/// Has the counter stood still for `most` looks in a row?
+fn stands_still(seen: &mut (u64, u32), steps: u64, most: u32) -> bool {
+    *seen = if seen.0 == steps { (steps, seen.1 + 1) } else { (steps, 0) };
+    seen.1 >= most
 }
 
 /// THE AGENT.
@@ -467,17 +501,39 @@ impl Agent {
         if cost == Cost::Cheap {
             st.secrets_present = fresh.iter().filter(|c| c.component == "secrets" && c.value.as_ref().and_then(|v| v.as_u64()).unwrap_or(0) > 0).map(|c| c.check.trim_start_matches("secret:").to_string()).collect();
         }
-        // a check of this class no longer reported recovers like any other
+        // a check of this class no longer reported recovers like any other,
+        // unless its place could not be looked at: then it stays as it is
         let keys: Vec<String> = fresh.iter().map(Check::key).collect();
+        let unseen: Vec<(String, String)> = fresh.iter().flat_map(|c| c.unseen.iter().map(|g| (g.clone(), c.key()))).collect();
+        // an array under a new name (the kernel numbers them anew at a start) is not one lost
+        let mut new_arrays = keys.iter().filter(|k| k.starts_with(ARRAY) && !st.checks.contains_key(*k)).count();
         let gone: Vec<Check> = st
             .checks
             .iter()
             .filter(|(k, (c0, _))| *c0 == cost && !keys.contains(k) && !k.contains("hlth:allow:"))
             .map(|(_, (_, c))| {
                 let mut c = c.clone();
-                c.status = Status::Pass;
-                c.output = format!("no longer reported ({})", c.output);
-                c.time = now;
+                let k = c.key();
+                match unseen.iter().find(|(g, _)| crate::allow::glob(g, &k)) {
+                    Some((_, by)) => {
+                        // (its time stays: that is when it was seen last)
+                        let was = c.output.split_once(NOT_LOOKED_AT).map_or(c.output.as_str(), |(_, w)| w).to_string();
+                        c.output = format!("as of {}, not looked at since: {by}{NOT_LOOKED_AT}{was}", c.time.format("%Y-%m-%d %H:%M"));
+                    }
+                    None if k.starts_with(ARRAY) && self.cfg.node_adapter.enabled && self.cfg.node_adapter.md && !renamed(&mut new_arrays) => {
+                        // an array of disks does not go by itself: what was well is a warning, what was not stays it
+                        c.status = c.measured.take().unwrap_or(c.status).max(Status::Warn);
+                        if !c.output.starts_with(ARRAY_GONE) {
+                            c.output = format!("{ARRAY_GONE} {}{NOT_LOOKED_AT}{}", now.format("%Y-%m-%d %H:%M"), c.output);
+                        }
+                        c.time = now;
+                    }
+                    None => {
+                        c.status = Status::Pass;
+                        c.output = format!("no longer reported ({})", c.output);
+                        c.time = now;
+                    }
+                }
                 c
             })
             .collect();
@@ -598,7 +654,19 @@ impl Agent {
         if let Err(e) = crate::report::append(&self.roots.ledger_file(), &ledger) {
             eprintln!("hlth: the ledger was not written — {e}");
         }
+        // that it watched, for the availability: the time without an agent is not measured
+        if cost == Cost::Cheap {
+            let gap = chrono::Duration::seconds(self.t.silent_intervals as i64 * self.t.interval_cheap_s as i64);
+            if let Err(e) = crate::report::watch(&self.roots.ledger_file(), now, gap) {
+                eprintln!("hlth: the time watched was not written — {e}");
+            }
+        }
         notices
+    }
+
+    /// The notices on their way to the notifier.
+    pub fn outbox(&self) -> events::Outbox {
+        events::Outbox::at(&self.roots.state_dir())
     }
 
     /// Where the check states are pushed over OTLP (off without an endpoint).
@@ -611,7 +679,7 @@ impl Agent {
         for c in [Cost::Cheap, Cost::Request, Cost::Hourly] {
             let n = self.pass(c);
             if self.notify {
-                n.iter().for_each(events::raise);
+                self.outbox().raise(&n);
             }
         }
         self.state.lock().unwrap().answer()
@@ -623,14 +691,35 @@ impl Agent {
         let target = self.otlp_target();
         // one push at a time: a receiver slower than the interval skips a push, it never piles them up
         let pushing = Arc::new(Mutex::new(crate::otlp::Said::default()));
+        // THE WATCHDOG: a call that never comes back would end all looking
+        // while the answers go on; the agent ends and its unit starts it again
+        let steps = Arc::new(std::sync::atomic::AtomicU64::new(1));
+        let watched = steps.clone();
+        std::thread::spawn(move || {
+            let mut seen = (0, 0);
+            while !stands_still(&mut seen, watched.load(std::sync::atomic::Ordering::Relaxed), STOPPED) {
+                std::thread::sleep(LOOK);
+            }
+            eprintln!("hlth: the probe loop has not moved for {} minutes: this agent ends, its unit starts it again", LOOK.as_secs() * u64::from(STOPPED) / 60);
+            std::process::exit(1);
+        });
+        let step = || steps.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         loop {
             let now = Utc::now();
             let mut cheap = false;
             for c in self.due(now) {
+                step();
                 cheap |= c == Cost::Cheap;
                 let n = self.pass(c);
-                if self.notify && !n.is_empty() {
-                    std::thread::spawn(move || n.iter().for_each(events::raise));
+                let actions = crate::actions::Actions::at(&self.roots.state_dir(), &self.cfg.actions);
+                if actions.any() && !n.is_empty() {
+                    let n = n.clone();
+                    std::thread::spawn(move || actions.act(&n));
+                }
+                // (also with no news: what could not be sent is tried again)
+                if self.notify && (!n.is_empty() || (c == Cost::Cheap && self.outbox().waits())) {
+                    let to = self.outbox();
+                    std::thread::spawn(move || to.raise(&n));
                 }
             }
             // what the notifier gathered of the admission's news
@@ -649,6 +738,7 @@ impl Agent {
                 });
             }
             self.state.lock().unwrap().tick = Some(Utc::now());
+            step();
             std::thread::sleep(Duration::from_secs(1));
         }
     }
@@ -763,7 +853,8 @@ pub fn respond(path: &str, st: &State, _t: &Thresholds, release: &str, now: Date
                 Err(e) => return (400, serde_json::json!({"status": "fail", "output": e})),
             };
             let ledger = st.ledger.as_deref().map(crate::report::read).unwrap_or_default();
-            (200, report_answer(&ledger, scope, now - period, now))
+            let watched = st.ledger.as_deref().and_then(crate::report::watched);
+            (200, report_answer(&ledger, watched.as_deref(), scope, now - period, now))
         }
         _ => (404, serde_json::json!({"status": "fail", "output": format!("no such path: {path} — /health, /health/live, /health/ready, /health/merged, /health/check, /health/model, /health/report, /health/service-groups, /metrics")})),
     }
@@ -813,12 +904,13 @@ pub fn model_answer(a: &Answer, m: &crate::model::Model, reg: &crate::providers:
 }
 
 /// THE REPORT ANSWER: per scope asked, the figures over the period.
-pub fn report_answer(ledger: &[crate::report::Transition], scope: Option<crate::providers::Scope>, from: DateTime<Utc>, to: DateTime<Utc>) -> serde_json::Value {
+/// `watched`: when an agent looked (none: not known, the period counts whole).
+pub fn report_answer(ledger: &[crate::report::Transition], watched: Option<&[crate::report::Span]>, scope: Option<crate::providers::Scope>, from: DateTime<Utc>, to: DateTime<Utc>) -> serde_json::Value {
     use crate::providers::Scope;
     let scopes: Vec<Scope> = scope.map(|s| vec![s]).unwrap_or_else(|| vec![Scope::Ao, Scope::Provider]);
     let mut out = serde_json::json!({"from": from.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "to": to.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "scope": scope.map(|s| s.word()).unwrap_or("all")});
     for s in scopes {
-        out[s.word()] = serde_json::to_value(crate::report::report(ledger, s, from, to)).unwrap_or_default();
+        out[s.word()] = serde_json::to_value(crate::report::report_watched(ledger, watched, s, from, to)).unwrap_or_default();
     }
     out
 }
@@ -955,6 +1047,89 @@ mod tests {
         let of: Vec<(&str, bool)> = raised.iter().map(|n| (n.event.as_str(), n.resolve)).collect();
         assert_eq!(of, [("hlth.admission.fail", false), ("hlth.ao.check.pass", true), ("hlth.admission.pass", true)], "the recovery after three runs");
         assert!(!a.state.lock().unwrap().checks.contains_key("node:failed-unit:x.service"));
+    }
+
+    #[test]
+    fn an_array_that_is_gone_is_a_warning_and_a_renamed_one_is_not() {
+        let d = tempfile::tempdir().unwrap();
+        let md = d.path().join("mdstat");
+        let one = |name: &str| format!("Personalities : [raid1]\n{name} : active raid1 sda1[0] sdb1[1]\n      1000 blocks [2/2] [UU]\n\nunused devices: <none>\n");
+        let mut a = agent(d.path(), "");
+        a.cfg.node_adapter.enabled = true;
+        a.cfg.node_adapter.md = true;
+        a.cfg.node_adapter.fitness = false;
+        a.cfg.node_adapter.mdstat = md.display().to_string();
+        std::fs::write(&md, one("md127")).unwrap();
+        a.pass(Cost::Cheap);
+        let of = |a: &Agent, k: &str| a.state.lock().unwrap().checks.get(k).map(|(_, c)| (c.status, c.output.clone()));
+        assert_eq!(of(&a, "node:md:md127").unwrap().0, Status::Pass);
+        // another number after a start: the same disks
+        std::fs::write(&md, one("md126")).unwrap();
+        a.pass(Cost::Cheap);
+        assert_eq!((of(&a, "node:md:md127"), of(&a, "node:md:md126").unwrap().0), (None, Status::Pass));
+        // gone, the file well readable
+        std::fs::write(&md, "Personalities : [raid1]\nunused devices: <none>\n").unwrap();
+        for _ in 0..3 {
+            a.pass(Cost::Cheap);
+        }
+        let (s, o) = of(&a, "node:md:md126").expect("it does not go with the array");
+        assert_eq!(s, Status::Warn, "{o}");
+        assert_eq!(o.matches(ARRAY_GONE).count(), 1, "{o}");
+        // back again
+        std::fs::write(&md, one("md126")).unwrap();
+        for _ in 0..4 {
+            a.pass(Cost::Cheap);
+        }
+        assert_eq!(of(&a, "node:md:md126").unwrap().0, Status::Pass);
+    }
+
+    #[test]
+    fn a_loop_that_stands_still_is_seen_and_a_slow_one_is_not() {
+        let mut seen = (0, 0);
+        assert!((0..100u64).all(|n| !stands_still(&mut seen, n / 2 + 1, 3)), "every second look a step");
+        let looks = (0..10).position(|_| stands_still(&mut seen, 50, 3));
+        assert_eq!(looks, Some(1), "it stood at 50 for one look already");
+    }
+
+    #[test]
+    fn a_failure_stays_while_its_place_cannot_be_looked_at() {
+        let d = tempfile::tempdir().unwrap();
+        // the monitor names no primary, then it does not answer at all
+        let a = agent(d.path(), &format!("formations: [{{name: apps, command: ['cat', '{}']}}]\n", d.path().join("state").display()));
+        std::fs::write(d.path().join("state"), r#"[{"nodename":"n1","current_group_state":"secondary","assigned_group_state":"secondary","health":1}]"#).unwrap();
+        a.pass(Cost::Cheap);
+        assert_eq!(a.state.lock().unwrap().checks["pg-apps:primary"].1.status, Status::Fail);
+        std::fs::remove_file(d.path().join("state")).unwrap();
+        let mut raised = Vec::new();
+        for _ in 0..5 {
+            raised.extend(a.pass(Cost::Cheap));
+        }
+        let st = a.state.lock().unwrap().clone();
+        let c = &st.checks["pg-apps:primary"].1;
+        assert_eq!((c.status, c.output.matches("not looked at since").count()), (Status::Fail, 1), "{}", c.output);
+        assert!(c.output.ends_with("no primary — n1 secondary→secondary"), "{}", c.output);
+        assert!(raised.iter().all(|n| !n.dedup.contains("primary")), "no recovery is told: {raised:?}");
+        assert_eq!(st.checks["pg-apps:monitor"].1.status, Status::Warn);
+    }
+
+    #[test]
+    fn a_peer_whose_checks_hang_is_silent_although_it_answers() {
+        let ps = Arc::new(Mutex::new(State { node: "ao02".into(), tick: Some(Utc::now()), last_run: [(Cost::Cheap, Utc::now())].into_iter().collect(), ..Default::default() }));
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let shown = ps.clone();
+        std::thread::spawn(move || serve_http(l, shown, Thresholds::default(), "test".into()));
+        let cfg = Config::parse(&format!("node: ao01\npeers: ['ao02={addr}']\n")).unwrap();
+        let (t, start) = (Thresholds::default(), Utc::now());
+        let mut peers = BTreeMap::new();
+        let at = |s: i64| start + chrono::Duration::seconds(s);
+        assert_eq!(poll_peers(&cfg, &t, &mut peers, start, at(0))[0].status, Status::Pass);
+        assert_eq!(poll_peers(&cfg, &t, &mut peers, start, at(60))[0].status, Status::Pass, "one answer of the same time is no silence");
+        let c = &poll_peers(&cfg, &t, &mut peers, start, at(240))[0];
+        assert_eq!(c.status, Status::Fail, "{}", c.output);
+        assert!(c.output.contains("it answers, but its checks have not run since"), "{}", c.output);
+        ps.lock().unwrap().tick = Some(at(250));
+        assert_eq!(poll_peers(&cfg, &t, &mut peers, start, at(300))[0].status, Status::Pass);
     }
 
     #[test]
@@ -1213,7 +1388,10 @@ mod tests {
         assert!(pr.get("rollup").is_none());
         let (_, all) = respond("/health/model", &st, &t, "r", Utc::now());
         assert_eq!((all["scope"].as_str(), all["scopes"]["provider"].as_str(), all["scopes"]["ao"].as_str()), (Some("all"), Some("fail"), Some("fail")));
-        // the report per scope
+        // the report per scope; it counts the hour as down only when an agent looked in it
+        let unseen = respond("/health/report?scope=provider&period=1d", &st, &t, "r", Utc::now() + chrono::Duration::hours(1)).1;
+        assert!(unseen["provider"]["total"]["down_s"].as_i64().unwrap() < 60, "{unseen}");
+        crate::report::watch(&a.roots.ledger_file(), Utc::now() + chrono::Duration::hours(1), chrono::Duration::hours(2)).unwrap();
         let (rc, rep) = respond("/health/report?scope=provider&period=1d", &st, &t, "r", Utc::now() + chrono::Duration::hours(1));
         assert_eq!(rc, 200);
         assert_eq!(rep["provider"]["total"]["failures"], 1, "a first observation that fails is a failure");

@@ -25,6 +25,7 @@ Environment=AO_FAMILY=hlth
 EnvironmentFile=/usr/local/config/ao.env
 Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ExecStart=/usr/local/bin/aoex-hlth serve
+# (the agent ends itself when its probe loop has not moved for 15 minutes)
 Restart=on-failure
 RestartSec=10
 # no privilege for the agent: the root-only readings (drives, subnet manager)

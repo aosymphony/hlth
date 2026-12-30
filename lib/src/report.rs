@@ -11,6 +11,8 @@
 //!
 //! - availability — the share of the period in which no check of the
 //!   group was fail (warn is degraded but serving: it counts as available);
+//!   Only the time an agent watched counts ([`watch`]: `watched.json` beside the
+//!   ledger); the report says how much of the period that is;
 //! - failures — the changes to fail within the period;
 //! - MTTR — the mean time from a fail to its recovery (to warn or pass),
 //!   over the failures that recovered within the period;
@@ -108,6 +110,46 @@ pub fn parse_period(s: &str) -> Result<Duration, String> {
     })
 }
 
+// ── the time watched ─────────────────────────────────────────────────
+
+/// From when to when an agent looked at the checks without a gap.
+pub type Span = (DateTime<Utc>, DateTime<Utc>);
+
+fn watched_file(ledger: &Path) -> std::path::PathBuf {
+    ledger.with_file_name("watched.json")
+}
+
+/// The spans an agent watched; none: not known (an older agent kept none).
+pub fn watched(ledger: &Path) -> Option<Vec<Span>> {
+    serde_json::from_slice(&std::fs::read(watched_file(ledger)).ok()?).ok()
+}
+
+/// AN AGENT LOOKED NOW: the running span goes on, after more than `gap`
+/// without a look a new one begins. The first one starts with the ledger's
+/// first line: before it was kept, the ledger alone says that somebody looked.
+pub fn watch(ledger: &Path, now: DateTime<Utc>, gap: Duration) -> Result<(), String> {
+    let p = watched_file(ledger);
+    let mut v = watched(ledger).unwrap_or_else(|| read(ledger).first().map(|t| vec![(t.at.min(now), now)]).unwrap_or_default());
+    match v.last_mut() {
+        // (a clock set back does not shorten what was watched)
+        Some(s) if now - s.1 <= gap => s.1 = s.1.max(now),
+        _ => v.push((now, now)),
+    }
+    let cut = now - Duration::days(KEEP_DAYS);
+    v.retain(|s| s.1 >= cut);
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let t = serde_json::to_vec(&v).map_err(|e| e.to_string())?;
+    let tmp = p.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &p)).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// The parts of `spans` that lie in `within` (both sorted or not).
+fn common(spans: &[Span], within: &[Span]) -> Vec<Span> {
+    spans.iter().flat_map(|(a, b)| within.iter().map(move |(x, y)| (*a.max(x), *b.min(y)))).filter(|(a, b)| a < b).collect()
+}
+
 /// One failure within the period.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Failure {
@@ -145,6 +187,10 @@ pub struct Report {
     pub total: Figures,
     pub groups: Vec<Figures>,
     pub failures: Vec<Failure>,
+    /// percent of the period in which an agent looked (absent: not known);
+    /// the availability is that of this time
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_pct: Option<f64>,
 }
 
 /// The union length of intervals (seconds).
@@ -180,8 +226,14 @@ fn figures(name: &str, period: i64, spans: Vec<(DateTime<Utc>, DateTime<Utc>)>, 
     }
 }
 
-/// THE REPORT of `scope` over `[from, to)` from the ledger.
+/// THE REPORT of `scope` over `[from, to)` from the ledger, all of it watched.
 pub fn report(ledger: &[Transition], scope: Scope, from: DateTime<Utc>, to: DateTime<Utc>) -> Report {
+    report_watched(ledger, None, scope, from, to)
+}
+
+/// THE REPORT of the time an agent `watched` in `[from, to)` (none: not
+/// known, the period counts whole).
+pub fn report_watched(ledger: &[Transition], watched: Option<&[Span]>, scope: Scope, from: DateTime<Utc>, to: DateTime<Utc>) -> Report {
     let mut by_key: BTreeMap<&str, Vec<&Transition>> = BTreeMap::new();
     for t in ledger.iter().filter(|t| t.scope == scope && t.at < to) {
         by_key.entry(t.key.as_str()).or_default().push(t);
@@ -223,7 +275,13 @@ pub fn report(ledger: &[Transition], scope: Scope, from: DateTime<Utc>, to: Date
             failures[i].seconds = (to - failures[i].at).num_seconds();
         }
     }
-    let period = (to - from).num_seconds();
+    let whole = (to - from).num_seconds();
+    let looked: Vec<Span> = watched.map_or_else(|| vec![(from, to)], |w| common(w, &[(from, to)]));
+    let period = union(looked.clone());
+    for v in spans.values_mut() {
+        *v = common(v, &looked);
+    }
+    let measured_pct = watched.map(|_| if whole > 0 { (period as f64 * 10000.0 / whole as f64).round() / 100.0 } else { 100.0 });
     let mut groups: Vec<Figures> = Vec::new();
     let mut names: Vec<String> = spans.keys().cloned().collect();
     names.extend(failures.iter().map(|f| f.group.clone()));
@@ -236,7 +294,7 @@ pub fn report(ledger: &[Transition], scope: Scope, from: DateTime<Utc>, to: Date
     let all: Vec<&Failure> = failures.iter().collect();
     let total = figures(scope.word(), period, spans.values().flatten().cloned().collect(), &all);
     failures.sort_by(|a, b| b.at.cmp(&a.at));
-    Report { scope, from, to, total, groups, failures }
+    Report { scope, from, to, total, groups, failures, measured_pct }
 }
 
 /// `1h 5m`, `3d 2h`, `42 s`.
@@ -263,6 +321,9 @@ pub fn text(r: &Report) -> String {
         mttr(&r.total),
         human(r.total.down_s)
     );
+    if let Some(m) = r.measured_pct.filter(|m| *m < 100.0) {
+        out.push_str(&format!("\n  measured {m:.2} % of the period: the rest had no agent that looked, and is in no figure"));
+    }
     let what = if r.scope == Scope::Ao { "service" } else { "class" };
     for g in &r.groups {
         out.push_str(&format!("\n  {what} {:<24} {:>7.2} %  failures {:<3} MTTR {}", g.name, g.availability_pct, g.failures, mttr(g)));
@@ -317,6 +378,27 @@ mod tests {
         let none = report(&[], Scope::Ao, at(0), at(24));
         assert_eq!((none.total.availability_pct, none.total.failures), (100.0, 0));
         assert!(text(&none).contains("no failure in the period"));
+    }
+
+    #[test]
+    fn the_time_nobody_looked_is_not_available() {
+        use Status::*;
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("hlth/ledger.jsonl");
+        append(&p, &[tr(0, Scope::Ao, "a", "g", Some(Pass), Fail), tr(1, Scope::Ao, "a", "g", Some(Fail), Pass)]).unwrap();
+        let gap = Duration::hours(1);
+        // from the ledger's first line on, then two hours of silence, then again
+        for h in [1, 2, 5, 6] {
+            watch(&p, at(h), gap).unwrap();
+        }
+        assert_eq!(watched(&p).unwrap(), vec![(at(0), at(2)), (at(5), at(6))]);
+        let r = report_watched(&read(&p), watched(&p).as_deref(), Scope::Ao, at(-4), at(6));
+        // 3 of the 10 hours were watched, one of them failed
+        assert_eq!((r.measured_pct, r.total.down_s, r.total.availability_pct), (Some(30.0), 3600, 66.67));
+        assert!(text(&r).contains("measured 30.00 % of the period"), "{}", text(&r));
+        // nobody watched at all, and not known
+        assert_eq!(report_watched(&[], Some(&[]), Scope::Ao, at(0), at(6)).measured_pct, Some(0.0));
+        assert_eq!(report(&read(&p), Scope::Ao, at(0), at(10)).measured_pct, None);
     }
 
     #[test]

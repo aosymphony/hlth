@@ -30,6 +30,7 @@
 //! - [`statuspage`] — the read-only status page (`/status`): offers by title, no internal names, off by default
 //! - [`agent`] — the agent: the probe loop, the peers, the state now, the HTTP answers
 
+pub mod actions;
 pub mod adapters;
 /// A node that takes no new work, or nears that limit, is told.
 pub mod admission;
@@ -41,6 +42,7 @@ pub mod ibsm;
 pub mod check;
 pub mod config;
 pub mod estate;
+pub mod estates;
 /// Scheduled downtimes: hlth.yaml's and moni's maintenance windows.
 pub mod downtime;
 /// Dependencies that suppress: a child of a failing parent is unreachable.

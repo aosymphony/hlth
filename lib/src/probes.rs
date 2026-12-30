@@ -115,10 +115,30 @@ pub fn statvfs(path: &Path) -> Result<(f64, f64, u64), String> {
     Ok((free_pct, inode_pct, total as u64))
 }
 
+/// [`statvfs`] with a time limit: a network file system whose server is gone
+/// answers never, and the call cannot be ended. It is left on its thread, and
+/// while it waits the path is not asked again.
+pub fn statvfs_within(path: &Path, limit: Duration) -> Result<(f64, f64, u64), String> {
+    static WAITING: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+    if !waiting.insert(path.to_path_buf()) {
+        return Err("it still does not answer".into());
+    }
+    drop(waiting);
+    let (to, answer) = std::sync::mpsc::channel();
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        let r = statvfs(&p);
+        WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&p);
+        let _ = to.send(r);
+    });
+    answer.recv_timeout(limit).unwrap_or_else(|_| Err(format!("no answer within {} s", limit.as_secs())))
+}
+
 /// Free space and inodes on a file system. A path that is not there is
 /// itself a finding (warn: the mount is missing), never a pass.
 pub fn disk(component: &str, path: &str, t: &Thresholds) -> Vec<Check> {
-    match statvfs(Path::new(path)) {
+    match statvfs_within(Path::new(path), Duration::from_secs(t.probe_timeout_s.max(1))) {
         Ok((free, inodes, total)) => disk_checks(component, path, free, inodes, total, t),
         Err(e) => vec![Check::new(component, &format!("disk:{path}"), Status::Warn, "disk", path).output(format!("{path}: not measurable — {e}"))],
     }
@@ -502,30 +522,38 @@ pub fn inventory_path(configured: &str, home: &Path) -> Option<PathBuf> {
 
 // ── backup age ───────────────────────────────────────────────────────
 
-/// The newest file's modification time under `dir` (two levels deep).
-pub fn newest(dir: &Path) -> Option<SystemTime> {
-    fn walk(d: &Path, depth: u32, best: &mut Option<SystemTime>) {
+/// Is the file `name` what a backup leaves (not its log, its lock, a part of
+/// one that did not end, nothing at all)?
+fn is_a_backup(name: &str, len: u64) -> bool {
+    len > 0 && !name.starts_with('.') && ![".log", ".lock", ".lck", ".pid", ".tmp", ".temp", ".part", ".partial", ".incomplete"].iter().any(|e| name.ends_with(e)) && !matches!(name, "lock" | "log")
+}
+
+/// The modification time of the newest backup file under `dir` (two levels
+/// deep), as of `now`: a time that is not yet says nothing of an age.
+pub fn newest(dir: &Path, now: SystemTime) -> Option<SystemTime> {
+    fn walk(d: &Path, depth: u32, latest: SystemTime, best: &mut Option<SystemTime>) {
         let Ok(rd) = std::fs::read_dir(d) else { return };
         for e in rd.flatten() {
             let Ok(m) = e.metadata() else { continue };
             if m.is_dir() {
                 if depth > 0 {
-                    walk(&e.path(), depth - 1, best);
+                    walk(&e.path(), depth - 1, latest, best);
                 }
             } else if let Ok(t) = m.modified() {
-                if best.is_none_or(|b| t > b) {
+                if t <= latest && is_a_backup(&e.file_name().to_string_lossy(), m.len()) && best.is_none_or(|b| t > b) {
                     *best = Some(t);
                 }
             }
         }
     }
     let mut best = None;
-    walk(dir, 2, &mut best);
+    // (five minutes: the clock of the store may be a little ahead)
+    walk(dir, 2, now + Duration::from_secs(300), &mut best);
     best
 }
 
 pub fn backup(b: &config::Backup, t: &Thresholds, now: SystemTime) -> Check {
-    let age_h = newest(Path::new(&b.path)).map(|m| now.duration_since(m).unwrap_or_default().as_secs_f64() / 3600.0);
+    let age_h = newest(Path::new(&b.path), now).map(|m| now.duration_since(m).unwrap_or_default().as_secs_f64() / 3600.0);
     backup_check(b, age_h, t)
 }
 
@@ -775,10 +803,18 @@ mod tests {
         assert_eq!(backup_check(&b, Some(50.0), &t()).status, Status::Fail);
         assert_eq!(backup_check(&b, None, &t()).status, Status::Fail);
         let d = tempfile::tempdir().unwrap();
-        assert!(newest(d.path()).is_none());
+        assert!(newest(d.path(), SystemTime::now()).is_none());
         std::fs::create_dir_all(d.path().join("2026-11-25")).unwrap();
         std::fs::write(d.path().join("2026-11-25/apps.dump"), "x").unwrap();
-        assert!(newest(d.path()).is_some());
+        assert!(newest(d.path(), SystemTime::now()).is_some());
+        // what is no backup is not counted: nothing in it, a log, a lock, a part, a time to come
+        let e = tempfile::tempdir().unwrap();
+        for (f, t) in [("apps.dump", ""), ("backup.log", "x"), ("lock", "x"), ("apps.dump.part", "x"), (".hidden", "x"), ("tomorrow.dump", "x")] {
+            std::fs::write(e.path().join(f), t).unwrap();
+        }
+        let ahead = SystemTime::now() + Duration::from_secs(86400);
+        std::fs::File::options().write(true).open(e.path().join("tomorrow.dump")).unwrap().set_modified(ahead).unwrap();
+        assert!(newest(e.path(), SystemTime::now()).is_none());
         let b2 = config::Backup { store: "apps".into(), path: d.path().display().to_string(), schedule_hours: Some(24.0) };
         assert_eq!(backup(&b2, &t(), SystemTime::now()).status, Status::Pass);
     }

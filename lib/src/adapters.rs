@@ -364,8 +364,17 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let arrays = if a.md { std::fs::read_to_string(&a.mdstat).map(|x| parse_mdstat(&x)).unwrap_or_default() } else { Vec::new() };
-    let mountinfo = std::fs::read_to_string(&a.mountinfo).unwrap_or_default();
+    // no such file: a kernel without software RAID, nothing to say
+    let mdstat = if a.md { std::fs::read_to_string(&a.mdstat).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(String::new()) } else { Err(e) }) } else { Ok(String::new()) };
+    let arrays = parse_mdstat(mdstat.as_deref().unwrap_or_default());
+    if let Err(e) = &mdstat {
+        out.push(Check::new("node", "md", Status::Warn, "disk", &a.mdstat).output(format!("the software RAID arrays cannot be read: {e}")).unseen(&["node:md:*", "node:disk:*", "node:inodes:*"]));
+    }
+    let mounted = std::fs::read_to_string(&a.mountinfo);
+    if let Err(e) = &mounted {
+        out.push(Check::new("node", "mounts", Status::Warn, "disk", &a.mountinfo).output(format!("the mount table cannot be read: {e}")).unseen(&["node:disk:*", "node:inodes:*", "node:ceph-mon-fs:*"]));
+    }
+    let mountinfo = mounted.unwrap_or_default();
     let mut disks = a.disks.clone();
     for m in md_mounts(&mountinfo, &arrays) {
         if !disks.contains(&m) {
@@ -393,7 +402,7 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
             let free = |dev: &str| {
                 let mut ms: Vec<&Mount> = mounts.iter().filter(|m| m.dev == dev).collect();
                 ms.sort_by_key(|m| m.root != "/");
-                ms.iter().find_map(|m| probes::statvfs(std::path::Path::new(&m.target)).ok().map(|(f, _, total)| (f, total)))
+                ms.iter().find_map(|m| probes::statvfs_within(std::path::Path::new(&m.target), limit(t)).ok().map(|(f, _, total)| (f, total)))
             };
             let exists = |p: &str| match std::fs::symlink_metadata(p) {
                 Ok(_) => true,
@@ -418,7 +427,7 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
             let foreign = foreign_units(&units, t);
             out.extend(failed_unit_checks(&units, &t.failed_units_ignore, &foreign));
         } else {
-            out.push(Check::new("node", "failed-units", Status::Warn, "unit", "systemctl --failed").output(format!("not readable: {}", o.why())));
+            out.push(Check::new("node", "failed-units", Status::Warn, "unit", "systemctl --failed").output(format!("not readable: {}", o.why())).unseen(&["node:failed-unit:*"]));
         }
     }
     if a.time_sync {
@@ -617,12 +626,12 @@ pub fn parse_pgaf_state(text: &str) -> Option<Vec<PgNode>> {
 /// or wait_primary) and every standby `secondary` and healthy = pass; a
 /// standby lagging, down or in another state, or the primary waiting for
 /// one (wait_primary) = warn; no primary = fail. The monitor not answering
-/// = warn (fail when there is no primary — a failover would be needed and
-/// nobody decides it).
+/// = warn, and whether there is a primary is not known then: what it said of
+/// the primary and the standbys last stays (a fail stays a fail).
 pub fn formation_checks(name: &str, nodes: Option<&[PgNode]>, why: &str) -> Vec<Check> {
     let comp = format!("pg-{name}");
     let Some(nodes) = nodes else {
-        return vec![Check::new(&comp, "monitor", Status::Warn, "command", "pg_autoctl show state").output(format!("formation {name}: the monitor does not answer — {why}"))];
+        return vec![Check::new(&comp, "monitor", Status::Warn, "command", "pg_autoctl show state").output(format!("formation {name}: the monitor does not answer — {why}")).unseen(&[&format!("{comp}:*")])];
     };
     let primary = nodes.iter().find(|n| matches!(n.current.as_str(), "primary" | "single" | "wait_primary") && n.current == n.assigned);
     let mut out = vec![Check::new(&comp, "monitor", Status::Pass, "command", "pg_autoctl show state").value(nodes.len() as u64, "nodes").output(format!("formation {name}: the monitor answers ({} node(s))", nodes.len()))];
@@ -788,6 +797,7 @@ pub fn haproxy(h: &config::Haproxy, t: &Thresholds, now: std::time::SystemTime) 
 
 pub fn haproxy_stats_check(url: &str, parsed: Option<(usize, Vec<String>)>, why: &str) -> Check {
     match parsed {
+        Some((0, _)) => Check::new("haproxy", "backends", Status::Warn, "request", url).value(0u64, "servers").output("no server behind any backend: nothing is served"),
         Some((n, down)) if down.is_empty() => Check::new("haproxy", "backends", Status::Pass, "request", url).value(n as u64, "servers").output(format!("{n} server(s) up")),
         Some((n, down)) => Check::new("haproxy", "backends", if down.len() >= n { Status::Fail } else { Status::Warn }, "request", url).value((n - down.len().min(n)) as u64, "servers").output(format!("{} of {n} server(s) not up: {}", down.len(), down.join(", "))),
         None => Check::new("haproxy", "backends", Status::Fail, "request", url).output(format!("{url}: no stats — {why}")),

@@ -39,7 +39,7 @@ topic: checks
 | certificate | expiry, the chain and the name of an endpoint | warn at 21 days, fail at 7 or expired; not verified (chain or name) = warn against the system's store alone, fail when a CA is named (the entry's `ca_file`, the estate's bundle) |
 | secret | the node-secrets inventory, stat only | present = pass; loose mode = warn; required absent = fail; present at the last pass and absent now = warn |
 | digest | an estate-wide file of the declaration (op/ao `specs/install/estate-sync.yaml`, class `estate`, kind `config`): its digest on this node, then the same check of every peer | `digest:<id>` always pass (the digest is its value); `drift:<id>`: the same on every peer = pass, a peer with another digest = warn |
-| backup | the newest backup of a store | older than its schedule + 2 h = warn; none in 48 h = fail |
+| backup | the newest backup file of a store (an empty file, a log, a lock, a part of one and a file dated ahead are none) | older than its schedule + 2 h = warn; none in 48 h = fail |
 | token | a read-only call with the credential | 2xx = pass; 401/403 = fail; no answer = warn; expiring within 21 days = warn |
 | icmp | three echo requests to a host (the system's `ping`: no raw socket, no privilege in the agent), class cheap | all answered = pass (the average round trip is the value); some lost = warn; none answered = fail; `ping` not runnable = warn |
 | dns | one question over UDP to a name server (made in the agent; `server`, default the system's first `nameserver`), the record type `record` (A, AAAA, CNAME, MX, NS, PTR, SOA, SRV, TXT), class cheap | NOERROR with a record of the type = pass; `expect` not among the records, NXDOMAIN, SERVFAIL, REFUSED, no record, no answer = fail; `dnssec: true` and the server did not validate the answer (no AD flag) = warn |
@@ -66,7 +66,7 @@ topic: checks
 | keycloak | `ready:<node>`, `ready` | one of three down | none ready |
 | idra | `cluster` — the Raft groups (`sqlite`, `cache`) of the three nodes, from `aoex idra show raft --output json` (Hiqlite's API) | a node down, a learner, a node behind its leader by more than `idra.raft.max-lag` entries | a group without a leader, no majority of its voters answering, the groups not read (a request check: every 5 min) |
 | pomerium | `entry:<node>`, `entry` | one node down | none answers |
-| haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min | every server down, no stats |
+| haproxy | `port:<addr>`, `backends`, `cert-sync` | a server down, the cert sync older than 30 min, no server behind any backend | every server down, no stats |
 | wikijs | `page:<instance>`, `serving` | one instance failing | none serving |
 | gui | `estate`, `daemon:<family>` | a daemon's own warn | the supervisor gone, a worker in backoff, a running daemon not live |
 | gui | `accounts` | the account store (`AO_USERS_FILE`, else `$AO_DATA/ao/users.toml`) judged by user's own read-only check, the rule of `aoex usrm check accounts`: a record without a password and without a provider link, a password no hash matches, a link without its record or to a provider the identity file lacks → WARN with the names; a store that does not parse → FAIL; none, or not readable by hlth → no check (`aoex usrm bind local-account`) | — |
@@ -109,11 +109,13 @@ topic: checks
 
 - A status is published after it held: 2 runs in a row to get worse, 3 to recover; the first observation is published at once.
 - A check no longer reported (a unit no longer failed) recovers like any other and then leaves the state.
+- When the place itself could not be looked at (systemctl, `/proc/mdstat`, the mount table, a formation's monitor, a provider that cannot be reached or refuses the login, moni's grid), its missing checks do not recover: each keeps its status and says since when it was not looked at.
+- A command that does not end within its limit is ended with every process it started; a file system that does not answer within the probe's limit is "not measurable" and is not asked again while the first question waits.
 
 ## Every node checks everyone
 
 - Each agent asks every peer's `/health` each cheap interval and keeps its last answer; `/health/merged` is the estate as this node sees it.
-- An agent not heard for 3 intervals is `hlth:agent:<node>` fail, reported by every other agent.
+- An agent not heard for 3 intervals is `hlth:agent:<node>` fail, reported by every other agent. An answer counts as heard only when the time of its last pass moved: an agent whose checks hang goes on answering what it knew.
 - Plain probes with `remote: true` run against every peer.
 
 ## Known and accepted
@@ -209,7 +211,8 @@ topic: checks
 ## Reporting: the ledger
 
 - The agent appends every published change of a check to `$AO_DATA/hlth/ledger.jsonl`: `{at, scope, key, group, from, to}` — `group` the AO service (`ceph`, `family:moni`) or the provider class (`itsm`, `database`); a first observation that passes is not written. Lines older than 400 days go at the agent's start.
-- `aoex hlth report` and `/health/report?scope=&period=` read it: per scope and per group the availability (the share of the period without a fail — a warn is degraded but serving, a scheduled downtime is not counted), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures) and the downtime; then the failures, newest first.
+- `aoex hlth report` and `/health/report?scope=&period=` read it: per scope and per group the availability (the share of the time an agent looked without a fail — a warn is degraded but serving, a scheduled downtime is not counted), the failures (changes to fail), the MTTR (fail → recovery, over the recovered failures) and the downtime; then the failures, newest first.
+- The time an agent looked is kept beside the ledger (`watched.json`, spans; a gap of more than 3 cheap intervals ends one). The time without an agent is in no figure, and the report says how much of the period was measured (`measured_pct`).
 - Each agent keeps the ledger of what it published; the node that probes the providers holds provider health's.
 
 ## Metrics export
@@ -245,3 +248,4 @@ topic: checks
 - An event that goes to no channel is one line on stderr (the unit's journal).
 - The hourly check `hlth:alert-path` asks the notifier, without sending, where this node's `hlth.admission.fail` would go: no channel or no notifier is warn. With `AO_HLTH_NOTIFY=off` there is no such check.
 - A missing or slow notifier never slows a probe (a 5 s limit, one line on stderr).
+- A notice is a file of `$AO_DATA/hlth/notices` until the notifier took it: what a channel did not take is sent again after 1, 4, 9 … at most 60 minutes, for 24 hours, under the same message id (a channel that has it gets it once). The recovery of a check waits for its alert; the news of other checks does not. One given up after 24 hours is one line on stderr (`LOST`).

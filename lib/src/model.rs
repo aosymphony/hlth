@@ -318,7 +318,11 @@ pub fn service_level(s: &Service, checks: &[&Check]) -> Level {
         by_member.entry(member(c)).or_default().push(c);
     }
     let parts: Vec<(String, Status)> = by_member.iter().map(|(m, cs)| (m.clone(), worst_of(cs.iter().copied()).0)).collect();
-    let (worst, reason, output) = worst_of(checks.iter().copied());
+    let (worst, reason, mut output) = worst_of(checks.iter().copied());
+    if checks.is_empty() {
+        // nothing failed because nothing was looked at: said, not passed over
+        output = "not measured: no check of it ran".into();
+    }
     let total = parts.len();
     let ready = parts.iter().filter(|(_, s)| *s == Status::Pass).count();
     let status = if checks.is_empty() {

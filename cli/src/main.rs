@@ -599,7 +599,7 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
                     let why = h.error.clone().unwrap_or_else(|| format!("HTTP {}", h.code.unwrap_or(0)));
                     eprintln!("{}", msg(1011, &[("url", &full), ("reason", &why), ("ledger", &roots.ledger_file().display().to_string())]));
                     let now = chrono::Utc::now();
-                    agent::report_answer(&report::read(&roots.ledger_file()), scope, now - p, now)
+                    agent::report_answer(&report::read(&roots.ledger_file()), report::watched(&roots.ledger_file()).as_deref(), scope, now - p, now)
                 }
             };
             if json {

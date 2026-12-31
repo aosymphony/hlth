@@ -276,9 +276,7 @@ pub fn load_baseline(state: &Path) -> Baseline {
 
 pub fn save_baseline(state: &Path, b: &Baseline) -> std::io::Result<()> {
     std::fs::create_dir_all(state)?;
-    let tmp = state.join(format!("{BASELINE_FILE}.tmp"));
-    std::fs::write(&tmp, serde_json::to_string_pretty(b).unwrap_or_default())?;
-    std::fs::rename(tmp, state.join(BASELINE_FILE))
+    fndn_prim::durable::atomic_write(&state.join(BASELINE_FILE), serde_json::to_string_pretty(b).unwrap_or_default().as_ref(), 0o666)
 }
 
 /// The published reading older than this is not the drives' state now (the kit's timer writes it every 5 minutes).
@@ -310,6 +308,16 @@ pub fn disk_health(helper: &str, readings: &Path, state: &Path, t: &Thresholds) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_kept_is_on_the_disk_before_it_has_its_name() {
+        let d = std::env::temp_dir().join(format!("ao-hlth-blk-durable-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let before = fndn_prim::durable::written_here();
+        save_baseline(&d, &Baseline::default()).unwrap();
+        assert!(fndn_prim::durable::written_here() > before, "not written through fndn_prim::durable");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     const AO01: &str = include_str!("../../specs/test/cli/fixtures/blk/ao01-helper.out");
     const STANDIN: &str = include_str!("../../specs/test/cli/fixtures/blk/standin-helper.out");

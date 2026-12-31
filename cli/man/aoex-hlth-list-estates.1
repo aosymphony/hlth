@@ -1,0 +1,38 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-hlth-list-estates 1  "aoex-hlth-list-estates " 
+.SH NAME
+aoex\-hlth\-list\-estates \- Several estates in one view: each one\*(Aqs state and the offers that do not run, as its own status page says
+.SH SYNOPSIS
+\fBaoex\-hlth\-list\-estates\fR [\fB\-\-timeout\fR] [\fB\-\-config\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Several estates in one view: each one\*(Aqs state and the offers that do not run, as its own status page says.
+.PP
+The estates are those hlth.yaml names under `estates` (name, url and, where needed, ca_file and a token). All are asked at once, read only. One that does not answer, or answers something else, is "not known" with the reason, never up and never down. Exit 0 every estate is operational; 1 one is degraded or not known; 2 one has an outage; 3 hlth.yaml names no estate or cannot be read.
+.SH OPTIONS
+.TP
+\fB\-\-timeout\fR \fI<TIMEOUT>\fR [default: 10]
+How long an estate may take, in seconds (1–60)
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR [default: ]
+The estate\*(Aqs configuration file; empty = `$AO_HOME/config/hlth/hlth.yaml`
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+What is written on stdout: text | json
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex hlth list estates
+  aoex hlth list estates \-\-output json

@@ -138,7 +138,7 @@ impl Actions {
                 match self.lately(now) {
                     Err(e) => r.detail = format!("how often it ran is not known ({}: {e})", self.file.display()),
                     Ok(l) => {
-                        let ran = l.iter().filter(|x| x.action == a.name && x.check == check && x.outcome != "held back").count();
+                        let ran = l.iter().filter(|x| x.action == a.name && x.check == check && x.outcome == "started").count();
                         if ran >= a.most as usize {
                             r.detail = format!("it ran {ran} times in 24 hours, the most is {}: a person has to look", a.most);
                         } else {

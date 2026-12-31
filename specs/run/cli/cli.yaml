@@ -211,10 +211,49 @@ commands:
             - json
   list:
     about: |-
-      List: service-groups — the services that run all the time, and
-      how their nodes belong together
+      List: the services that run all the time and how their nodes
+      belong together (service-groups), several estates in one view
+      (estates)
     compiled: true
     commands:
+      estates:
+        about: |-
+          Several estates in one view: each one's state and the offers
+          that do not run, as its own status page says
+        about_long: |-
+          Several estates in one view: each one's state and the offers
+          that do not run, as its own status page says.
+
+          The estates are those hlth.yaml names under `estates` (name, url
+          and, where needed, ca_file and a token). All are asked at once,
+          read only. One that does not answer, or answers something else,
+          is "not known" with the reason, never up and never down. Exit 0
+          every estate is operational; 1 one is degraded or not known; 2
+          one has an outage; 3 hlth.yaml names no estate or cannot be
+          read.
+        parameters:
+          timeout:
+            help: |-
+              How long an estate may take, in seconds (1–60)
+            type: uint
+            value: TIMEOUT
+            default: '10'
+          config:
+            help: |-
+              The estate's configuration file; empty =
+              `$AO_HOME/config/hlth/hlth.yaml`
+            type: path
+            value: CONFIG
+            default: ''
+          output:
+            help: |-
+              What is written on stdout: text | json
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
       service-groups:
         about: |-
           The services that run all the time, on one node or on several:
@@ -488,6 +527,7 @@ commands:
             - explain
             - report
             - serve
+            - list estates
             - list service-groups
             - show hsm
             - start service
@@ -538,6 +578,14 @@ commands:
             parameters:
             - check
             - url
+            - output
+          list estates:
+            about: |-
+              Several estates in one view: each one's state and the offers
+              that do not run, as its own status page says
+            parameters:
+            - timeout
+            - config
             - output
           list service-groups:
             about: |-

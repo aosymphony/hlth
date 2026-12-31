@@ -16,8 +16,8 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 
 | Object | Commands |
 |---|---|
-| hsm (1) | `show hsm` |
 | estates (1) | `list estates` |
+| hsm (1) | `show hsm` |
 | service-groups (1) | `list service-groups` |
 | commands (3) | `status` · `report` · `explain` |
 

@@ -301,6 +301,9 @@ pub const OTHER: &str = "other";
 
 // ── the registry: the providers of this estate ───────────────────────
 
+/// Fields that name a file or a reference and hold nothing secret.
+const PUBLIC_FILES: &[&str] = &["ca", "ca_cert", "ca_bundle", "tls_ca", "cacert"];
+
 /// A secret's reference, as a connection writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretRef {
@@ -409,7 +412,8 @@ pub fn from_connection(ctype: &str, name: &str, text: &str, path: &Path, cat: &C
         } else {
             k.strip_suffix("_ref").map(|f| (f, val.to_string()))
         };
-        if let Some((f, reference)) = r {
+        // the certificate of an authority is public: no secret, and readable by everybody
+        if let Some((f, reference)) = r.filter(|(f, _)| !PUBLIC_FILES.contains(f)) {
             secrets.push(SecretRef { field: f.to_string(), reference });
         }
     }

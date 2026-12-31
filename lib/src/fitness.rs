@@ -361,9 +361,14 @@ pub struct Finding {
 /// The components that judge a node's fitness for new work.
 pub const ADMISSION_COMPONENTS: &[&str] = &["node", "certificates"];
 
+/// The probe's kind of a failed unit that runs once and ends.
+pub const RUN_ONCE: &str = "run-once";
+
+/// (a red run that takes nothing away from work counts as a warning here)
 pub fn admission(node: &str, checks: &[Check], unknown: &[String], at_ms: u64) -> AdmissionDoc {
     let mine: Vec<&Check> = checks.iter().filter(|c| ADMISSION_COMPONENTS.contains(&c.component.as_str()) && (c.about.is_empty() || c.about == node) && c.accepted.is_none()).collect();
-    let worst = mine.iter().map(|c| c.status).max().unwrap_or(Status::Pass);
+    let weight = |c: &Check| if c.probe.kind == RUN_ONCE { c.status.min(Status::Warn) } else { c.status };
+    let worst = mine.iter().map(|c| weight(c)).max().unwrap_or(Status::Pass);
     let word = |s: Status| match s {
         Status::Pass => "pass",
         Status::Warn => "warn",
@@ -373,7 +378,7 @@ pub fn admission(node: &str, checks: &[Check], unknown: &[String], at_ms: u64) -
         node: node.to_string(),
         at_ms,
         status: word(worst).to_string(),
-        findings: mine.iter().filter(|c| c.status != Status::Pass).map(|c| Finding { check: format!("{}:{}", c.component, c.check), status: word(c.status).to_string(), reading: c.output.clone() }).collect(),
+        findings: mine.iter().filter(|c| c.status != Status::Pass).map(|c| Finding { check: format!("{}:{}", c.component, c.check), status: word(weight(c)).to_string(), reading: c.output.clone() }).collect(),
         unknown: unknown.to_vec(),
         limits: Vec::new(),
     }

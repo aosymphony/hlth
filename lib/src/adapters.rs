@@ -424,8 +424,8 @@ pub fn node(a: &config::NodeAdapter, t: &Thresholds) -> Vec<Check> {
         let o = exec::run(&exec::argv(&["systemctl", "--failed", "--plain", "--no-legend", "--no-pager"]), None, limit(t));
         if o.ok() {
             let units = parse_failed_units(&o.stdout);
-            let foreign = foreign_units(&units, t);
-            out.extend(failed_unit_checks(&units, &t.failed_units_ignore, &foreign));
+            let show = show_units(&units, t);
+            out.extend(failed_unit_checks(&units, &t.failed_units_ignore, &parse_foreign_units(&show), &parse_run_once(&show)));
         } else {
             out.push(Check::new("node", "failed-units", Status::Warn, "unit", "systemctl --failed").output(format!("not readable: {}", o.why())).unseen(&["node:failed-unit:*"]));
         }
@@ -462,16 +462,29 @@ pub fn load_check(load5: Option<f64>, cpus: usize, t: &Thresholds) -> Check {
     }
 }
 
-/// THE FAILED UNITS THAT ARE THE OPERATING SYSTEM'S OWN, of `units`. Empty
-/// where systemd does not say: then every one counts as before.
-fn foreign_units(units: &[String], t: &Thresholds) -> Vec<String> {
+/// What systemd says of the failed `units`. Empty where it does not say:
+/// then every one counts as a service of the estate.
+fn show_units(units: &[String], t: &Thresholds) -> String {
     if units.is_empty() {
-        return Vec::new();
+        return String::new();
     }
-    let mut argv = vec!["systemctl", "show", "--no-pager", "-p", "Id,FragmentPath,DropInPaths", "--"];
+    let mut argv = vec!["systemctl", "show", "--no-pager", "-p", "Id,FragmentPath,DropInPaths,Type,RemainAfterExit", "--"];
     argv.extend(units.iter().map(String::as_str));
     let o = exec::run(&exec::argv(&argv), None, limit(t));
-    if o.ok() { parse_foreign_units(&o.stdout) } else { Vec::new() }
+    if o.ok() { o.stdout } else { String::new() }
+}
+
+/// `systemctl show` of units → those that run once and end (`oneshot`, with
+/// nothing that stays after it): a scan, a backup, a cleaner. A run that ended
+/// badly takes nothing away that work on the node could need.
+pub fn parse_run_once(show: &str) -> Vec<String> {
+    show.split("\n\n")
+        .filter_map(|block| {
+            let get = |k: &str| block.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().trim();
+            let id = get("Id");
+            (!id.is_empty() && get("Type") == "oneshot" && get("RemainAfterExit") == "no").then(|| id.to_string())
+        })
+        .collect()
 }
 
 /// `systemctl show` of units (one block each) → those of the operating
@@ -498,8 +511,10 @@ pub fn parse_foreign_units(show: &str) -> Vec<String> {
 /// (ao02, 2026-12-26). The allow-list decides which of them are known and
 /// accepted; `ignore` (setting hlth.node.failed-units.ignore: names or globs)
 /// are units that are not AO's concern — named in the summary, no check of
-/// their own.
-pub fn failed_unit_checks(all: &[String], ignore: &[String], foreign: &[String]) -> Vec<Check> {
+/// their own. A unit that runs once (`once`) fails like any other and is an
+/// alarm, and it does not close the node ([`crate::fitness::admission`]):
+/// a finding of the virus scanner had stopped all work on ao03 (2026-12-31).
+pub fn failed_unit_checks(all: &[String], ignore: &[String], foreign: &[String], once: &[String]) -> Vec<Check> {
     let (ignored, units): (Vec<String>, Vec<String>) = all.iter().cloned().partition(|u| ignore.iter().any(|p| crate::allow::glob(p, u)));
     let also = if ignored.is_empty() { String::new() } else { format!(" (ignored by hlth.node.failed-units.ignore: {})", ignored.join(", ")) };
     if units.is_empty() {
@@ -508,7 +523,8 @@ pub fn failed_unit_checks(all: &[String], ignore: &[String], foreign: &[String])
     let mut out = vec![Check::new("node", "failed-units", Status::Pass, "unit", "systemctl --failed").value(units.len() as u64, "units").output(format!("{} failed unit(s): {}{also}", units.len(), units.join(", ")))];
     for u in &units {
         let (s, whose) = if foreign.contains(u) { (Status::Warn, " (a unit of the operating system, none of AO's: a warning)") } else { (Status::Fail, "") };
-        out.push(Check::new("node", &format!("failed-unit:{u}"), s, "unit", u).output(format!("{u} is failed{whose}")));
+        let (kind, how) = if once.contains(u) { (crate::fitness::RUN_ONCE, " (it runs once and ends: an alarm, the node goes on taking work)") } else { ("unit", "") };
+        out.push(Check::new("node", &format!("failed-unit:{u}"), s, kind, u).output(format!("{u} is failed{whose}{how}")));
     }
     out
 }
@@ -1477,20 +1493,20 @@ mod tests {
         assert_eq!(load_check(Some(24.0), 8, &t()).status, Status::Warn);
         assert_eq!(load_check(Some(40.0), 8, &t()).status, Status::Fail);
         assert_eq!(load_check(None, 8, &t()).status, Status::Fail);
-        let f = failed_unit_checks(&["pmlogger_farm.service".into()], &[], &[]);
+        let f = failed_unit_checks(&["pmlogger_farm.service".into()], &[], &[], &[]);
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].status, Status::Fail);
-        assert_eq!(failed_unit_checks(&[], &[], &[])[0].status, Status::Pass);
+        assert_eq!(failed_unit_checks(&[], &[], &[], &[])[0].status, Status::Pass);
         // hlth.node.failed-units.ignore: names or globs, named in the summary, no check of their own
         let units: Vec<String> = ["yggdrasil.service", "pmlogger_farm.service", "ao-lab-expose-18006.socket"].iter().map(|u| u.to_string()).collect();
-        let f = failed_unit_checks(&units, &["yggdrasil.service".into(), "ao-lab-*".into()], &[]);
+        let f = failed_unit_checks(&units, &["yggdrasil.service".into(), "ao-lab-*".into()], &[], &[]);
         assert_eq!(f.len(), 2, "{f:?}");
         assert_eq!(f[1].check, "failed-unit:pmlogger_farm.service");
         assert!(f[0].output.contains("ignored by hlth.node.failed-units.ignore: yggdrasil.service, ao-lab-expose-18006.socket"), "{}", f[0].output);
-        let all = failed_unit_checks(&units, &["*".into()], &[]);
+        let all = failed_unit_checks(&units, &["*".into()], &[], &[]);
         assert_eq!((all.len(), all[0].status), (1, Status::Pass));
         // a pattern that names nothing hides nothing
-        assert_eq!(failed_unit_checks(&units, &["nginx.service".into()], &[]).len(), 4);
+        assert_eq!(failed_unit_checks(&units, &["nginx.service".into()], &[], &[]).len(), 4);
         assert_eq!(clock_check(Some((3.0, true)), &t()).status, Status::Pass);
         assert_eq!(clock_check(Some((3000.0, true)), &t()).status, Status::Fail);
         assert_eq!(clock_check(None, &t()).status, Status::Warn);
@@ -1718,6 +1734,24 @@ mod mounts_differential {
         assert_eq!((c.status, c.stands), (Status::Fail, false));
     }
 
+    /// AO03, 2026-12-31 14:41: the virus scanner found something and ended
+    /// with 1; every step was refused there for a quarter of an hour. A unit
+    /// that runs once stays a red check and closes no node; one that sets
+    /// something up and stays, or serves, does.
+    #[test]
+    fn a_run_that_ended_badly_is_an_alarm_and_closes_no_node() {
+        let show = "Id=clamscan-ao.service\nType=oneshot\nRemainAfterExit=no\nFragmentPath=/etc/systemd/system/clamscan-ao.service\nDropInPaths=\n\n\
+                    Id=ao-net.service\nType=oneshot\nRemainAfterExit=yes\nFragmentPath=/etc/systemd/system/ao-net.service\nDropInPaths=\n\n\
+                    Id=ao-wlen.service\nType=notify\nRemainAfterExit=no\nFragmentPath=/etc/systemd/system/ao-wlen.service\nDropInPaths=\n";
+        let once = parse_run_once(show);
+        assert_eq!(once, ["clamscan-ao.service"]);
+        for (u, closes) in [("clamscan-ao.service", "warn"), ("ao-net.service", "fail"), ("ao-wlen.service", "fail"), ("unknown.service", "fail")] {
+            let c = failed_unit_checks(&[u.to_string()], &[], &[], &once);
+            assert_eq!(c[1].status, Status::Fail, "{u}: the alarm stays");
+            assert_eq!(crate::fitness::admission("ao03", &c, &[], 1).status, closes, "{u}");
+        }
+    }
+
     /// AO02, 2026-12-26 08:22: foomaticrip-upgrade.service of cups-filters had
     /// failed (start-limit-hit), the node was `overloaded` for the workload
     /// engine and ao-icsf waited. A failed unit of the operating system warns;
@@ -1735,7 +1769,7 @@ mod mounts_differential {
         let foreign = parse_foreign_units(show);
         assert_eq!(foreign, ["foomaticrip-upgrade.service", "yggdrasil.service"]);
         let verdict = |u: &str| {
-            let c = failed_unit_checks(&[u.to_string()], &[], &foreign);
+            let c = failed_unit_checks(&[u.to_string()], &[], &foreign, &[]);
             assert!(c[1].output.contains(u), "{}", c[1].output);
             crate::fitness::admission("ao02", &c, &[], 1).status
         };

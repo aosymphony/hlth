@@ -67,6 +67,9 @@ fn a_connection_becomes_a_provider() {
     let o = from_connection("vault", "main", "address: https://vault:8200\ntoken_ref: vault:x/y#z\n", Path::new("/x"), &c).unwrap();
     assert_eq!((o.class.as_str(), o.provider.as_str()), (OTHER, "vault"), "a type the catalogue does not know stands in other");
     // negative: not YAML, not a mapping
+    // the authority's certificate is public (mode 0644): no secret of it, or the login is called red for ever
+    let k = from_connection("keycloak", "main", "base_url: https://sso\nca_file: /etc/pki/ca.crt\nclient_secret_file: /s/kc\n", Path::new("/x"), &c).unwrap();
+    assert_eq!(k.secrets.iter().map(|s| s.field.as_str()).collect::<Vec<_>>(), ["client_secret"]);
     assert!(from_connection("x", "y", "a: [", Path::new("/x"), &c).is_err());
     assert!(from_connection("x", "y", "- a\n", Path::new("/x"), &c).unwrap_err().contains("not a mapping"));
 }

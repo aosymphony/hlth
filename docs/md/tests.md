@@ -13,11 +13,11 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 33 cases in 33 scenario files |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 34 cases in 34 scenario files |
 | CLI scenarios, tier journey-fake | `specs/test/cli/scenarios.tab` | 1 |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 24 |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 25 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 8 |
-| unit tests | `#[test]` in the crates' `src/` | 259 |
+| unit tests | `#[test]` in the crates' `src/` | 272 |
 | integration tests | `#[test]` in the crates' `tests/` | 7 |
 
 ### Rust tests per crate
@@ -25,11 +25,11 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-hlth` | 12 | 1 | 0 |
-| `hlth-lib` | 247 | 6 | 0 |
+| `hlth-lib` | 260 | 6 | 0 |
 
 ## 2. The commands and their tests
 
-13 commands; 10 have every test kind their class requires.
+14 commands; 11 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -57,7 +57,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | unit | `hlth-lib` `node_checks` | test | node checks |
 | `check` | unit | `hlth-lib` `an_accepted_check_and_other_checks_have_no_limit` | test | an accepted check and other checks have no limit |
 | `check` | unit | `hlth-lib` `a_vanished_check_recovers_and_goes` | test | a vanished check recovers and goes |
-| `check` | unit | 15 more in `hlth-lib` | test | |
+| `check` | unit | 16 more in `hlth-lib` | test | |
 | `check` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
 | `check` | integration | `hlth-lib` `the_check_an_operator_reads` | test | the check an operator reads |
 | `check` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
@@ -78,6 +78,11 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `explain` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `explain` | integration | `cimp:rca-root-cause` (rca-root-cause) | exit | cimp analyze estate --analyser obsv,rca against stand-ins — the check deciding the estate with its path, a forecast on ao01 under ao01's failing check (root cause) |
 | `get policy` | — | — | — | excluded by the test plan |
+| `list estates` | cli | `status-pages-in-one-view` | asserted | hlth list estates — an estate with a failing check is an outage with the offer's name, one that does not answer is not known with the reason, exit 2 |
+| `list estates` | unit | `hlth-lib` `only_a_page_says_that_an_estate_runs` | test | only a page says that an estate runs |
+| `list estates` | unit | `hlth-lib` `all_are_asked_and_one_that_is_silent_hides_no_other` | test | all are asked and one that is silent hides no other |
+| `list estates` | integration | `status-pages-in-one-view` | asserted | hlth list estates — an estate with a failing check is an outage with the offer's name, one that does not answer is not known with the reason, exit 2 |
+| `list estates` | failure | `status-pages-in-one-view` | asserted | hlth list estates — an estate with a failing check is an outage with the offer's name, one that does not answer is not known with the reason, exit 2 |
 | `list service-groups` | cli | `service-groups` | asserted | hlth list service-groups — two stand-in agents and a silent third node: primary and standby with its leader, all active, separate copies that say only on how many nodes they run, the silent node named with its reason an… |
 | `list service-groups` | unit | `hlth-lib` `the_catalogue_is_whole` | test | the catalogue is whole |
 | `list service-groups` | unit | `hlth-lib` `a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster` | test | a service says its kind and separate copies whether they become a cluster |
@@ -88,6 +93,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `list service-groups` | unit | 12 more in `hlth-lib` | test | |
 | `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
 | `report` | unit | `hlth-lib` `availability_failures_and_mttr_per_scope` | test | availability failures and mttr per scope |
+| `report` | unit | `hlth-lib` `the_time_nobody_looked_is_not_available` | test | the time nobody looked is not available |
 | `report` | unit | `hlth-lib` `a_downtime_ends_the_down_time_but_is_no_recovery` | test | a downtime ends the down time but is no recovery |
 | `report` | unit | `hlth-lib` `overlapping_failures_count_once_in_the_availability` | test | overlapping failures count once in the availability |
 | `report` | unit | `hlth-lib` `the_ledger_appends_reads_and_compacts` | test | the ledger appends reads and compacts |
@@ -107,6 +113,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | cli | `serve-concurrent` | asserted | hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word |
 | `serve` | unit | `aoex-hlth` `serve_once_probes_every_class_and_leaves_its_state` | test | serve once probes every class and leaves its state |
 | `serve` | unit | `aoex-hlth` `the_former_forms_run_with_a_warning_until_their_release` | test | the former forms run with a warning until their release |
+| `serve` | unit | `hlth-lib` `it_runs_for_its_checks_only_and_not_for_ever` | test | it runs for its checks only and not for ever |
 | `serve` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
 | `serve` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
 | `serve` | integration | `otlp-push` | asserted | hlth serve with hlth.otlp.endpoint — the agent pushes the check states as an OTLP/JSON metrics request (resource hlth@n1, hlth_status, hlth_check_status per check, hlth_check_observed with its unit |

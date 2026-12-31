@@ -6,6 +6,7 @@ name: list estates
 kind: atomic
 group: execute
 after_loss: repeatable
+permission: read
 description: |-
   Several estates in one view: each one's state and the offers that do not run, as its own status page says
 runner: shell

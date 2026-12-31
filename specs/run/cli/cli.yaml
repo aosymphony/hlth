@@ -231,6 +231,7 @@ commands:
           every estate is operational; 1 one is degraded or not known; 2
           one has an outage; 3 hlth.yaml names no estate or cannot be
           read.
+        permission: read
         parameters:
           timeout:
             help: |-

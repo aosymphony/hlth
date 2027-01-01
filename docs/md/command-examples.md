@@ -136,7 +136,7 @@ aoex hlth report
 
 Result: Exit 0; 3 the period does not read. Checked against the command's parameters.
 
-**For scope `ao`; The window back from now**
+**For scope `ao`; with the window back from now**
 
 ```sh
 aoex hlth report --scope ao --window 1d --url http://192.0.2.10:9
@@ -170,7 +170,7 @@ aoex hlth explain --url http://192.0.2.10:9
 
 Shows: `--url`. Result: Exit 0, 3 when nothing matches or nothing answers. Tested in [`explain-fail`](../../specs/test/cli/wf/explain-fail.yaml).
 
-**For scope `ao`; The check, component or node to explain**
+**For scope `ao`; with the check, component or node to explain**
 
 ```sh
 aoex hlth explain --scope ao --check svc --url http://192.0.2.10:9

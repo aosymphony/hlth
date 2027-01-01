@@ -28,7 +28,7 @@ commands:
     result: 'Exit 0, 3 when nothing matches or nothing answers'
     proof: run
     scenario: explain-fail
-  - title: 'For scope `ao`; The check, component or node to explain'
+  - title: 'For scope `ao`; with the check, component or node to explain'
     call: 'aoex hlth explain --scope ao --check svc --url http://192.0.2.10:9'
     shows: '`--scope ao`, `--check`'
     proof: parsed
@@ -71,7 +71,7 @@ commands:
     shows: 'the shortest call'
     result: 'Exit 0; 3 the period does not read'
     proof: parsed
-  - title: 'For scope `ao`; The window back from now'
+  - title: 'For scope `ao`; with the window back from now'
     call: 'aoex hlth report --scope ao --window 1d --url http://192.0.2.10:9'
     shows: '`--scope ao`, `--window`, `--url`'
     proof: run

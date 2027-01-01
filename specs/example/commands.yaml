@@ -6,13 +6,14 @@ family: hlth
 commands:
   check:
   - title: 'Run the probes now, here, once'
-    call: 'aoex hlth check'
-    shows: 'the shortest call'
+    call: 'aoex hlth check --class cheap'
+    shows: '`--class cheap`'
     result: 'Exit 0 pass, 1 warn, 2 fail, 3 the configuration does not hold'
-    proof: parsed
-  - title: 'For class `cheap`; the answer as JSON, for a script'
+    proof: run
+    scenario: downtime
+  - title: 'The answer as JSON, for a script'
     call: 'aoex hlth check --class cheap --output json'
-    shows: '`--class cheap`, `--output json`'
+    shows: '`--output json`'
     proof: run
     scenario: downtime
   - title: 'Only this component''s checks'
@@ -108,10 +109,6 @@ commands:
     proof: parsed
   serve:
   - title: 'The health agent'
-    call: 'aoex hlth serve'
-    shows: 'the shortest call'
-    proof: parsed
-  - title: 'The address to listen on'
     call: 'aoex hlth serve --listen 127.0.0.1:8080'
     shows: '`--listen`'
     result: 'The text `HLTH1007I the health agent of n1 listens on 127.0.0.1:`'

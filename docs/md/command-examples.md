@@ -5,7 +5,7 @@ title: HLTH — examples of every command
 
 # HLTH: examples of every command
 
-11 commands, 34 examples. Find the task in the list, copy the call, change the names.
+11 commands, 33 examples. Find the task in the list, copy the call, change the names.
 
 Names, paths and addresses are examples (`example.com`, `192.0.2.x`, `/srv/demo`). A secret is always a reference (`safe://…`, `file:…`, `env:…`), never a value.
 
@@ -201,18 +201,18 @@ Shows: `--output json`. Tested in [`explain-fail`](../../specs/test/cli/wf/expla
 **Run the probes now, here, once**
 
 ```sh
-aoex hlth check
+aoex hlth check --class cheap
 ```
 
-Result: Exit 0 pass, 1 warn, 2 fail, 3 the configuration does not hold. Checked against the command's parameters.
+Shows: `--class cheap`. Result: Exit 0 pass, 1 warn, 2 fail, 3 the configuration does not hold. Tested in [`downtime`](../../specs/test/cli/wf/downtime.yaml).
 
-**For class `cheap`; the answer as JSON, for a script**
+**The answer as JSON, for a script**
 
 ```sh
 aoex hlth check --class cheap --output json
 ```
 
-Shows: `--class cheap`, `--output json`. Tested in [`downtime`](../../specs/test/cli/wf/downtime.yaml).
+Shows: `--output json`. Tested in [`downtime`](../../specs/test/cli/wf/downtime.yaml).
 
 **Only this component's checks**
 
@@ -325,14 +325,6 @@ Shows: `--runs wait`. Checked against the command's parameters.
 ### hlth serve
 
 **The health agent**
-
-```sh
-aoex hlth serve
-```
-
-Checked against the command's parameters.
-
-**The address to listen on**
 
 ```sh
 aoex hlth serve --listen 127.0.0.1:8080

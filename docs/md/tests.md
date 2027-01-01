@@ -42,7 +42,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | cli | `check-probes` | asserted | hlth check — the node, secrets and port probes run once: a dead port fails the answer (exit 2) and is its reason, a loose secret is warn, an absent optional one pass, no secret content in the answer |
 | `check` | cli | `deps-suppress` | asserted | hlth check — a declared dependency: the child of a failing parent is "unreachable through" it and not counted, the parent is the reason (exit 2) |
 | `check` | cli | `disk-health` | asserted | hlth check --class request — check disk-health through the kit's read-only helper (test mode, stand-in smartctl, multipath and sudo): SMART FAILED, an NVMe critical warning and a failed multipath path fail (exit 2), a m… |
-| `check` | cli | `downtime` | asserted | hlth check — a scheduled downtime (hlth.yaml downtimes, moni's maintenance window node:<n>) shows a failing check "in downtime", not counted (exit 0) |
+| `check` | cli | `downtime` | asserted | hlth check — a scheduled downtime (hlth.yaml downtimes, moni's maintenance window node:<n>) shows a failing check "in downtime", not counted (exit 0) ([example](command-examples.md#hlth-check)) |
 | `check` | cli | `hsm` | asserted | hlth check --class request — check hsm on the published reading of the kit's helper ao-hsm-read (recorded Nitrokey answers): token, key and PIN ok pass, PIN count low warns (exit 1), PIN locked or no token fail (exit 2)… |
 | `check` | cli | `ib-sm` | asserted | hlth check --class request — check ib-sm through the kit's read-only helper (test mode, stand-in sminfo, sysfs and sudo): a master SM passes, a standby SM or no SM answering fails (exit 2), no active InfiniBand port no… |
 | `check` | cli | `journeys` | asserted | hlth check — declared journeys (journeys.list): a two-step walk with a relative second step passes with one detail line per step |
@@ -67,14 +67,14 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check` | cli, integration | `login-path-live` | live-unverified | hlth's adapters keycloak, wikijs, pomerium and haproxy live against Keycloak 26, Wiki.js 2, Pomerium and HAProxy 3 in podman — ready, page, entry, port and backends read from the products |
 | `check` | cli, integration | `providers-live` | live-unverified | hlth provider health live against HashiCorp Vault (dev) and a Kubernetes API server (k3s) in podman — reach, TLS against the cluster CA and the read-only login of each |
 | `delete policy` | — | — | — | excluded by the test plan |
-| `explain` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
-| `explain` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
+| `explain` | cli | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) ([example](command-examples.md#hlth-explain)) |
+| `explain` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up ([example](command-examples.md#hlth-explain)) |
 | `explain` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `explain` | unit | `aoex-hlth` `explain_walks_to_the_probe` | test | explain walks to the probe |
 | `explain` | unit | `aoex-hlth` `explain_per_scope` | test | explain per scope |
 | `explain` | unit | `hlth-lib` `the_rollup_carries_the_proxys_reason_up_and_explain_walks_down` | test | the rollup carries the proxys reason up and explain walks down |
-| `explain` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) |
-| `explain` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
+| `explain` | integration | `explain-fail` | asserted | hlth explain — serve --once leaves a fail (exit 2) ([example](command-examples.md#hlth-explain)) |
+| `explain` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up ([example](command-examples.md#hlth-explain)) |
 | `explain` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `explain` | integration | `cimp:rca-root-cause` (rca-root-cause) | exit | cimp analyze estate --analyser obsv,rca against stand-ins — the check deciding the estate with its path, a forecast on ao01 under ao01's failing check (root cause) |
 | `get policy` | — | — | — | excluded by the test plan |
@@ -83,7 +83,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `list estates` | unit | `hlth-lib` `all_are_asked_and_one_that_is_silent_hides_no_other` | test | all are asked and one that is silent hides no other |
 | `list estates` | integration | `status-pages-in-one-view` | asserted | hlth list estates — an estate with a failing check is an outage with the offer's name, one that does not answer is not known with the reason, exit 2 |
 | `list estates` | failure | `status-pages-in-one-view` | asserted | hlth list estates — an estate with a failing check is an outage with the offer's name, one that does not answer is not known with the reason, exit 2 |
-| `list service-groups` | cli | `service-groups` | asserted | hlth list service-groups — two stand-in agents and a silent third node: primary and standby with its leader, all active, separate copies that say only on how many nodes they run, the silent node named with its reason an… |
+| `list service-groups` | cli | `service-groups` | asserted | hlth list service-groups — two stand-in agents and a silent third node: primary and standby with its leader, all active, separate copies that say only on how many nodes they run, the silent node named with its reason an… ([example](command-examples.md#hlth-list-service-groups)) |
 | `list service-groups` | unit | `hlth-lib` `the_catalogue_is_whole` | test | the catalogue is whole |
 | `list service-groups` | unit | `hlth-lib` `a_service_says_its_kind_and_separate_copies_whether_they_become_a_cluster` | test | a service says its kind and separate copies whether they become a cluster |
 | `list service-groups` | unit | `hlth-lib` `every_kind_says_its_type_and_only_what_it_has` | test | every kind says its type and only what it has |
@@ -91,16 +91,16 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `list service-groups` | unit | `hlth-lib` `what_fails_is_said` | test | what fails is said |
 | `list service-groups` | unit | `hlth-lib` `the_node_with_the_monitor_is_said_as_the_one_that_may_not_fail` | test | the node with the monitor is said as the one that may not fail |
 | `list service-groups` | unit | 12 more in `hlth-lib` | test | |
-| `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
+| `report` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service ([example](command-examples.md#hlth-report)) |
 | `report` | unit | `hlth-lib` `availability_failures_and_mttr_per_scope` | test | availability failures and mttr per scope |
 | `report` | unit | `hlth-lib` `the_time_nobody_looked_is_not_available` | test | the time nobody looked is not available |
 | `report` | unit | `hlth-lib` `a_downtime_ends_the_down_time_but_is_no_recovery` | test | a downtime ends the down time but is no recovery |
 | `report` | unit | `hlth-lib` `overlapping_failures_count_once_in_the_availability` | test | overlapping failures count once in the availability |
 | `report` | unit | `hlth-lib` `the_ledger_appends_reads_and_compacts` | test | the ledger appends reads and compacts |
 | `report` | unit | `hlth-lib` `periods_parse` | test | periods parse |
-| `report` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
+| `report` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service ([example](command-examples.md#hlth-report)) |
 | `report` | integration | `cimp:analyze-record-list` (analyze-record-list) | exit | cimp analyze estate (dry run, then recorded) against stand-in families — findings of every analyser with evidence, impact, confidence, proposal and target |
-| `restart service` | cli | `service-acts` | exit | hlth stop, start and restart service — a dry run and a stop without a reason change nothing |
+| `restart service` | cli | `service-acts` | exit | hlth stop, start and restart service — a dry run and a stop without a reason change nothing ([example](command-examples.md#hlth-restart-service)) |
 | `restart service` | unit | `hlth-lib` `a_restart_is_seen_by_the_others_and_leaves_no_record` | test | a restart is seen by the others and leaves no record |
 | `serve` | cli | `admission-alert` | asserted | hlth serve — a file system nears and crosses the level at which the node takes no new work: hlth.admission.warn, then hlth.admission.fail arrive at a stand-in webhook through the real notifier and its shipped route hlth… |
 | `serve` | cli | `alerts-to-notifier` | exit | hlth serve raises its state changes through the notifier — a dead port's first observation raises hlth.ao.check.fail (critical, labels scope/node/component/check, dedup key), its recovery after three runs resolves it (h… |
@@ -109,7 +109,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | cli | `otlp-push` | asserted | hlth serve with hlth.otlp.endpoint — the agent pushes the check states as an OTLP/JSON metrics request (resource hlth@n1, hlth_status, hlth_check_status per check, hlth_check_observed with its unit |
 | `serve` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `serve` | cli | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
-| `serve` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
+| `serve` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model ([example](command-examples.md#hlth-serve)) |
 | `serve` | cli | `serve-concurrent` | asserted | hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word |
 | `serve` | unit | `aoex-hlth` `serve_once_probes_every_class_and_leaves_its_state` | test | serve once probes every class and leaves its state |
 | `serve` | unit | `aoex-hlth` `the_former_forms_run_with_a_warning_until_their_release` | test | the former forms run with a warning until their release |
@@ -119,17 +119,17 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | integration | `otlp-push` | asserted | hlth serve with hlth.otlp.endpoint — the agent pushes the check states as an OTLP/JSON metrics request (resource hlth@n1, hlth_status, hlth_check_status per check, hlth_check_observed with its unit |
 | `serve` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
 | `serve` | integration | `report-scopes` | asserted | hlth report — the ledger of published changes gives availability, failures and MTTR per scope (ao: per service |
-| `serve` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
+| `serve` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model ([example](command-examples.md#hlth-serve)) |
 | `serve` | stress | `serve-concurrent` | asserted | hlth serve under load — 400 parallel GETs across the five answers while passes run every second all answer with a status word |
 | `set policy` | — | — | — | excluded by the test plan |
 | `show hsm` | cli | `hsm` | asserted | hlth check --class request — check hsm on the published reading of the kit's helper ao-hsm-read (recorded Nitrokey answers): token, key and PIN ok pass, PIN count low warns (exit 1), PIN locked or no token fail (exit 2)… |
 | `show hsm` | unit | `aoex-hlth` `show_hsm_text_names_the_token_its_pin_and_the_findings` | test | show hsm text names the token its pin and the findings |
-| `start service` | cli | `service-acts` | exit | hlth stop, start and restart service — a dry run and a stop without a reason change nothing |
+| `start service` | cli | `service-acts` | exit | hlth stop, start and restart service — a dry run and a stop without a reason change nothing ([example](command-examples.md#hlth-start-service)) |
 | `start service` | unit | `hlth-lib` `a_stop_lasts_until_somebody_starts_it` | test | a stop lasts until somebody starts it |
 | `start service` | unit | `hlth-lib` `what_systemd_stops_with_it_starts_with_it` | test | what systemd stops with it starts with it |
-| `status` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
+| `status` | cli | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up ([example](command-examples.md#hlth-status)) |
 | `status` | cli | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
-| `status` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
+| `status` | cli | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model ([example](command-examples.md#hlth-status)) |
 | `status` | unit | `aoex-hlth` `status_tree_shows_estate_node_component_check` | test | status tree shows estate node component check |
 | `status` | unit | `aoex-hlth` `status_model_tree_walks_offer_service_node` | test | status model tree walks offer service node |
 | `status` | unit | `aoex-hlth` `status_model_tree_lists_what_is_in_downtime` | test | status model tree lists what is in downtime |
@@ -137,13 +137,13 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `status` | unit | `aoex-hlth` `status_per_scope_shows_its_own_tree` | test | status per scope shows its own tree |
 | `status` | unit | `aoex-hlth` `the_former_forms_run_with_a_warning_until_their_release` | test | the former forms run with a warning until their release |
 | `status` | unit | 20 more in `hlth-lib` | test | |
-| `status` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up |
+| `status` | integration | `orcharhino-health` | asserted | hlth provider health for orcharhino / Foreman+Katello — a stand-in server with one capsule whose last sync failed: status --scope provider shows provider › server › smart proxy with the reason carried up ([example](command-examples.md#hlth-status)) |
 | `status` | integration | `provider-health` | asserted | hlth provider health — prvd connections and a catalogue, moni's grid, a stand-in for the products: status --scope provider walks class › subclass › provider › check (unreachable = fail on reach, refused login = fail, a… |
-| `status` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model |
+| `status` | integration | `serve-agent` | asserted | hlth serve — the agent answers /health/ready after its first pass, /health/live, /healthz, /health (health+json), /health/merged and /health/model ([example](command-examples.md#hlth-status)) |
 | `status` | integration | `hlth-lib` `the_agent_answers_the_three_endpoints` | test | the agent answers the three endpoints |
 | `status` | integration | `hlth-lib` `a_stopped_loop_is_not_live_and_a_failing_check_fails_the_node_s_answer` | test | a stopped loop is not live and a failing check fails the node s answer |
 | `status` | cli, integration | `cimp:live-estate` | live-unverified | Scenario (live): cimp analyze estate as a dry run against the real families of the estate (hlth, bnch, moni, obsv, wfen, wlen) — hlth ran, every finding names the aoex commands that read it, rca and dora ran or said why… |
-| `stop service` | cli | `service-acts` | exit | hlth stop, start and restart service — a dry run and a stop without a reason change nothing |
+| `stop service` | cli | `service-acts` | exit | hlth stop, start and restart service — a dry run and a stop without a reason change nothing ([example](command-examples.md#hlth-stop-service)) |
 | `stop service` | unit | `hlth-lib` `a_stop_lasts_until_somebody_starts_it` | test | a stop lasts until somebody starts it |
 | `stop service` | unit | `hlth-lib` `what_systemd_stops_with_it_starts_with_it` | test | what systemd stops with it starts with it |
 | `stop service` | unit | `hlth-lib` `one_that_does_not_stop_is_told_and_its_record_stays` | test | one that does not stop is told and its record stays |
